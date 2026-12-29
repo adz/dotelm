@@ -183,6 +183,7 @@ file:
 module Kept exposing (keep, start)
 
 import FileSystem
+import Files
 import Task exposing (Task)
 import Visitors exposing (Visitors)
 
@@ -196,7 +197,9 @@ file =
 -}
 start : Task String Visitors
 start =
-    FileSystem.readLines file |> Task.map (List.foldl again Visitors.none)
+    Files.readLines file
+        |> Task.map (List.foldl again Visitors.none)
+        |> Task.mapError FileSystem.describe
 
 
 again : String -> Visitors -> Visitors
@@ -208,7 +211,7 @@ again line visitors =
 
 keep : String -> Task String ()
 keep line =
-    FileSystem.appendLine file line
+    Files.appendLine file line |> Task.mapError FileSystem.describe
 ```
 
 `main` then begins with what was kept, as `Kept.start |> Task.andThen answerLines`. And `answer` keeps a command
@@ -256,11 +259,11 @@ enter count =
 - **The test runs 200 times,** each time with another moment for the power cut.
 - **`>=` and not `==`:** the last command may be on the disk although nobody was told so yet.
 
-What the parts of `FileSystem` promise:
+What the parts of `Files` promise:
 
-- **`FileSystem.appendLine`** is done when the line is on the disk. A line that was cut off, because the program was
+- **`Files.appendLine`** is done when the line is on the disk. A line that was cut off, because the program was
   stopped halfway, is left out by `readLines` and replaced by the next `appendLine`.
-- **`FileSystem.write`** replaces a whole file. Whoever reads it gets the old text or the new, never half of it.
+- **`Files.writeAllTextAtomic`** replaces a whole file. Whoever reads it gets the old text or the new, never half of it.
 - **Keep the commands, not the answers.** A later version of the program can then work out more from them.
 
 ## The libraries
@@ -273,7 +276,8 @@ others of `elm/core`, these are used most:
 | --- | --- |
 | `FlatArray` | an array in one block, for many changes one after another; `Array` when old versions are kept |
 | `Terminal` | arguments, lines from standard input, output and errors |
-| `FileSystem` | files that are never half written |
+| `Files` | files that are never half written, lines that are kept, locks between programs |
+| `FileSystem` | reading and deleting files, folders, and what each failure means |
 | `Web` | a web server: pages, forms and JSON ([web.md](web.md)) |
 | `Connection` | bytes over TCP, for a protocol of your own |
 | `Control`, `Modbus` | programs for equipment; `dotelm new NAME --control` makes one |

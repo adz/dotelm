@@ -657,6 +657,24 @@ let private inputs = [
             "write d/nested/marker present"
             "write d/nested/deeper/leaf present"
             "find d/nested/deeper marker d/nested"
+            "find d/nested/deeper nested d"
+            "find d/nested/not/there/yet marker d/nested"
+            "above / no-such-name-here"
+            "above . a/b"
+            "above . .."
+            "where /"
+            "where /usr/../usr//share/."
+            "exists d"
+            "exists d/nested/marker"
+            "exists d/none"
+            "read d"
+            "read d/none"
+            "read none/at/all"
+            "read d/nested/marker/below"
+            "lines d"
+            "write d no"
+            "write d/nested/marker/below no"
+            "delete d"
             "lock"
             "lock-failure"
             "lock"
@@ -764,7 +782,7 @@ let ``NET and C use the same lock and a killed holder releases it`` () =
                 child.StandardInput.Flush()
                 Assert.Equal("", line child)
                 Assert.Equal("holding", line child)
-                Assert.Equal("failed Lock", attempt contender)
+                Assert.Equal("failed Busy", attempt contender)
             finally
                 if not child.HasExited then child.Kill()
                 Assert.True(child.WaitForExit 20000)

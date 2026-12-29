@@ -9,6 +9,7 @@ let private orders add =
     $"""module Orders exposing (add, all)
 
 import FileSystem
+import Files
 import Task exposing (Task)
 
 
@@ -19,13 +20,14 @@ add name =
 
 all : Task String (List String)
 all =
-    FileSystem.readLines "orders"
+    Files.readLines "orders" |> Task.mapError FileSystem.describe
 """
 
 let private suite body =
     $"""module OrdersTest exposing (suite)
 
 import FileSystem
+import Files
 import Orders
 import Simulate
 import Task exposing (Task)
@@ -58,26 +60,26 @@ let private testedWith options (imports: string) add body code (expected: string
         if imports.Contains "import Jobs" then dotelm shop [ "install"; "dotelm/control" ] |> expect 0 ""
         File.WriteAllText(
             Path.Combine(shop, "src", "Orders.elm"),
-            (orders add).Replace("import FileSystem\n", imports)
+            (orders add).Replace("import FileSystem\nimport Files\n", imports)
         )
         File.WriteAllText(
             Path.Combine(shop, "tests", "OrdersTest.elm"),
-            (suite body).Replace("import FileSystem\n", imports)
+            (suite body).Replace("import FileSystem\nimport Files\n", imports)
         )
         let answer = dotelm shop ([ "test"; "--project"; "." ] @ options)
         for text in expected do
             expect code text answer)
 
-let private tested add body code expected = testedWith [] "import FileSystem\n" add body code expected
+let private tested add body code expected = testedWith [] "import FileSystem\nimport Files\n" add body code expected
 
 [<Fact>]
 let ``a confirmed line survives a power cut`` () =
-    tested "FileSystem.appendLine \"orders\" name" survives 0 [ "passed" ]
+    tested "Files.appendLine \"orders\" name |> Task.mapError FileSystem.describe" survives 0 [ "passed" ]
 
 /// The whole text is written again each time, and read before that, but the second order forgets the first.
 [<Fact>]
 let ``a confirmed order that gets lost is found, with the seed and what happened`` () =
-    tested "FileSystem.write \"orders\" (name ++ \"\\n\")" survives 1 [
+    tested "Files.writeAllTextAtomic \"orders\" (name ++ \"\\n\") |> Task.mapError FileSystem.describe" survives 1 [
         "nothing confirmed is lost"
         "Seed 1. What happened:"
         "rename a temporary file to orders"
@@ -89,10 +91,13 @@ let ``a confirmed order that gets lost is found, with the seed and what happened
 /// Seed 1 runs first then too, but only to count the changes, and it isn't what is told.
 [<Fact>]
 let ``a number to begin with gives other moments for the power cut`` () =
-    testedWith [ "--seed"; "1000" ] "import FileSystem\n" "FileSystem.write \"orders\" (name ++ \"\\n\")" survives 1 [
-        "Seed 10"
-        "the power goes off"
-    ]
+    testedWith
+        [ "--seed"; "1000" ]
+        "import FileSystem\nimport Files\n"
+        "Files.writeAllTextAtomic \"orders\" (name ++ \"\\n\") |> Task.mapError FileSystem.describe"
+        survives
+        1
+        [ "Seed 10"; "the power goes off" ]
 
 /// Here a person reads that the order is saved, and only then it is.
 [<Fact>]
@@ -103,15 +108,14 @@ let ``what is told on the terminal belongs to what happened`` () =
         told <- Simulate.powerCutDuring [ Orders.add \"tea\", Orders.add \"coffee\" ]
         saved <- Orders.all
         Simulate.check \"told and not saved\" (nothing == Nothing && List.length told <= List.length saved)"
-    let withTerminal = testedWith [] "import FileSystem\nimport Terminal\n"
-    withTerminal "FileSystem.appendLine \"orders\" name |> Task.andThen (\\_ -> Terminal.writeLine \"Saved.\")" told 0 [
-        "passed"
+    let withTerminal = testedWith [] "import FileSystem\nimport Files\nimport Terminal\n"
+    let keep = "Files.appendLine \"orders\" name |> Task.mapError FileSystem.describe"
+    let replace = "Files.writeAllTextAtomic \"orders\" (name ++ \"\\n\") |> Task.mapError FileSystem.describe"
+    withTerminal (keep + " |> Task.andThen (\\_ -> Terminal.writeLine \"Saved.\")") told 0 [ "passed" ]
+    withTerminal ("Terminal.writeLine \"Saved.\" |> Task.andThen (\\_ -> " + replace + ")") told 1 [
+        "told and not saved"
+        "show \"Saved.\""
     ]
-    withTerminal
-        "Terminal.writeLine \"Saved.\" |> Task.andThen (\\_ -> FileSystem.write \"orders\" (name ++ \"\\n\"))"
-        told
-        1
-        [ "told and not saved"; "show \"Saved.\"" ]
 
 /// Reading all orders and writing them again goes well alone. With two at once the last one wins, in some orders.
 [<Fact>]
@@ -121,12 +125,13 @@ let ``an order that two at once lose is found, and one line each never loses one
         Jobs.together [ Orders.add \"tea\", Orders.add \"coffee\" ]
         saved <- Orders.all
         Simulate.check \"an order is lost\" (List.sort saved == [ \"coffee\", \"tea\" ])"
-    let withJobs = testedWith [] "import FileSystem\nimport Jobs\n"
-    withJobs "FileSystem.appendLine \"orders\" name" both 0 [ "passed" ]
+    let withJobs = testedWith [] "import FileSystem\nimport Files\nimport Jobs\n"
+    withJobs "Files.appendLine \"orders\" name |> Task.mapError FileSystem.describe" both 0 [ "passed" ]
     let writesAll =
-        "FileSystem.readLines \"orders\"
+        "Files.readLines \"orders\"
         |> Task.onError (\\_ -> Task.succeed [])
-        |> Task.andThen (\\before -> FileSystem.write \"orders\" (String.join \"\\n\" (before ++ [ name ])))"
+        |> Task.andThen (\\before -> Files.writeAllTextAtomic \"orders\" (String.join \"\\n\" (before ++ [ name ])))
+        |> Task.mapError FileSystem.describe"
     withJobs writesAll both 1 [ "an order is lost"; "What happened:" ]
 
 [<Fact>]
@@ -170,7 +175,9 @@ let ``of all failures the one with the shortest story is told`` () =
         "the power goes off"
     ]
     let expected = story |> List.map (fun line -> "        " + line) |> String.concat "\n"
-    tested "FileSystem.write name name" nothing 1 [ "What happened:\n\n" + expected ]
+    tested "Files.writeAllTextAtomic name name |> Task.mapError FileSystem.describe" nothing 1 [
+        "What happened:\n\n" + expected
+    ]
 
 [<Fact>]
 let ``a failure that nobody handles fails the test, and so does a power cut that cannot be`` () =

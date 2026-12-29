@@ -9,25 +9,25 @@ open DotElm
 open DotElm.Files
 open Xunit
 
-let private runWith (services: Services) (work: Core.Task<string, 'A>) =
+let private runWith (services: Services) (work: Core.Task<ElmTuple<string, string>, 'A>) =
     match Core.Work.Run(work, services, CancellationToken.None).GetAwaiter().GetResult() with
-    | :? Core.Result<string, 'A>.Ok as ok -> Ok ok.Item0
-    | :? Core.Result<string, 'A>.Err as error -> Error error.Item0
+    | :? Core.Result<ElmTuple<string, string>, 'A>.Ok as ok -> Ok ok.Item0
+    | :? Core.Result<ElmTuple<string, string>, 'A>.Err as error -> Error(error.Item0.Item0, error.Item0.Item1)
     | _ -> failwith "no result"
 
 let private on (seed: int64) (disk: SimulatedDisk) =
     FileSystem.Services(Services.None.With<Core.IClock>(Core.SimulatedClock()).With<Core.Seed>(Core.Seed seed), disk)
 
-let private shown (texts: Result<ElmList<string>, string>) =
+let private shown (texts: Result<ElmList<string>, string * string>) =
     match texts with
     | Ok lines -> String.concat "|" (lines.ToArray())
-    | Error problem -> "failure: " + (problem.Split ": ")[0]
+    | Error(kind, _) -> "failure: " + kind
 
-let private text (found: Result<Core.Maybe<string>, string>) =
+let private text (found: Result<string, string * string>) =
     match found with
-    | Ok(:? Core.Maybe<string>.Just as just) -> "text " + just.Item0
-    | Ok _ -> "none"
-    | Error problem -> "failure: " + (problem.Split ": ")[0]
+    | Ok text -> "text " + text
+    | Error("FileNotFound", _) -> "none"
+    | Error(kind, _) -> "failure: " + kind
 
 /// Any work with files, on both disks.
 [<Fact>]
@@ -37,21 +37,22 @@ let ``a simulated disk answers as a real one`` () =
         try
             let chance = Random seed
             let disk = SimulatedDisk(int64 seed)
+            disk.FileSystem.CreateDirectory folder.FullName
             let real = FileSystem.Services Services.None
             let simulated = on (int64 seed) disk
             let paths = [ for name in [ "a"; "b"; "in/c"; "in/d" ] -> Path.Combine(folder.FullName, name) ]
             for step in 1..40 do
                 let path = paths[chance.Next paths.Length]
-                let both (work: unit -> Core.Task<string, 'A>) show =
+                let both (work: unit -> Core.Task<ElmTuple<string, string>, 'A>) show =
                     let expected, found = show (runWith real (work ())), show (runWith simulated (work ()))
                     if expected <> found then failwith $"seed {seed}, step {step}: '{expected}' and '{found}'"
                 match chance.Next 6 with
                 | 0 -> both (fun () -> FileSystem.AppendLine(path, $"line {step}")) string
-                | 1 -> both (fun () -> FileSystem.Write(path, $"text {step}\nand more")) string
-                | 2 -> both (fun () -> FileSystem.Delete path) string
+                | 1 -> both (fun () -> FileSystem.WriteAllTextAtomic(path, $"text {step}\nand more")) string
+                | 2 -> both (fun () -> FileSystem.DeleteFile path) string
                 | 3 -> both (fun () -> FileSystem.ReadLines path) shown
                 | 4 -> both (fun () -> FileSystem.Names(Path.GetDirectoryName path)) shown
-                | _ -> both (fun () -> FileSystem.Read path) text
+                | _ -> both (fun () -> FileSystem.ReadAllText path) text
         finally
             folder.Delete true
 
@@ -79,7 +80,7 @@ let ``a line that was confirmed is there after the power went off, at whatever m
             let saved =
                 match runWith (on seed disk) (FileSystem.ReadLines "orders") with
                 | Ok lines -> List.ofArray (lines.ToArray())
-                | Error problem -> failwith problem
+                | Error(_, reason) -> failwith reason
             // At most the one line more that was being written.
             if saved <> confirmed && saved <> List.take (confirmed.Length + 1) all then
                 failwith $"seed {seed}, change {step}: confirmed {confirmed}, saved {saved}"
@@ -93,7 +94,7 @@ let ``a line that was confirmed is there after the power went off, at whatever m
 
 [<Fact>]
 let ``a text is the old one or the new one after the power went off, at whatever moment`` () =
-    let write (disk: SimulatedDisk) seed text = runWith (on seed disk) (FileSystem.Write("settings", text))
+    let write (disk: SimulatedDisk) seed text = runWith (on seed disk) (FileSystem.WriteAllTextAtomic("settings", text))
     let found = HashSet<string>()
     for step in 0..8 do
         for seed in 1L .. 40L do
@@ -101,11 +102,11 @@ let ``a text is the old one or the new one after the power went off, at whatever
             Assert.Equal(Ok(DotElm.Unit()), write disk seed "old")
             // What came before is safe: this is about the second text alone.
             disk.Power.Restart()
-            let before = text (runWith (on seed disk) (FileSystem.Read "settings"))
+            let before = text (runWith (on seed disk) (FileSystem.ReadAllText "settings"))
             disk.Power.CutAt <- disk.Power.Steps + step
             write disk seed "new and longer" |> ignore
             disk.Power.Restart()
-            let after = text (runWith (on seed disk) (FileSystem.Read "settings"))
+            let after = text (runWith (on seed disk) (FileSystem.ReadAllText "settings"))
             if after <> before && after <> "text new and longer" then
                 failwith $"seed {seed}, change {step}: '{before}' became '{after}'"
             found.Add after |> ignore
@@ -117,11 +118,11 @@ let ``a text that was confirmed is there after the power went off`` () =
     let lost = [
         for seed in 1L .. 40L do
             let disk = SimulatedDisk seed
-            let write text = runWith (on seed disk) (FileSystem.Write("settings", text))
+            let write text = runWith (on seed disk) (FileSystem.WriteAllTextAtomic("settings", text))
             Assert.Equal(Ok(DotElm.Unit()), write "old")
             Assert.Equal(Ok(DotElm.Unit()), write "new")
             disk.Power.Restart()
-            match text (runWith (on seed disk) (FileSystem.Read "settings")) with
+            match text (runWith (on seed disk) (FileSystem.ReadAllText "settings")) with
             | "text new" -> ()
             | other -> $"seed {seed}: {other}"
     ]
@@ -132,9 +133,9 @@ let ``a file that was deleted stays away after the power went off`` () =
     for seed in 1L .. 40L do
         let disk = SimulatedDisk seed
         Assert.Equal(Ok(DotElm.Unit()), runWith (on seed disk) (FileSystem.AppendLine("orders", "one")))
-        Assert.Equal(Ok(DotElm.Unit()), runWith (on seed disk) (FileSystem.Delete "orders"))
+        Assert.Equal(Ok(DotElm.Unit()), runWith (on seed disk) (FileSystem.DeleteFile "orders"))
         disk.Power.Restart()
-        Assert.Equal("none", text (runWith (on seed disk) (FileSystem.Read "orders")))
+        Assert.Equal("none", text (runWith (on seed disk) (FileSystem.ReadAllText "orders")))
 
 /// The last step of what is refused may be the one that fails, and then it is there all the same, but whole.
 [<Fact>]
@@ -170,12 +171,12 @@ let ``on a disk that fails now and then, a text is the last one confirmed or one
         for number in 1..12 do
             disk.Failing <- 15
             let next = $"text number {number}"
-            match runWith (on seed disk) (FileSystem.Write("settings", next)) with
+            match runWith (on seed disk) (FileSystem.WriteAllTextAtomic("settings", next)) with
             | Ok _ -> possible <- [ "text " + next ]
             | Error _ ->
                 refused <- refused + 1
                 possible <- "text " + next :: possible
             disk.Failing <- 0
-            let saved = text (runWith (on seed disk) (FileSystem.Read "settings"))
+            let saved = text (runWith (on seed disk) (FileSystem.ReadAllText "settings"))
             if not (List.contains saved possible) then failwith $"seed {seed}: '{saved}' is none of {possible}"
     Assert.InRange(refused, 300, 3000)

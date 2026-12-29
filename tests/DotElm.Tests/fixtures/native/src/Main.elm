@@ -6,7 +6,8 @@ same. What waits between two steps holds a value of every kind, since C has to c
 
 import Array exposing (Array)
 import Dict exposing (Dict)
-import FileSystem
+import FileSystem exposing (Error(..))
+import Files
 import Process
 import Task exposing (Task)
 import Terminal
@@ -82,7 +83,7 @@ follow folder model =
                         Terminal.readAll |> Task.andThen Terminal.write |> Task.map (\_ -> 0)
 
                     Just [ "hold" ] ->
-                        FileSystem.exclusively (folder ++ "/owner.lock") 0 <|
+                        Files.exclusively kindOf (folder ++ "/owner.lock") 0 <|
                             do
                                 Terminal.writeLine "holding"
                                 _ <- Terminal.readLine
@@ -90,21 +91,41 @@ follow folder model =
 
                     Just words ->
                         done folder words
-                            |> Task.onError (\why -> Task.succeed ("failed " ++ kindOf why))
+                            |> Task.onError (\why -> Task.succeed ("failed " ++ why))
                             |> Task.andThen (\said -> Terminal.writeLine said |> Task.map (\_ -> said))
                             |> Task.andThen (\said -> follow folder (next (String.join " " words) said model))
             )
 
 
-{-| The system's own words for a fault are not the same on .NET.
+{-| The kind of a failure, and our own words. Those of the system are not the same on .NET.
 -}
-kindOf : String -> String
-kindOf why =
-    if String.contains "line break" why || String.contains "UTF-8" why || String.contains "half" why then
-        String.split ": " why |> List.reverse |> List.head |> Maybe.withDefault why
+kindOf : FileSystem.Error -> String
+kindOf error =
+    case error of
+        FileNotFound _ ->
+            "FileNotFound"
 
-    else
-        String.split " " why |> List.head |> Maybe.withDefault why
+        DirectoryNotFound _ ->
+            "DirectoryNotFound"
+
+        Unauthorized _ _ ->
+            "Unauthorized"
+
+        InvalidPath _ reason ->
+            "InvalidPath " ++ reason
+
+        PathTooLong _ _ ->
+            "PathTooLong"
+
+        Busy _ ->
+            "Busy"
+
+        Io _ reason ->
+            if List.any (\ours -> String.contains ours reason) [ "line break", "UTF-8", "half" ] then
+                "Io " ++ reason
+
+            else
+                "Io"
 
 
 next : String -> String -> Model -> Model
@@ -169,37 +190,42 @@ done folder words =
     let
         path name =
             folder ++ "/" ++ name
+
+        file work =
+            Task.mapError kindOf work
     in
     case words of
         "append" :: name :: rest ->
-            FileSystem.appendLine (path name) (String.join " " rest) |> Task.map (\_ -> "added")
+            Files.appendLine (path name) (String.join " " rest) |> Task.map (\_ -> "added") |> file
 
         -- A line of input has no line break, so the text says where one goes.
         "write" :: name :: rest ->
-            FileSystem.write (path name) (String.join " " rest |> String.replace ";" "\n")
+            Files.writeAllTextAtomic (path name) (String.join " " rest |> String.replace ";" "\n")
                 |> Task.map (\_ -> "written")
+                |> file
 
         [ "broken", name ] ->
-            FileSystem.appendLine (path name) "two\nlines" |> Task.map (\_ -> "added")
+            Files.appendLine (path name) "two\nlines" |> Task.map (\_ -> "added") |> file
 
         [ "half", name ] ->
-            FileSystem.write (path name) (String.left 1 "😀") |> Task.map (\_ -> "written")
+            Files.writeAllTextAtomic (path name) (String.left 1 "😀") |> Task.map (\_ -> "written") |> file
 
         [ "lines", name ] ->
-            FileSystem.readLines (path name)
+            Files.readLines (path name)
                 |> Task.map (\lines -> String.fromInt (List.length lines) ++ ":" ++ String.join "|" lines)
+                |> file
 
         [ "read", name ] ->
-            FileSystem.read (path name) |> Task.map (Maybe.withDefault "none")
+            FileSystem.readAllText (path name) |> file
 
         [ "delete", name ] ->
-            FileSystem.delete (path name) |> Task.map (\_ -> "deleted")
+            FileSystem.deleteFile (path name) |> Task.map (\_ -> "deleted") |> file
 
         [ "names", name ] ->
-            FileSystem.names (path name) |> Task.map (String.join "|")
+            FileSystem.names (path name) |> Task.map (String.join "|") |> file
 
         [ "find", start, name, expected ] ->
-            FileSystem.findAbove (path start) name
+            Files.findAbove name (path start)
                 |> Task.map
                     (\found ->
                         if found == Just (path expected) then
@@ -208,6 +234,28 @@ done folder words =
                         else
                             "wrong folder"
                     )
+                |> file
+
+        [ "above", start, name ] ->
+            Files.findAbove name start |> Task.map (Maybe.withDefault "nowhere") |> file
+
+        [ "where", start ] ->
+            Task.map2 (\whole parent -> whole ++ " in " ++ Maybe.withDefault "nothing" parent)
+                (FileSystem.getFullPath start)
+                (FileSystem.getParent start)
+                |> file
+
+        [ "exists", name ] ->
+            FileSystem.exists (path name)
+                |> Task.map
+                    (\found ->
+                        if found then
+                            "there"
+
+                        else
+                            "not there"
+                    )
+                |> file
 
         [ "clock" ] ->
             do
@@ -225,11 +273,11 @@ done folder words =
                 Task.succeed $"{Time.toHour zone (Time.millisToPosix 0)} {waited}"
 
         [ "lock" ] ->
-            FileSystem.exclusively (path "owner.lock") 20 (Task.succeed "acquired")
+            Files.exclusively kindOf (path "owner.lock") 20 (Task.succeed "acquired")
 
         [ "lock-failure" ] ->
-            FileSystem.exclusively (path "owner.lock") 20 (Task.fail "body failed")
-                |> Task.onError (\problem -> FileSystem.exclusively (path "owner.lock") 0 (Task.succeed problem))
+            Files.exclusively kindOf (path "owner.lock") 20 (Task.fail "body failed")
+                |> Task.onError (\problem -> Files.exclusively kindOf (path "owner.lock") 0 (Task.succeed problem))
 
         [ "together", one, other ] ->
             Task.map2 (\left right -> left ++ right)

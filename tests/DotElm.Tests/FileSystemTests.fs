@@ -15,24 +15,24 @@ let private inFolder (work: string -> unit) =
     finally
         folder.Delete true
 
-let private runOn services (work: Core.Task<string, 'A>) =
+let private runOn services (work: Core.Task<ElmTuple<string, string>, 'A>) =
     Core.Work.Run(work, services, CancellationToken.None).GetAwaiter().GetResult()
 
 let private run work = runOn (FileSystem.Services Services.None) work
 
-let private succeeded (result: Core.Result<string, 'A>) =
+let private succeeded (result: Core.Result<ElmTuple<string, string>, 'A>) =
     match result with
-    | :? Core.Result<string, 'A>.Ok as ok -> ok.Item0
+    | :? Core.Result<ElmTuple<string, string>, 'A>.Ok as ok -> ok.Item0
     | other -> failwith $"{other}"
 
 let private value work = run work |> succeeded
 
 let private problem work =
     match run work with
-    | :? Core.Result<string, 'A>.Err as error -> error.Item0
+    | :? Core.Result<ElmTuple<string, string>, 'A>.Err as error -> error.Item0.Item0, error.Item0.Item1
     | other -> failwith $"{other}"
 
-let private texts (work: Core.Task<string, ElmList<string>>) = (value work).ToArray() |> List.ofArray
+let private texts (work: Core.Task<ElmTuple<string, string>, ElmList<string>>) = (value work).ToArray() |> List.ofArray
 let private lines path = texts (FileSystem.ReadLines path)
 
 [<Fact>]
@@ -73,7 +73,7 @@ let ``an unfinished line may be longer than what is read at once`` () =
 let ``a line with a line break is refused, and nothing is written`` () =
     inFolder (fun folder ->
         let path = Path.Combine(folder, "orders")
-        Assert.Contains("line break", problem (FileSystem.AppendLine(path, "a\nb")))
+        Assert.Contains("line break", snd <| problem (FileSystem.AppendLine(path, "a\nb")))
         Assert.False(File.Exists path))
 
 [<Fact>]
@@ -92,10 +92,10 @@ let ``several at once are all kept whole`` () =
 let ``a text is replaced as a whole, and leaves nothing beside it`` () =
     inFolder (fun folder ->
         let path = Path.Combine(folder, "new", "prices")
-        Assert.IsType<Core.Maybe<string>.Nothing>(value (FileSystem.Read path)) |> ignore
-        value (FileSystem.Write(path, "a longer text\r\n")) |> ignore
-        value (FileSystem.Write(path, "ü")) |> ignore
-        Assert.Equal("ü", (value (FileSystem.Read path) :?> Core.Maybe<string>.Just).Item0)
+        Assert.Equal("DirectoryNotFound", fst (problem (FileSystem.ReadAllText path)))
+        value (FileSystem.WriteAllTextAtomic(path, "a longer text\r\n")) |> ignore
+        value (FileSystem.WriteAllTextAtomic(path, "ü")) |> ignore
+        Assert.Equal("ü", value (FileSystem.ReadAllText path))
         Assert.Single(Directory.GetFileSystemEntries(Path.Combine(folder, "new"))) |> ignore)
 
 [<Fact>]
@@ -105,47 +105,37 @@ let ``names are in order, and a missing folder or file is no failure`` () =
             File.WriteAllText(Path.Combine(folder, name), "")
         Directory.CreateDirectory(Path.Combine(folder, "inner")) |> ignore
         Assert.Equal<string list>([ "B"; "a"; "b" ], texts (FileSystem.Names folder))
-        value (FileSystem.Delete(Path.Combine(folder, "a"))) |> ignore
-        value (FileSystem.Delete(Path.Combine(folder, "a"))) |> ignore
+        value (FileSystem.DeleteFile(Path.Combine(folder, "a"))) |> ignore
+        value (FileSystem.DeleteFile(Path.Combine(folder, "a"))) |> ignore
         Assert.Equal<string list>([ "B"; "b" ], texts (FileSystem.Names folder))
         Assert.Empty(texts (FileSystem.Names(Path.Combine(folder, "missing")))))
 
 [<Fact>]
-let ``a failure names the file, and a file that is no text is one`` () =
+let ``a failure says its kind, and a file that is no text is one`` () =
     inFolder (fun folder ->
-        Assert.Contains(folder, problem (FileSystem.Read folder))
-        Assert.Contains(folder, problem (FileSystem.AppendLine(folder, "x")))
+        Assert.Equal("Unauthorized", fst (problem (FileSystem.ReadAllText folder)))
+        Assert.Equal("Unauthorized", fst (problem (FileSystem.AppendLine(folder, "x"))))
+        Assert.Equal("FileNotFound", fst (problem (FileSystem.ReadAllText(Path.Combine(folder, "missing")))))
         let path = Path.Combine(folder, "picture")
         File.WriteAllBytes(path, [| 0xFFuy; 0xFEuy; 0xFFuy; 10uy |])
-        Assert.Contains("picture", problem (FileSystem.Read path))
-        Assert.Contains("UTF-8", problem (FileSystem.ReadLines path)))
+        Assert.Contains("UTF-8", snd (problem (FileSystem.ReadAllText path)))
+        Assert.Equal("Io", fst (problem (FileSystem.ReadLines path))))
 
 [<Fact>]
-let ``find above recognizes files and folders and stops at the nearest one`` () =
-    let disk = SimulatedDisk 0L
-    let services = FileSystem.Services(Services.None, disk)
-    let find folder marker = runOn services (FileSystem.FindAbove(folder, marker)) |> succeeded
-    let root = Path.GetFullPath "project"
-    let worktree = Path.Combine(root, "worktree")
-    let inside = Path.Combine(worktree, "source", "nested")
-    disk.FileSystem.CreateDirectory(Path.Combine(root, ".marker"))
-    disk.FileSystem.CreateDirectory inside
-    disk.FileSystem
-        .OpenFile(Path.Combine(worktree, ".marker"), FileMode.Create, FileAccess.Write, FileShare.None)
-        .Dispose()
-    Assert.Equal(worktree, (find inside ".marker" :?> Core.Maybe<string>.Just).Item0)
-    Assert.Equal(root, (find root ".marker" :?> Core.Maybe<string>.Just).Item0)
-    Assert.IsType<Core.Maybe<string>.Nothing>(find inside ".missing") |> ignore
+let ``a parent is a full path, and the root has none`` () =
+    let parent path = value (FileSystem.GetParent path)
+    let root = Path.GetPathRoot(Path.GetFullPath ".")
+    Assert.Equal(Path.GetFullPath ".", (parent "some/" :?> Core.Maybe<string>.Just).Item0)
+    Assert.IsType<Core.Maybe<string>.Nothing>(parent root) |> ignore
+    Assert.Equal(Path.GetFullPath "some", value (FileSystem.GetFullPath "other/../some/"))
 
 let private exerciseLock services path =
     let run work = runOn services work
     let body = Core.Flows.Succeed "ran"
-    let lock work = FileSystem.Exclusively(path, 0L, work)
-    let failure = Core.Flows.Fail<string, string> "body failed"
-    Assert.Equal("body failed", (run (lock failure) :?> Core.Result<string, string>.Err).Item0)
-    let busy = (run (lock (lock body)) :?> Core.Result<string, string>.Err).Item0
-    Assert.Contains(path, busy)
-    Assert.Contains("timed out", busy)
+    let lock work = FileSystem.WhileLocked(path, work)
+    let failed work = (run work :?> Core.Result<ElmTuple<string, string>, string>.Err).Item0.Item0
+    Assert.Equal("Mine", failed (lock (Core.Flows.Fail(ElmTuple<string, string>("Mine", "body failed")))))
+    Assert.Equal("Busy", failed (lock (lock body)))
     Assert.Equal("ran", run (lock body) |> succeeded)
 
 [<Fact>]

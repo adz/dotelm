@@ -101,11 +101,11 @@ A `do` at the end of a line begins a list of steps, one below the other. This is
 Haskell:
 
 ```elm
-copy : String -> String -> Task String Int
+copy : String -> String -> Task FileSystem.Error Int
 copy from to = do
-    found <- FileSystem.read from
-    let text = Maybe.withDefault "" found
-    FileSystem.write to text
+    found <- FileSystem.readAllText from
+    let text = String.trim found
+    Files.writeAllTextAtomic to text
     Task.succeed (String.length text)
 ```
 
@@ -239,14 +239,15 @@ copy : String -> String -> Task String ()
 copy from to =
     needs FileSystem, Terminal
     do
-        text <- FileSystem.read from
-        FileSystem.write to (Maybe.withDefault "" text)
+        text <- FileSystem.readAllText from |> Task.mapError FileSystem.describe
+        Files.writeAllTextAtomic to text |> Task.mapError FileSystem.describe
         Terminal.writeLine "Copied."
 ```
 
 An effect is a function that is not written in Elm and gives a `Task`, and it has the name of its module. What is in
-`Connection.Raw` has the first part, `Connection`. A definition needs the effects of everything that it mentions, also
-through other definitions, and also when it only passes a task on or keeps it in a record.
+`Connection.Raw` has the first part, `Connection`, and what `Files` does needs `FileSystem`. A definition needs the
+effects of everything that it mentions, also through other definitions, and also when it only passes a task on or keeps it
+in a record.
 
 | Written | What `dotelm check` says |
 | --- | --- |

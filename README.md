@@ -84,7 +84,7 @@ add : String -> Int -> Task String ()
 add name count =
     needs FileSystem, Terminal
     do
-        FileSystem.appendLine "orders" (line name count)
+        Files.appendLine "orders" (line name count) |> Task.mapError FileSystem.describe
         Terminal.writeLine "Saved."
 ```
 

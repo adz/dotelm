@@ -24,7 +24,8 @@ A project can use the packages that its `elm.json` lists. `dotelm install PACKAG
 | [File](File.md) | elm/file | Files that a host lets someone choose. A program's own files are in FileSystem. |
 | [File.Download](File.Download.md) | elm/file | Gives a file to whoever uses a host's program. |
 | [File.Select](File.Select.md) | elm/file | Asks whoever uses a host's program to choose files. |
-| [FileSystem](FileSystem.md) | dotelm/filesystem | Files with text. |
+| [FileSystem](FileSystem.md) | dotelm/filesystem | Files and folders. |
+| [Files](Files.md) | dotelm/filesystem | What programs do with files that is easy to get wrong. |
 | [FlatArray](FlatArray.md) | dotelm/flat-array | An array in one block of memory, for programs that change many items one after another |
 | [Html](Html.md) | elm/html | The parts of a page: headings, text, lists, tables, forms. |
 | [Html.Attributes](Html.Attributes.md) | elm/html | What a part of a page has: a class, a link, a value, a style. |

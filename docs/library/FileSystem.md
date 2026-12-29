@@ -2,94 +2,99 @@
 
 In the package dotelm/filesystem. To use it: `dotelm install dotelm/filesystem`
 
-Files with text. A failure says in words what went wrong, and with which file.
+Files and folders. `Files` has what is built on this: whole files replaced at once, lines that are kept, and locks.
 
-To keep everything that happened, write each event down before you answer it, and work out the state from them when the
-program starts:
+Every failure says which kind it is, so a program can tell a file that is not there from one that it may not read:
 
-    FileSystem.readLines "data/orders"
-        |> Task.map (List.foldl Orders.apply Orders.none)
+    FileSystem.readAllText "prices"
+        |> Task.onError
+            (\error ->
+                case error of
+                    FileSystem.FileNotFound _ ->
+                        Task.succeed ""
 
-    do
-        FileSystem.appendLine "data/orders" line
-        Terminal.write answer
+                    _ ->
+                        Task.fail (FileSystem.describe error)
+            )
 
-## appendLine
-
-```elm
-appendLine : String -> String -> Task String ()
-```
-
-Adds a line to the end of a file. When this is done the line is on the disk, and stays there when the program or the
-computer stops. The first line makes the file, and its folder. A line can't have a line break in it.
-
-If the program was stopped while it wrote the last line, that line has no end. It is taken away first.
-
-After a failure the whole line may still be there, as when the disk fails in the last step.
-
-## delete
+## Error
 
 ```elm
-delete : String -> Task String ()
+type Error
+    = FileNotFound String
+    | DirectoryNotFound String
+    | Unauthorized String String
+    | InvalidPath String String
+    | PathTooLong String String
+    | Busy String
+    | Io String String
 ```
 
-Takes a file away. It is no failure when there is no such file.
+What went wrong, with the path that was given, and with the reason in words where the kind does not say it all.
+`Busy` is a file that another program has locked.
 
-## exclusively
+## describe
 
 ```elm
-exclusively : String -> Int -> Task String value -> Task String value
+describe : Error -> String
 ```
 
-Do the work while holding an exclusive lock on this local file. If busy,
-retry for the given milliseconds; zero tries once. The system releases the
-lock if the process dies. The file remains: never remove or replace it, and
-use the same lock for all cooperating processes. Network filesystems are not
-supported. The task releases the lock even on failure or cancellation.
+The error in words, for whoever uses the program.
 
-## findAbove
+## readAllText
 
 ```elm
-findAbove : String -> String -> Task String (Maybe String)
+readAllText : String -> Task Error String
 ```
 
-The nearest folder containing the given file or folder name. Start in
-this folder ("." for the working directory), then look in each of its parents.
-Gives the absolute folder path, or Nothing at the root if the name was not found.
+The whole text of a file. It is `FileNotFound` when there is no such file, and `DirectoryNotFound` when its folder
+isn't there either.
 
 ## names
 
 ```elm
-names : String -> Task String (List String)
+names : String -> Task Error (List String)
 ```
 
 The names of the files in a folder, in order. There are none when there is no such folder. Names that begin with a
 dot are left out.
 
-## read
+## exists
 
 ```elm
-read : String -> Task String (Maybe String)
+exists : String -> Task Error Bool
 ```
 
-The whole text of a file, or `Nothing` when there is no such file.
+Whether there is a file or a folder with this path.
 
-## readLines
+## deleteFile
 
 ```elm
-readLines : String -> Task String (List String)
+deleteFile : String -> Task Error ()
 ```
 
-The lines of a file, without one at the end that was never finished. There are none when there is no such file.
+Takes a file away. It is no failure when there is no such file.
 
-## write
+## getFullPath
 
 ```elm
-write : String -> String -> Task String ()
+getFullPath : String -> Task Error String
 ```
 
-Gives a file this text instead of what it had. Whoever reads it gets all of the old text or all of the new, also
-when the program is stopped halfway. It makes the file and its folder when they aren't there.
+The path from the root of the disk, without `.` and `..`. The file does not have to be there.
 
-When this is done the text is on the disk, and stays there when the computer stops. After a failure the file has the old
-text or the new.
+## getParent
+
+```elm
+getParent : String -> Task Error (Maybe String)
+```
+
+The full path of the folder that this file or folder is in, or `Nothing` at the root.
+
+## fromRaw
+
+```elm
+fromRaw : String -> Task ( String, String ) value -> Task Error value
+```
+
+For `Files`: gives a failure of the system its kind and its path.

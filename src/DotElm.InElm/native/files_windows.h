@@ -14,19 +14,22 @@ static wchar_t* path_of(V value) {
 
 static V path_text(const wchar_t* path) { return text_of_wide(path); }
 
-static V system_problem(const char* what, V path) {
+static V system_problem(void) {
   DWORD error = GetLastError();
+  const char* kind = error == ERROR_ACCESS_DENIED ? "Unauthorized"
+    : error == ERROR_PATH_NOT_FOUND || error == ERROR_FILE_NOT_FOUND || error == ERROR_DIRECTORY ? "DirectoryNotFound"
+    : error == ERROR_FILENAME_EXCED_RANGE ? "PathTooLong"
+    : error == ERROR_INVALID_NAME || error == ERROR_BAD_PATHNAME ? "InvalidPath" : "Io";
   wchar_t words[512];
   DWORD size = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                              0, error, 0, words, sizeof words / sizeof *words, 0);
   if (!size) {
     char code[40];
     snprintf(code, sizeof code, "Windows error %lu", (unsigned long)error);
-    return file_problem(what, path, code);
+    return file_failure(kind, text_of_c(code));
   }
   while (size && (words[size - 1] == '\n' || words[size - 1] == '\r')) words[--size] = 0;
-  V prefix = append(append(text_of_c(what), text_of_c(" ")), append(path, text_of_c(": ")));
-  return fail(append(prefix, path_text(words)), copy_text);
+  return file_failure(kind, path_text(words));
 }
 
 static int is_missing(DWORD error) {
@@ -81,11 +84,27 @@ static wchar_t* join_windows_path(const wchar_t* folder, const wchar_t* name) {
   return longer;
 }
 
-static int has_child(const wchar_t* folder, const wchar_t* name) {
-  wchar_t* path = join_windows_path(folder, name);
-  DWORD attributes = GetFileAttributesW(path);
+static wchar_t* for_open(const wchar_t* path) {
+  wchar_t* full = absolute_path(path);
+  if (!full) return 0;
+  wchar_t* longer = long_form(full);
+  if (!longer) return full;
+  free(full);
+  return longer;
+}
+
+static int is_there(const wchar_t* name) {
+  wchar_t* path = for_open(name);
+  DWORD attributes = path ? GetFileAttributesW(path) : INVALID_FILE_ATTRIBUTES;
   free(path);
   return attributes != INVALID_FILE_ATTRIBUTES;
+}
+
+static int is_folder(const wchar_t* name) {
+  wchar_t* path = for_open(name);
+  DWORD attributes = path ? GetFileAttributesW(path) : INVALID_FILE_ATTRIBUTES;
+  free(path);
+  return attributes != INVALID_FILE_ATTRIBUTES && attributes & FILE_ATTRIBUTE_DIRECTORY;
 }
 
 static int make_folders(wchar_t* path) {
@@ -97,15 +116,6 @@ static int make_folders(wchar_t* path) {
     if (failed) return -1;
   }
   return 0;
-}
-
-static wchar_t* for_open(wchar_t* path) {
-  wchar_t* full = absolute_path(path);
-  if (!full) return 0;
-  wchar_t* longer = long_form(full);
-  if (!longer) return full;
-  free(full);
-  return longer;
 }
 
 static wchar_t* lock_path(wchar_t* path) { return for_open(path); }
@@ -241,7 +251,7 @@ static V names_now(V* given) {
   if (scan == INVALID_HANDLE_VALUE) {
     if (is_missing(why)) return succeed(0, copy_texts);
     SetLastError(why);
-    return system_problem("listing", given[0]);
+    return system_problem();
   }
   V found = 0;
   do {
@@ -252,7 +262,7 @@ static V names_now(V* given) {
   FindClose(scan);
   if (why != ERROR_NO_MORE_FILES) {
     SetLastError(why);
-    return system_problem("listing", given[0]);
+    return system_problem();
   }
   return succeed(sort_by((V)itself, found, text_compare), copy_texts);
 }

@@ -123,8 +123,9 @@ have the same names in C but for the dot.
 -}
 outside : Set String
 outside =
-    "FileSystem.appendLine FileSystem.delete FileSystem.exclusively FileSystem.findAbove"
-        ++ " FileSystem.names FileSystem.read FileSystem.readLines FileSystem.write"
+    "FileSystem.Raw.appendLine FileSystem.Raw.deleteFile FileSystem.Raw.exists FileSystem.Raw.getFullPath"
+        ++ " FileSystem.Raw.getParent FileSystem.Raw.names FileSystem.Raw.readAllText FileSystem.Raw.readLines"
+        ++ " FileSystem.Raw.whileLocked FileSystem.Raw.writeAllTextAtomic"
         ++ " Terminal.arguments Terminal.command Terminal.readAll Terminal.readLine Terminal.write Terminal.writeError"
         ++ " Terminal.writeLine Connection.Raw.close Connection.Raw.passed Connection.Raw.receive Connection.Raw.send"
         ++ " Connection.Raw.tcp"

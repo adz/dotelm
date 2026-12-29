@@ -35,7 +35,7 @@ A `Task` is an Axial `Flow` (`src/DotElm.Tasks/Running.fs`), so that there is on
 - A simulated service may still work on another thread, inside `Flows.Simulated`: everything else stands still until it is
   back. `SimulatedDisk` in `packages/filesystem` is the first. It keeps apart what is written and what is safe, and the
   power can go off after any change. A new file is safe with its first flush, as on ext4, XFS and Btrfs; a new name and
-  a removal are safe once the folder is flushed too, which `FileSystem.write` and `delete` do.
+  a removal are safe once the folder is flushed too, which `Files.writeAllTextAtomic` and `FileSystem.deleteFile` do.
 - `Power` counts the changes of all simulated services and keeps the story of a run. `test-packages/simulate` gives all of
   this to a project's own tests. It lies apart from `packages` because it needs the test library, which a program does
   not have.

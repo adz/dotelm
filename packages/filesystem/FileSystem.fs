@@ -89,7 +89,23 @@ module private Locks =
         with :? IOException as problem when busy problem ->
             None
 
-/// What the module `FileSystem` does.
+module private Failures =
+    /// A failure as Elm gets it: the name of a case of `FileSystem.Error`, and the reason.
+    let failure (kind: string) (reason: string) = ElmTuple<string, string>(kind, reason)
+
+    let ofSystem error =
+        match error with
+        | FileSystemError.FileNotFound path -> failure "FileNotFound" path
+        | FileSystemError.DirectoryNotFound path -> failure "DirectoryNotFound" path
+        | FileSystemError.Unauthorized(_, reason) -> failure "Unauthorized" reason
+        | FileSystemError.InvalidPath(_, reason) -> failure "InvalidPath" reason
+        | FileSystemError.PathTooLong(_, reason) -> failure "PathTooLong" reason
+        | FileSystemError.AlreadyExists path -> failure "Io" $"{path} is there already"
+        | FileSystemError.Io(_, reason)
+        | FileSystemError.Unsupported(_, reason)
+        | FileSystemError.Unexpected(_, reason) -> failure "Io" reason
+
+/// What the modules `FileSystem` and `Files` ask of the system.
 [<AbstractClass; Sealed>]
 type FileSystem =
     [<AddsServices>]
@@ -124,7 +140,7 @@ type FileSystem =
         try
             Ok(FileSystem.Utf8.GetBytes text)
         with :? EncoderFallbackException ->
-            Error "it has half a character in it, which can't be written"
+            Error(Failures.failure "Io" "it has half a character in it, which can't be written")
 
     static member private Text(bytes: byte array) =
         let mark = Encoding.UTF8.Preamble
@@ -132,22 +148,22 @@ type FileSystem =
         try
             Ok(FileSystem.Utf8.GetString(bytes, start, bytes.Length - start))
         with :? DecoderFallbackException ->
-            Error "it is not UTF-8 text"
+            Error(Failures.failure "Io" "it is not UTF-8 text")
 
-    static member private Work(what: string, path: string, work: Flow<Disk, string, 'A>) : Task<string, 'A> =
+    static member private Work(work: Flow<Disk, ElmTuple<string, string>, 'A>) : Task<ElmTuple<string, string>, 'A> =
         Task<_, _>(
             Flow.envWith (fun (world: World) -> world.Get<Disk>())
             |> Flow.bind (fun disk ->
                 let work = work |> Flow.localEnv (fun (_: World) -> disk)
                 // On other threads, as all work with files.
-                (if disk.IsSimulated then Flows.Simulated work else work)
-                |> Semaphore.withPermit disk.Turn
-                |> Flow.mapError (fun reason -> $"{what} {path}: {reason}"))
+                (if disk.IsSimulated then Flows.Simulated work else work) |> Semaphore.withPermit disk.Turn)
         )
 
-    static member private Blocking(work: IFileSystem -> 'A) : Flow<Disk, string, 'A> =
+    static member private Blocking(work: IFileSystem -> 'A) : Flow<Disk, ElmTuple<string, string>, 'A> =
         Flow.envWith _.FileSystem
-        |> Flow.bind (fun fileSystem -> Flow.attemptBlocking (fun _ -> work fileSystem) |> Flow.mapError _.Message)
+        |> Flow.bind (fun fileSystem ->
+            Flow.attemptBlocking (fun _ -> work fileSystem)
+            |> Flow.mapError (FileSystemError.fromException None >> Failures.ofSystem))
 
     /// The folder of a file that is to be written.
     static member private Folder(path: string) =
@@ -155,7 +171,18 @@ type FileSystem =
             match Path.GetDirectoryName(fileSystem.GetFullPath path) with
             | null
             | "" -> ()
-            | folder -> fileSystem.CreateDirectory folder)
+            | folder ->
+                // A file where a folder should be is another error on each system.
+                let rec isBelowFile path =
+                    not (String.IsNullOrEmpty path)
+                    && (fileSystem.FileExists path || isBelowFile (Path.GetDirectoryName path))
+                if isBelowFile folder then raise (DirectoryNotFoundException folder)
+                fileSystem.CreateDirectory folder)
+
+    /// The systems do not agree on what happens to a folder that is used as a file.
+    static member private NoFolder(path: string) =
+        FileSystem.Blocking(fun fileSystem ->
+            if fileSystem.DirectoryExists path then raise (UnauthorizedAccessException $"{path} is a folder"))
 
     /// For a file that has a new name, or none any more.
     static member private Settled(path: string) =
@@ -176,67 +203,58 @@ type FileSystem =
             | :? FileNotFoundException
             | :? DirectoryNotFoundException -> None)
 
-    [<Elm("FileSystem.findAbove"); Needs(typeof<Disk>)>]
-    static member FindAbove(start: string, name: string) =
-        let work =
-            FileSystem.Blocking(fun fileSystem ->
-                if name = "" || name = "." || name = ".." || name.IndexOfAny([| '/'; '\\'; ':' |]) >= 0 then
-                    invalidArg (nameof name) "Name a single file or folder, not a path."
-                let rec find folder =
-                    if isNull folder then
-                        Maybe<string>.Nothing.Value :> Maybe<string>
-                    else
-                        let candidate = Path.Combine(folder, name)
-                        if fileSystem.FileExists candidate || fileSystem.DirectoryExists candidate then
-                            Maybe<string>.Just folder :> Maybe<string>
-                        else
-                            find (Path.GetDirectoryName folder)
-                find (Path.TrimEndingDirectorySeparator(fileSystem.GetFullPath start)))
-        FileSystem.Work($"looking for {name} from", start, work)
+    [<Elm("FileSystem.Raw.exists"); Needs(typeof<Disk>)>]
+    static member Exists(path: string) =
+        FileSystem.Work(FileSystem.Blocking(fun disk -> disk.FileExists path || disk.DirectoryExists path))
 
-    [<Elm("FileSystem.exclusively"); Needs(typeof<Disk>)>]
-    static member Exclusively(path: string, milliseconds: int64, body: Task<string, 'Value>) : Task<string, 'Value> =
-        let prepare = FileSystem.Work("making the lock folder for", path, FileSystem.Folder path)
+    [<Elm("FileSystem.Raw.getFullPath"); Needs(typeof<Disk>)>]
+    static member GetFullPath(path: string) =
+        FileSystem.Work(FileSystem.Blocking(fun disk -> Path.TrimEndingDirectorySeparator(disk.GetFullPath path)))
+
+    [<Elm("FileSystem.Raw.getParent"); Needs(typeof<Disk>)>]
+    static member GetParent(path: string) =
+        let work =
+            FileSystem.Blocking(fun disk ->
+                match Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(disk.GetFullPath path)) with
+                | null -> Maybe<string>.Nothing.Value :> Maybe<string>
+                | parent -> Maybe<string>.Just parent)
+        FileSystem.Work work
+
+    /// Tries once. Whoever holds the lock may work for long, so the turn at the disk is not kept meanwhile.
+    [<Elm("FileSystem.Raw.whileLocked"); Needs(typeof<Disk>)>]
+    static member WhileLocked
+        (path: string, body: Task<ElmTuple<string, string>, 'Value>)
+        : Task<ElmTuple<string, string>, 'Value> =
         let openLock =
-            Flow.env
-            |> Flow.bind (fun (disk: Disk) -> FileSystem.Blocking(fun _ -> disk.TryLock path))
-            |> fun work -> FileSystem.Work("opening lock", path, work)
-        let attempt =
             flow {
-                let! held =
-                    Flow.scopeAcquireRelease openLock.Flow (fun held ->
-                        Flow.sync (fun () -> held |> Option.iter (fun handle -> handle.Dispose())))
+                do! FileSystem.Folder path
+                let! disk = Flow.env
+                return! FileSystem.Blocking(fun _ -> disk.TryLock path)
+            }
+            |> FileSystem.Work
+        let letGo (held: IDisposable option) = Flow.sync (fun () -> held |> Option.iter _.Dispose())
+        let work =
+            flow {
+                let! held = Flow.scopeAcquireRelease openLock.Flow letGo
                 match held with
-                | Some _ -> return! body.Flow |> Flow.map Some
-                | None -> return None
+                | Some _ -> return! body.Flow
+                | None -> return! Flow.fail (Failures.failure "Busy" "another program has it")
             }
             |> Flow.scoped
-        let rec retry left = flow {
-            match! attempt with
-            | Some value -> return value
-            | None when left <= 0L ->
-                return!
-                    Flow.fail
-                        $"Lock {path}: timed out. Let the holder finish; use a local folder if this is a network share."
-            | None ->
-                let pause = min 10L left
-                let! _ = (Flows.Sleep(float pause): Task<string, Unit>).Flow
-                return! retry (left - pause)
-        }
-        Task<_, _>(prepare.Flow |> Flow.bind (fun () -> retry milliseconds))
+        Task<_, _>(work)
 
-    [<Elm("FileSystem.appendLine"); Needs(typeof<Disk>)>]
+    [<Elm("FileSystem.Raw.appendLine"); Needs(typeof<Disk>)>]
     static member AppendLine(path: string, line: string) =
         let work = flow {
-            if line.Contains '\n' then return! Flow.fail "a line can't have a line break in it"
+            if line.Contains '\n' then return! Flow.fail (Failures.failure "Io" "a line can't have a line break in it")
             let! bytes = FileSystem.Bytes line |> Flow.fromResult
             do! FileSystem.Folder path
             do! FileSystem.Blocking(fun fileSystem -> Lines.append fileSystem path bytes)
             return Unit()
         }
-        FileSystem.Work("adding a line to", path, work)
+        FileSystem.Work work
 
-    [<Elm("FileSystem.readLines"); Needs(typeof<Disk>)>]
+    [<Elm("FileSystem.Raw.readLines"); Needs(typeof<Disk>)>]
     static member ReadLines(path: string) =
         let work = flow {
             match! FileSystem.Existing path with
@@ -248,42 +266,42 @@ type FileSystem =
                 let parts = text.Split '\n'
                 return ElmList<string>.Of parts[.. parts.Length - 2]
         }
-        FileSystem.Work("reading", path, work)
+        FileSystem.Work work
 
-    [<Elm("FileSystem.read"); Needs(typeof<Disk>)>]
-    static member Read(path: string) =
+    [<Elm("FileSystem.Raw.readAllText"); Needs(typeof<Disk>)>]
+    static member ReadAllText(path: string) =
         let work = flow {
-            match! FileSystem.Existing path with
-            | None -> return (Maybe<string>.Nothing.Value :> Maybe<string>)
-            | Some bytes ->
-                let! text = FileSystem.Text bytes |> Flow.fromResult
-                return (Maybe<string>.Just text :> Maybe<string>)
+            let! bytes = FileSystem.Blocking _.ReadAllBytes(path)
+            return! FileSystem.Text bytes |> Flow.fromResult
         }
-        FileSystem.Work("reading", path, work)
+        FileSystem.Work work
 
-    [<Elm("FileSystem.write"); Needs(typeof<Disk>)>]
-    static member Write(path: string, text: string) =
+    [<Elm("FileSystem.Raw.writeAllTextAtomic"); Needs(typeof<Disk>)>]
+    static member WriteAllTextAtomic(path: string, text: string) =
         let work = flow {
             let! bytes = FileSystem.Bytes text |> Flow.fromResult
+            do! FileSystem.NoFolder path
             do! FileSystem.Folder path
-            do! Files.writeAtomic path bytes |> Flow.mapError string
+            do! Files.writeAtomic path bytes |> Flow.mapError Failures.ofSystem
             do! FileSystem.Settled path
             return Unit()
         }
-        FileSystem.Work("writing", path, work)
+        FileSystem.Work work
 
-    [<Elm("FileSystem.delete"); Needs(typeof<Disk>)>]
-    static member Delete(path: string) =
+    [<Elm("FileSystem.Raw.deleteFile"); Needs(typeof<Disk>)>]
+    static member DeleteFile(path: string) =
         let work =
-            FileSystem.Blocking(fun fileSystem ->
-                let isThere = fileSystem.FileExists path
-                if isThere then fileSystem.DeleteFile path
-                isThere)
+            FileSystem.NoFolder path
+            |> Flow.bind (fun () ->
+                FileSystem.Blocking(fun fileSystem ->
+                    let isThere = fileSystem.FileExists path
+                    if isThere then fileSystem.DeleteFile path
+                    isThere))
             |> Flow.bind (fun wasThere -> if wasThere then FileSystem.Settled path else Flow.succeed ())
             |> Flow.map Unit
-        FileSystem.Work("deleting", path, work)
+        FileSystem.Work work
 
-    [<Elm("FileSystem.names"); Needs(typeof<Disk>)>]
+    [<Elm("FileSystem.Raw.names"); Needs(typeof<Disk>)>]
     static member Names(folder: string) =
         let work =
             FileSystem.Blocking(fun fileSystem ->
@@ -296,4 +314,4 @@ type FileSystem =
                     ElmList<string>.Of names
                 else
                     ElmList<string>.Of [||])
-        FileSystem.Work("listing", folder, work)
+        FileSystem.Work work

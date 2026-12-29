@@ -378,7 +378,10 @@ main =
         |> Task.andThen (\found -> if found == [ "{path}" ] then Task.succeed () else Task.fail (Debug.toString found))
 """
         Assert.Equal(0, runs catalog app)
-        let hidden = app.Replace("import Storage exposing (Storage)", "import Files\nimport Storage exposing (Storage)")
+        // The public module Files of the platform is another one, and has no `combine`.
+        let hidden =
+            app.Replace("import Storage exposing (Storage)", "import Files\nimport Storage exposing (Storage)")
+            + "\n\njoined =\n    Files.combine\n"
         Assert.Throws<exn>(fun () -> runs catalog hidden |> ignore) |> ignore
     finally
         folder.Delete true
