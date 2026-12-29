@@ -517,6 +517,9 @@ declarationText indent synthesized =
                 InvariantDeclaration _ argument body ->
                     "invariant " ++ patternText argument ++ " -> " ++ expressionText (indent + 4) body
 
+                Deriving _ modules ->
+                    "deriving " ++ join ", " (List.map content modules)
+
                 TypeAnnotation name kind ->
                     content name ++ " : " ++ typeText kind
 

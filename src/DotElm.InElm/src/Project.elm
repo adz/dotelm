@@ -11,6 +11,7 @@ module Project exposing
     , cores
     , coresIn
     , coresOf
+    , derived
     , editor
     , mistakes
     , reached
@@ -30,7 +31,9 @@ import Checking
 import Codes
 import Context exposing (Context)
 import Core
+import Deriving
 import Dict exposing (Dict)
+import Evaluator
 import GapRules
 import Graph
 import Infer exposing (Typed)
@@ -325,6 +328,9 @@ type alias Run =
     , listing : List Key
     , plan : Plan
     , sources : Dict Key Source
+
+    -- The project's own as they were written, before anything was added for `deriving`.
+    , plain : Dict Key Source
     , views : Dict String (Dict (List String) (List ModuleId))
     , done : Dict Key Done
     }
@@ -332,7 +338,7 @@ type alias Run =
 
 ownSource : Written -> Source
 ownSource { name, path, text } =
-    { home = { package = "app", name = name }, path = path, text = text, tree = Parsing.parse text }
+    { home = { package = "app", name = name }, path = path, text = text, tree = Parsing.parse text, derived = [] }
 
 
 moduleOf : Catalog -> Dict String (Dict (List String) (List ModuleId)) -> Source -> Module
@@ -369,13 +375,14 @@ runFrom listing extent needsCore settings catalog written =
                 |> List.map (\source -> ( keyOf source.home, source ))
                 |> Dict.fromList
 
-        sources =
-            written
-                |> List.map ownSource
-                |> List.foldl (\source -> Dict.insert (keyOf source.home) source) libraries
+        plain =
+            written |> List.map ownSource |> List.map (\source -> ( keyOf source.home, source )) |> Dict.fromList
 
         views =
-            viewsOf settings catalog sources
+            viewsOf settings catalog (Dict.union plain libraries)
+
+        sources =
+            derive settings catalog views (Dict.union plain libraries)
 
         modules =
             modulesIn extent
@@ -393,9 +400,108 @@ runFrom listing extent needsCore settings catalog written =
     , listing = listing
     , plan = plan
     , sources = sources
+    , plain = plain
     , views = views
     , done = groupsOf plan |> wavesOf plan |> List.foldl wave Dict.empty
     }
+
+
+{-| What libraries write for the types of the project, by module.
+-}
+derived :
+    Settings
+    -> Catalog
+    -> List Written
+    -> List ( List String, { typeName : String, library : String, code : String } )
+derived settings catalog written =
+    reached settings catalog written
+        |> .sources
+        |> Dict.values
+        |> List.concatMap (\source -> Deriving.codeOf source |> List.map (Tuple.pair source.home.name))
+
+
+{-| Adds to each of the project's own modules what the libraries in its lines `deriving` write. Only those libraries
+are made ready to run for it, and nothing at all when there is no such line.
+-}
+derive : Settings -> Catalog -> Dict String (Dict (List String) (List ModuleId)) -> Dict Key Source -> Dict Key Source
+derive settings catalog views sources =
+    let
+        asked =
+            sources
+                |> Dict.filter (\( package, _ ) _ -> package == "app")
+                |> Dict.map (\_ source -> Deriving.requests source.text source.tree)
+                |> Dict.filter (\_ found -> not (List.isEmpty found))
+    in
+    if Dict.isEmpty asked then
+        sources
+
+    else
+        deriveAsked settings catalog views sources asked
+
+
+deriveAsked :
+    Settings
+    -> Catalog
+    -> Dict String (Dict (List String) (List ModuleId))
+    -> Dict Key Source
+    -> Dict Key (List Deriving.Request)
+    -> Dict Key Source
+deriveAsked settings catalog views sources asked =
+    let
+        homeOf library =
+            Dict.get "app" views
+                |> Maybe.andThen (Dict.get library)
+                |> Maybe.andThen List.head
+
+        homes =
+            Dict.values asked |> List.concat |> List.filterMap (.library >> homeOf)
+
+        plan =
+            { settings = settings
+            , catalog = catalog
+            , modules =
+                List.map keyOf homes
+                    ++ listingOf True catalog
+                    |> ledTo (\key -> Dict.get key sources |> Maybe.map (moduleOf catalog views)) Dict.empty
+            , needsCore = True
+            }
+
+        found =
+            wavesOf plan (groupsOf plan)
+                |> List.foldl
+                    (\groups before ->
+                        groups
+                            |> List.concatMap (group plan before)
+                            |> List.foldl (\( key, done ) -> Dict.insert key done) before
+                    )
+                    Dict.empty
+
+        program =
+            Dict.values found |> List.filterMap (.core >> Maybe.andThen Result.toMaybe) |> Evaluator.program
+
+        isRight home =
+            Dict.get (keyOf home) found |> Maybe.map (.errors >> List.isEmpty) |> Maybe.withDefault False
+
+        answer request =
+            case homeOf request.library of
+                Just home ->
+                    if isRight home then
+                        Deriving.answered program home request
+
+                    else
+                        Err ("mistakes in the module " ++ String.join "." request.library)
+
+                Nothing ->
+                    Err ("no module " ++ String.join "." request.library)
+
+        extended key wanted all =
+            Dict.update key
+                (Maybe.map
+                    (\source -> wanted |> List.foldl (\request -> Deriving.added request (answer request)) source)
+                )
+                all
+    in
+    asked |> Dict.foldl extended sources
 
 
 viewsOf : Settings -> Catalog -> Dict Key Source -> Dict String (Dict (List String) (List ModuleId))
@@ -456,24 +562,43 @@ runAgain deleted written before =
         rewritten =
             written |> List.map ownSource |> List.map (\source -> ( keyOf source.home, source )) |> Dict.fromList
 
-        sources =
-            deleted
-                |> List.foldl (\name -> Dict.remove ( "app", name )) before.sources
-                |> Dict.union rewritten
+        without all =
+            deleted |> List.foldl (\name -> Dict.remove ( "app", name )) all
+
+        plain =
+            without before.plain |> Dict.union rewritten
+
+        undone =
+            without before.sources |> Dict.union plain
 
         -- What an import means depends on which modules there are, and not on what is in them.
         isSameSet =
-            List.isEmpty deleted && Dict.size sources == Dict.size before.sources
+            List.isEmpty deleted && Dict.size undone == Dict.size before.sources
 
         views =
             if isSameSet then
                 before.views
 
             else
-                viewsOf settings catalog sources
+                viewsOf settings catalog undone
+
+        sources =
+            derive settings catalog views undone
+
+        -- What a library writes can be something else now, though the module is as it was.
+        isSame key =
+            not (Dict.member key rewritten)
+                && (case ( Dict.get key sources, Dict.get key before.sources ) of
+                        ( Just now, Just old ) ->
+                            (List.isEmpty now.derived && List.isEmpty old.derived)
+                                || (now.derived == old.derived && now.text == old.text)
+
+                        _ ->
+                            False
+                   )
 
         find key =
-            case ( isSameSet && not (Dict.member key rewritten), Dict.get key before.plan.modules ) of
+            case ( isSameSet && isSame key, Dict.get key before.plan.modules ) of
                 ( True, Just item ) ->
                     Just item
 
@@ -487,12 +612,13 @@ runAgain deleted written before =
             { settings = settings, catalog = catalog, modules = modules, needsCore = before.plan.needsCore }
 
         isKept key =
-            isSameSet && not (Dict.member key rewritten)
+            isSameSet && isSame key
     in
     { extent = before.extent
     , listing = before.listing
     , plan = plan
     , sources = sources
+    , plain = plain
     , views = views
     , done =
         groupsOf plan
@@ -974,6 +1100,13 @@ checkOne plan before imported cycle item =
         syntax =
             syntaxErrors item.source
 
+        underived =
+            item.source.derived
+                |> List.filterMap
+                    (\{ range, library, fault } ->
+                        fault |> Maybe.map (\reason -> create "D001" path range ("code from " ++ library) reason [])
+                    )
+
         misplaced =
             case tree.header of
                 Just (At _ (Header _ (At range name) _)) ->
@@ -996,7 +1129,7 @@ checkOne plan before imported cycle item =
                     (\done -> done.examined |> Maybe.map (\examined -> pageOf done.source examined.resolved))
 
         context =
-            contextOf plan imported item (syntax ++ item.edges.errors ++ misplaced ++ here) syntax
+            contextOf plan imported item (syntax ++ item.edges.errors ++ misplaced ++ underived ++ here) syntax
     in
     case Resolve.resolve context tree of
         Nothing ->
@@ -1012,7 +1145,7 @@ checkOne plan before imported cycle item =
             in
             { dependency = found.dependency
             , origins = valuesOf resolved
-            , errors = found.errors |> GapRules.told importedPage (pageOf item.source resolved)
+            , errors = found.errors |> GapRules.told importedPage (pageOf item.source resolved) |> List.map (Deriving.told item.source.derived)
             , core =
                 if plan.needsCore then
                     coreOf plan before item.source context found
@@ -1061,7 +1194,7 @@ coreOf plan before source context found =
         , examined = Nothing
         , targets = []
         }
-        |> Maybe.map lowered
+        |> Maybe.map (lowered >> Result.map (Deriving.placed source.derived))
 
 
 create : String -> String -> Range -> String -> String -> List Related -> Diagnostic

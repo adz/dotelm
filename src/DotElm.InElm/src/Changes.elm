@@ -235,6 +235,9 @@ declarationOriginals declaration found =
         InvariantDeclaration _ _ body ->
             visit body found
 
+        Deriving _ _ ->
+            found
+
         TypeAnnotation _ _ ->
             found
 
@@ -378,6 +381,9 @@ declarationChildren declaration =
         InvariantDeclaration _ _ body ->
             [ body ]
 
+        Deriving _ _ ->
+            []
+
         TypeAnnotation _ _ ->
             []
 
@@ -442,6 +448,9 @@ declarationChanges path source declaration =
 
         InvariantDeclaration _ _ body ->
             visitChanges part Free body
+
+        Deriving _ _ ->
+            []
 
         TypeAnnotation _ _ ->
             []

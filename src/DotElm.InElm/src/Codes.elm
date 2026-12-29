@@ -119,6 +119,9 @@ hint code =
         "G003" ->
             "Rename the module, or move its file."
 
+        "D001" ->
+            "Look at what derive of this module takes, or remove the module from the line."
+
         "K001" ->
             "Add a reviewed signature for this authorised kernel reference."
 

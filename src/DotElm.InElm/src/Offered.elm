@@ -350,6 +350,9 @@ annotatedEntry text report located =
         At _ (InvariantDeclaration _ _ _) ->
             Nothing
 
+        At _ (Deriving _ _) ->
+            Nothing
+
         At _ (TypeAlias _ _ _) ->
             Nothing
 
@@ -391,6 +394,9 @@ valueEntry text report annotated declaration found =
                     found
 
         At _ (InvariantDeclaration _ _ _) ->
+            found
+
+        At _ (Deriving _ _) ->
             found
 
         At _ (TypeAnnotation _ _) ->
@@ -458,6 +464,9 @@ typeEntry text report located =
             Nothing
 
         At _ (InvariantDeclaration _ _ _) ->
+            Nothing
+
+        At _ (Deriving _ _) ->
             Nothing
 
         At _ (TypeAnnotation _ _) ->

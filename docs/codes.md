@@ -56,6 +56,7 @@ names, fuller missing cases and others) improved on it, so none was kept.
 | G001 | Remove an import to break the module cycle. |
 | G002 | Delay the recursive reference inside a function. |
 | G003 | Rename the module, or move its file. |
+| D001 | Look at what derive of this module takes, or remove the module from the line. |
 | K001 | Add a reviewed signature for this authorised kernel reference. |
 | K002 | Correct what the package says of itself: its signatures or its elm.json. |
 | F001 | an Int between -9223372036854775808 and 9223372036854775807 |

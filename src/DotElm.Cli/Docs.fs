@@ -206,6 +206,15 @@ let private writePages (folder: string) (pages: Page list) : Result<string, stri
     | Ok() -> Ok ""
     | Error reason -> Error $"{folder} could not be written: {reason}"
 
+/// What `dotelm derived` answers: the code that libraries write for these types, or for all in the project.
+let derived (project: string) (library: DotElm.Cli.Native.Own) (names: string list) : Result<string, string> =
+    DotElm.Cli.Native.said project library Project.Part.Program [] (String.concat " " ("derived" :: names))
+    |> Host.run
+    |> Result.mapError (fun reason ->
+        match Told.read reason with
+        | [] -> reason.TrimEnd()
+        | errors -> Diagnostics.text errors)
+
 /// What `dotelm docs` answers: the index, a module or name, a search, or the pages in a folder.
 let answer (project: string) (library: DotElm.Cli.Native.Own) (words: string list) : Result<string, string> =
     let chosenProject = optionValue "--project" words |> Option.defaultValue project

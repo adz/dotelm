@@ -285,6 +285,8 @@ others of `elm/core`, these are used most:
 | `Time`, `Process` | the time, and waiting |
 | `Http` | requests to other computers |
 | `Schema` | one description of a type that reads and writes it as JSON, and gives a JSON Schema |
+| `Json` | functions that read a type from JSON and write it, from a line `deriving Json` in the type |
+| `Derive` | what a library sees of a type that it writes code for |
 | `Json.Decode`, `Json.Encode` | reading and writing JSON by hand |
 | `Parser`, `Regex` | taking a text apart |
 

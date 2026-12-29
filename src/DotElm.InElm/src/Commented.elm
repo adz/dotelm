@@ -79,6 +79,9 @@ rangesOfDeclaration declaration =
         At declarationRange (InvariantDeclaration _ _ _) ->
             [ declarationRange ]
 
+        At declarationRange (Deriving _ _) ->
+            [ declarationRange ]
+
         At _ (ValueDeclaration _ _) ->
             []
 
@@ -170,6 +173,13 @@ withoutBars report text =
         endOfRule name (At range declaration) found =
             case declaration of
                 InvariantDeclaration (At _ owner) _ _ ->
+                    if owner == name then
+                        max found (rangeEndOffset range)
+
+                    else
+                        found
+
+                Deriving (At _ owner) _ ->
                     if owner == name then
                         max found (rangeEndOffset range)
 

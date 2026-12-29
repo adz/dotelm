@@ -1862,6 +1862,9 @@ declarationEntry source rules found =
                 [ expressionBox source body ]
             )
 
+        Deriving _ modules ->
+            ( Named Nothing, one ("deriving " ++ String.join ", " (List.map contentOf modules)) )
+
         TypeAnnotation name kind ->
             ( Named (Just (contentOf name)), annotationBox source found (contentOf name) kind )
 

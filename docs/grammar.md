@@ -88,7 +88,7 @@ start with `-` unless `--` starts a line comment.
 `<lower-name>` in syntax is a lower-name token that is not one of the keywords:
 `module port where exposing import as type if then else let in case of`.
 `effect`, `alias`, `infix`, `foreign`, `left`, `right`, `non`, `needs`, `requires`,
-`ensures` and `invariant` are ordinary names. Reserved operator tokens are `=`, `:`, `->`,
+`ensures`, `invariant` and `deriving` are ordinary names. Reserved operator tokens are `=`, `:`, `->`,
 `<-`, `|`, `.` and `..`; `<operator>` is any maximal run of operator characters whose
 text is not one of those seven. `--` starts a line comment and `{-` starts a block
 comment before an operator is read. A name starts with a lower letter, upper or
@@ -132,13 +132,15 @@ foreign-declaration-unit ::= @col1 foreign-custom-type-declaration
 foreign-custom-type-declaration ::= custom-type-declaration | opaque-type-declaration
 
 custom-type-declaration ::= "type" <upper-name> <lower-name>* "="
-                            (type-rule+ "|" | "|"?) constructor ("|" constructor)*
+                            (type-line+ "|" | "|"?) constructor ("|" constructor)*
 opaque-type-declaration ::= "type" <upper-name> <lower-name>*
 type-alias-declaration ::= "type" "alias" <upper-name> <lower-name>*
-                           "=" type-expression
-plain-alias-declaration ::= "type" "alias" <upper-name> "=" type-rule* type-expression
+                           "=" deriving-line* type-expression
+plain-alias-declaration ::= "type" "alias" <upper-name> "=" type-line* type-expression
 constructor ::= <upper-name> type-atom*
+type-line ::= type-rule | deriving-line
 type-rule ::= "invariant" @previous-column pattern "->" expression
+deriving-line ::= "deriving" <upper-name> ("," <upper-name>)*
 
 infix-declaration ::= "infix" ("left" | "right" | "non")
                       <precedence-digit> "(" <operator> ")" "=" <lower-name>
@@ -386,7 +388,7 @@ type inference or interface checking:
 ## Additions to Elm
 
 `needs`, `requires`, `ensures`, `returns` and a `let` without `in` (in `conditions` and `ensures-clauses`) and
-`invariant` (in a custom type or a type alias) are dotelm additions, and so is a `|` before the first constructor of a
+`invariant` and `deriving` (in a custom type or a type alias) are dotelm additions, and so is a `|` before the first constructor of a
 type. Official Elm has none of them. `foreign module` and `foreign` declarations are also dotelm
 extensions for .NET libraries; official Elm has only `module`, `port module` and
 `effect module`.
