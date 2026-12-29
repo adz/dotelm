@@ -21,4 +21,5 @@ and says `Nothing` while more have to come. `Message.arriving` makes one from a 
 -}
 ask : String -> Int -> Int -> List Int -> (List Int -> Maybe (Result String answer)) -> Task String answer
 ask =
+    needs Connection
     Keeper.ask

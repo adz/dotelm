@@ -125,6 +125,7 @@ import Terminal
 
 main : Terminal.Command
 main =
+    needs Terminal
     Terminal.command <|
         do
             Terminal.write page

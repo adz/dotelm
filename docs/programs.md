@@ -105,6 +105,7 @@ import Visitors exposing (Visitors)
 
 main : Terminal.Command
 main =
+    needs Terminal
     Terminal.command (answerLines Visitors.none)
 
 
@@ -197,6 +198,7 @@ file =
 -}
 start : Task String Visitors
 start =
+    needs FileSystem
     Files.readLines file
         |> Task.map (List.foldl again Visitors.none)
         |> Task.mapError FileSystem.describe
@@ -211,10 +213,12 @@ again line visitors =
 
 keep : String -> Task String ()
 keep line =
+    needs FileSystem
     Files.appendLine file line |> Task.mapError FileSystem.describe
 ```
 
-`main` then begins with what was kept, as `Kept.start |> Task.andThen answerLines`. And `answer` keeps a command
+`main` then begins with what was kept, as `Kept.start |> Task.andThen answerLines`, and its second line becomes
+`needs FileSystem, Terminal`: what the whole program can do to the world outside. And `answer` keeps a command
 before it answers, so that nothing that was answered is forgotten:
 
 ```elm

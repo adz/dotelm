@@ -24,6 +24,7 @@ let private errorsIn (folder: string) (part: Project.Part) =
     let library: Native.Own = {
         DotElm.Tests.Libraries.own with
             RepeatedImports = settings.RepeatedImports
+            Unwritten = Settings.Unwritten.NotAsked
             Folders = settings.Libraries
             Listed = Catalogs.listed folder settings.Libraries |> value
             IsLibrary = Catalogs.isLibrary folder |> value

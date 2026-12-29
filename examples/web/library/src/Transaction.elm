@@ -17,6 +17,7 @@ type alias Statement =
 -}
 run : (String -> problem) -> List Statement -> Task problem ()
 run problem statements =
+    needs Connection
     Connection.connect
         |> Task.andThen (\connection -> perform connection (Protocol.start statements))
         |> Task.andThen result

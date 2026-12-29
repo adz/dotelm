@@ -24,6 +24,7 @@ What each line sets: [docs/control.md](../../../docs/control.md), under "Running
 -}
 main : Settings -> Task String ()
 main settings =
+    needs Connection, Control
     let
         plc =
             Modbus.device settings.address settings.tcpPort settings.unit

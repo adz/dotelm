@@ -9,6 +9,7 @@ import Web
 
 main : Web.WebApp
 main =
+    needs Sqlite
     Web.serve routes
 
 

@@ -118,6 +118,7 @@ type Log
 -}
 open : String -> Task String Log
 open path =
+    needs LogFile
     LogFile.open path |> Task.map Log
 
 
@@ -125,6 +126,7 @@ open path =
 -}
 write : Log -> String -> Task String ()
 write (Log file) text =
+    needs LogFile
     LogFile.write file text
 ```
 

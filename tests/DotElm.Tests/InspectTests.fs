@@ -89,6 +89,7 @@ type private McpSession(files: (string * string) list) =
 
 let private library: Native.Own = {
     RepeatedImports = Settings.RepeatedImports.Refused
+    Unwritten = Settings.Unwritten.NotAsked
     Folders = []
     Code = []
     Listed = None
@@ -122,7 +123,7 @@ let ``initialize ping and tools list work`` () =
 [<Fact>]
 let ``the test tool runs the project's Elm tests as they are now`` () =
     let spec wanted =
-        "module Spec exposing (suite)\nimport Expect\nimport Main\nimport Test exposing (test)\n"
+        "module Spec exposing (suite)\nimport Expect\nimport Main\nimport Test exposing (Test, test)\n\nsuite : Test\n"
         + $"suite = test \"doubles\" (\\_ -> Expect.equal {wanted} (Main.double 2))\n"
     use session = ready [ "Main.elm", mainSource; "../tests/Spec.elm", spec 5 ]
     let answer number arguments =
@@ -316,7 +317,8 @@ let ``uses tells what a function rests on, who rests on it, what guards it and w
 [<Fact>]
 let ``check answers about types, rules and tests together, as the files are now`` () =
     let rule = "module Rules exposing (doubles)\n\nimport Main\n\ndoubles : Int -> Bool\n"
-    let spec = "module Spec exposing (suite)\nimport Expect\nimport Main\nimport Test exposing (test)\n"
+    let spec =
+        "module Spec exposing (suite)\nimport Expect\nimport Main\nimport Test exposing (Test, test)\n\nsuite : Test\n"
     use session =
         ready [
             "Main.elm", mainSource
@@ -335,7 +337,10 @@ let ``check answers about types, rules and tests together, as the files are now`
 [<Fact>]
 let ``commented conditions are visible notices rather than silent checks`` () =
     use session =
-        ready [ "Main.elm", "module Main exposing (identity)\nidentity number =\n--@     ensures False\n    number" ]
+        ready [
+            "Main.elm",
+            "module Main exposing (identity)\nidentity : a -> a\nidentity number =\n--@     ensures False\n    number"
+        ]
     let reply = parsed (session.Ask(2, "tools/call", """{"name":"check","arguments":{}}"""))
     let notices = property "notices" reply
     Assert.Equal(1, notices.GetArrayLength())

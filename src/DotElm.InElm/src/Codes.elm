@@ -104,6 +104,12 @@ hint code =
         "E002" ->
             "Remove the effect from the line that begins with needs."
 
+        "L001" ->
+            "Add the signature above the definition, or let dotelm check --fix do it."
+
+        "L002" ->
+            "Add the line that begins with needs, or let dotelm check --fix do it."
+
         "C001" ->
             "Add a branch for the missing pattern."
 

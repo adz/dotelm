@@ -1189,6 +1189,7 @@ generatedContext request baseline interfaces origins tree =
     , allowPorts = True
     , allowForeign = request.settings.isLibrary
     , lastCounts = request.settings.lastCounts
+    , asksLines = False
     , portRules = request.catalog.profile.portRules
     , portPayload = request.catalog.profile.portPayload
     }

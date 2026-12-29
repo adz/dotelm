@@ -43,6 +43,7 @@
     <Compile Include="Upgrade.fs" />
     <Compile Include="NewProject.fs" />
     <Compile Include="Format.fs" />
+    <Compile Include="MissingLines.fs" />
     <Compile Include="Messages.fs" />
     <Compile Include="Throws.fs" />
     <Compile Include="Bind.fs" />

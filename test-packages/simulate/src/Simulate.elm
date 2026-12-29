@@ -59,4 +59,5 @@ The test also fails when they never change anything, as then the power could not
 -}
 powerCutDuring : List (Task x a) -> Task x (List a)
 powerCutDuring works =
+    needs Simulate
     Run.powerCutDuring works

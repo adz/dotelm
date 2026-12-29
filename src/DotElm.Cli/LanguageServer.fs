@@ -163,6 +163,7 @@ let private parseNotice (sources: SourceFile list) (line: string) : Diagnostic o
 type private Server(output: Stream, project: string option) =
     let mutable root = project |> Option.map Path.GetFullPath
     let mutable library: Native.Own option = None
+    let mutable areWarned = false
     let mutable files: Project.Reader option = None
     let mutable saved: SourceFile list = []
     let mutable checkedSources: SourceFile list option = None
@@ -264,9 +265,12 @@ type private Server(output: Stream, project: string option) =
              }
              match Host.run reading with
              | Ok(settings, listed, isLibrary) ->
+                 areWarned <- settings.Unwritten = Settings.Unwritten.Warned
                  library <-
                      Some {
                          RepeatedImports = settings.RepeatedImports
+                         // Either way the editor shows them, in the colour that fits.
+                         Unwritten = Settings.Unwritten.Refused
                          Folders = settings.Libraries
                          Code = []
                          Listed = listed
@@ -308,6 +312,7 @@ type private Server(output: Stream, project: string option) =
                 ])
         let severity =
             match item.Code with
+            | _ when MissingLines.isOne item && areWarned -> 2
             | "N001" -> 3
             | "N002" -> 2
             | _ -> 1

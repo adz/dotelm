@@ -47,6 +47,7 @@ type alias ResolvedModule =
     , origins : List ( OriginKey, Related )
     , groups : List (Group ())
     , needs : Dict String ( Range, List Name )
+    , imported : Imported
     , isForeign : Bool
     , mentions : List Mention
     , hidden : Dict String (List String)
@@ -117,6 +118,7 @@ resolveModule context tree header =
     , origins = originsOf context declared declarations
     , groups = groups
     , needs = needsOf tree.declarations
+    , imported = imported
     , isForeign = env.isForeign
     , mentions = List.reverse last.mentions
     , hidden = declared.constructors |> Dict.keys |> List.filterMap (hiddenBy imported) |> Dict.fromList

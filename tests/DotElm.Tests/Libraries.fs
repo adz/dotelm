@@ -17,6 +17,7 @@ let quickCompiler = lazy (Native.compilerWith "-O0" |> Host.run |> Result.defaul
 /// The project has the libraries that come with the tool, and may import from every package.
 let own: Native.Own = {
     RepeatedImports = Settings.RepeatedImports.Refused
+    Unwritten = Settings.Unwritten.NotAsked
     Folders = []
     Code = []
     Listed = None

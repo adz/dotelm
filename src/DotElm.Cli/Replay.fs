@@ -195,6 +195,7 @@ let private prepareProject (project: string) : Flow<Host, string, Native.Own * R
     let code = List.choose id assemblies
     let library: Native.Own = {
         RepeatedImports = settings.RepeatedImports
+        Unwritten = Settings.Unwritten.NotAsked
         Folders = settings.Libraries
         Code = code
         Listed = listed
@@ -626,7 +627,14 @@ let stateFor
     (sources: SourceFile list)
     (surroundings: Surroundings)
     : Inspect.State =
-    { Project = project; Library = library; Assemblies = assemblies; Sources = sources; Surroundings = surroundings }
+    {
+        Project = project
+        Library = library
+        ToCheck = library
+        Assemblies = assemblies
+        Sources = sources
+        Surroundings = surroundings
+    }
 
 let stateFromProject
     project

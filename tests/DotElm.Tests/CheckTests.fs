@@ -441,3 +441,64 @@ never stock =
         Assert.Contains("checks/Rules.elm:17:1: this rule was not checked", output)
         Assert.Contains("cases that were tried met the assumptions", output)
         Assert.Contains("OK: 2 rules proved, 2 rules tested but not proved, 1 rule NOT CHECKED.", output))
+
+/// A program without a signature or its effects, in the shapes that a definition can have.
+let private bare =
+    "module Main exposing (main, twice)\n\nimport Task exposing (Task)\nimport Time\n\n\n"
+    + "{-| The time. -}\nmain =\n    Time.now |> Task.map Time.posixToMillis\n\n\n"
+    + "twice = do\n    first <- Time.now\n    second <- Time.now\n"
+    + "    Task.succeed $\"ä😀 {Time.posixToMillis first + Time.posixToMillis second}\"\n\n\n"
+    + "half n = n // 2\n"
+
+let private whole =
+    "module Main exposing (main, twice)\n\nimport Task exposing (Task)\nimport Time\n\n\n"
+    + "{-| The time.\n-}\nmain : Task a Int\nmain =\n    needs Time\n    Time.now |> Task.map Time.posixToMillis\n\n\n"
+    + "twice : Task a String\ntwice =\n    needs Time\n    do\n        first <- Time.now\n        second <- Time.now\n"
+    + "        Task.succeed $\"ä😀 {Time.posixToMillis first + Time.posixToMillis second}\"\n\n\n"
+    + "half : Int -> Int\nhalf n =\n    n // 2\n"
+
+let private checking folder arguments =
+    let code, output, errors = VerificationTests.invoke ([ "check"; "--alone"; "--project"; folder ] @ arguments)
+    code, output + errors
+
+[<Fact>]
+let ``check asks for the lines that are missing, and --fix writes them`` () =
+    inProject [ "src/Main.elm", bare ] (fun folder ->
+        let code, said = checking folder []
+        Assert.True((code = 1), said)
+        for line in [ "half : Int -> Int"; "main : Task a Int"; "needs Time" ] do
+            Assert.Contains(line, said)
+        Assert.Contains($"To write the 5 missing lines: dotelm check --project {folder} --fix", said)
+        let code, said = checking folder [ "--fix" ]
+        Assert.True((code = 0), said)
+        Assert.Contains("src/Main.elm: wrote 5 lines.", said)
+        Assert.Equal(whole, File.ReadAllText(Path.Combine(folder, "src/Main.elm")))
+        Assert.DoesNotContain("wrote", snd (checking folder [ "--fix" ])))
+
+[<Fact>]
+let ``a project can be warned of missing lines instead, and a program runs without them`` () =
+    inProject [ "src/Main.elm", bare; "dotelm.json", "{ \"missingLines\": \"warn\" }" ] (fun folder ->
+        let code, said = checking folder []
+        Assert.True((code = 0), said)
+        Assert.Contains(
+            "src/Main.elm:18:1: warning: half without a signature. Add this line above it: half : Int -> Int",
+            said
+        )
+        File.WriteAllText(Path.Combine(folder, "dotelm.json"), "{ \"missingLines\": \"error\" }")
+        Assert.Equal(1, fst (checking folder []))
+        let out = Path.Combine(folder, "program.dll")
+        let code, output, errors = VerificationTests.invoke [ "build"; "--project"; folder; "--out"; out ]
+        Assert.True((code = 0), output + errors))
+
+[<Fact>]
+let ``the tests can write the missing lines too`` () =
+    inProject [ "src/Main.elm", "module Main exposing (half)\n\n\nhalf n =\n    n // 2\n" ] (fun folder ->
+        VerificationTests.invoke [ "test"; "--project"; folder; "--fix" ] |> ignore
+        Assert.Contains("half : Int -> Int\nhalf n", File.ReadAllText(Path.Combine(folder, "src/Main.elm"))))
+
+[<Fact>]
+let ``--fix leaves a file alone that has another error`` () =
+    let wrong = bare + "\n\nbad = 1 + \"a\"\n"
+    inProject [ "src/Main.elm", wrong ] (fun folder ->
+        Assert.Equal(1, fst (checking folder [ "--fix" ]))
+        Assert.Equal(wrong, File.ReadAllText(Path.Combine(folder, "src/Main.elm"))))

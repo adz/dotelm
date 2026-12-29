@@ -40,6 +40,7 @@ failure of the one with `Task.onError`.
 -}
 together : List (Task x ()) -> Task x ()
 together =
+    needs Jobs
     Jobs.Work.together
 
 
@@ -47,6 +48,7 @@ together =
 -}
 repeat : Int -> Task x () -> Task x ()
 repeat milliseconds work =
+    needs Process
     work
         |> Task.andThen (\_ -> Process.sleep (toFloat milliseconds))
         |> Task.andThen (\_ -> repeat milliseconds work)
@@ -62,6 +64,7 @@ was too late may still have reached the device.
 -}
 timeout : Int -> x -> Task x a -> Task x a
 timeout =
+    needs Jobs
     Jobs.Work.timeout
 
 
@@ -75,6 +78,7 @@ type alias Shared value =
 -}
 shared : value -> Task x (Shared value)
 shared =
+    needs Jobs
     Jobs.Work.shared
 
 
@@ -82,6 +86,7 @@ shared =
 -}
 get : Shared value -> Task x value
 get =
+    needs Jobs
     Jobs.Work.get
 
 
@@ -89,6 +94,7 @@ get =
 -}
 set : Shared value -> value -> Task x ()
 set =
+    needs Jobs
     Jobs.Work.set
 
 
@@ -102,6 +108,7 @@ type alias Queue value =
 -}
 queue : Int -> Task x (Queue value)
 queue =
+    needs Jobs
     Jobs.Work.queue
 
 
@@ -109,6 +116,7 @@ queue =
 -}
 put : Queue value -> value -> Task x ()
 put =
+    needs Jobs
     Jobs.Work.put
 
 
@@ -117,5 +125,6 @@ time. The values are only in memory: what was not taken is gone when the program
 -}
 take : Queue value -> Task x { values : List value, lost : Int }
 take from =
+    needs Jobs
     Jobs.Work.take from
         |> Task.map (\( values, lost ) -> { values = values, lost = lost })

@@ -3,10 +3,12 @@ module Steps exposing (closedStaysClosed, conserved, consistent, counterRises, i
 import Step exposing (Id(..), Model, Msg(..), Request(..))
 
 
+small : Int -> Bool
 small n =
     n >= 0 && n <= 100
 
 
+valid : Model -> Bool
 valid model =
     small model.count && small model.left && small model.right && small model.units && model.cents == model.units * 100
 

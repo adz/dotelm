@@ -21,6 +21,7 @@ type alias Connection =
 -}
 tcp : String -> Int -> Int -> Task String Connection
 tcp =
+    needs Connection
     Raw.tcp
 
 
@@ -28,6 +29,7 @@ tcp =
 -}
 send : Int -> List Int -> Connection -> Task String ()
 send =
+    needs Connection
     Raw.send
 
 
@@ -36,6 +38,7 @@ message, or several. `receiveUntil` waits for a whole one.
 -}
 receive : Int -> Connection -> Task String (List Int)
 receive =
+    needs Connection
     Raw.receive
 
 
@@ -44,6 +47,7 @@ have to come. The milliseconds are for everything together, however slowly the b
 -}
 receiveUntil : Int -> (List Int -> Maybe (Result String answer)) -> Connection -> Task String answer
 receiveUntil limit meaning connection =
+    needs Connection
     Raw.passed
         |> Task.andThen (\now -> receiveMore (now + limit) meaning [] connection)
 
@@ -68,4 +72,5 @@ receiveMore end meaning received connection =
 -}
 close : Connection -> Task x ()
 close =
+    needs Connection
     Raw.close

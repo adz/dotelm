@@ -26,7 +26,7 @@ errors read text =
         Ok found ->
             files text
                 |> List.map written
-                |> Project.mistakes { isLibrary = False, lastCounts = False, listed = Nothing } found
+                |> Project.mistakes { isLibrary = False, asksLines = False, lastCounts = False, listed = Nothing } found
                 |> Told.lines
 
 

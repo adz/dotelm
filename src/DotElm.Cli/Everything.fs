@@ -76,6 +76,24 @@ let notices (library: Native.Own) (sources: SourceFile list) : string list =
     | Ok text -> text.Split('\n', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray
     | Error reason -> raise (Host.GivenUp reason)
 
+/// The signatures and effects that are not written, for a project that wants to be warned of them. They are told when the
+/// types fit.
+let private missingLines project (library: Native.Own) : string list =
+    if library.Unwritten <> Settings.Unwritten.Warned then
+        []
+    else
+        let asked = { library with Unwritten = Settings.Unwritten.Refused }
+        match Native.errors project asked Project.Part.Everything |> Host.run with
+        | Error reason -> raise (Host.GivenUp reason)
+        | Ok errors ->
+            let missing = errors |> List.filter MissingLines.isOne
+            [
+                for item in missing do
+                    let place = item.Range.Start
+                    $"{item.Path}:{place.Line}:{place.Column}: warning: {item.Found}. {item.Hint}"
+                yield! MissingLines.advice project missing.Length |> Option.toList
+            ]
+
 /// Keeps what it knows between answers, so that after an edit only what depends on it is done again. `recordings`
 /// repeats those that the project has.
 type Checker
@@ -165,6 +183,8 @@ type Checker
         |> Host.run
         |> Result.defaultWith (Host.GivenUp >> raise)
 
+    member _.Project = project
+
     member _.Check(sources: SourceFile list) : Answer =
         if staying.IsNone then known.Forget()
         let hasTests = List.exists TestSuite.isSuite sources
@@ -202,7 +222,7 @@ type Checker
             else
                 said |> List.filter _.StartsWith(source.Path + ":", StringComparison.Ordinal)
         noticed <- Map.ofList [ for source in sources -> source.Path, (source.Text, about source) ]
-        sources |> List.collect (fun source -> snd noticed[source.Path])
+        (sources |> List.collect (fun source -> snd noticed[source.Path])) @ missingLines project library
 
     /// After how many edits only the tests ran that the edit could matter to.
     member _.TestsAgain = testsAgain
@@ -287,7 +307,8 @@ let private explain (item: Verification.Finding) =
 
 let private several count (noun: string) = if count = 1 then $"1 {noun}" else $"{count} {noun}s"
 
-let text (answer: Answer) =
+/// `project` is the folder as the command was given it.
+let text (project: string) (answer: Answer) =
     let results = answer.Report.Results
     let count kind codes =
         results
@@ -312,7 +333,9 @@ let text (answer: Answer) =
             ]
             (if good then "OK: " else "NOT OK: ") + String.Join(", ", parts) + "."
     let enough, others = Verification.ordered answer.Report |> List.partition isTested
-    String.Join("\n", tested enough @ List.collect explain others @ [ verdict; "" ])
+    let missing = results |> List.filter (fun item -> MissingLines.isOne item.Diagnostic) |> List.length
+    let advice = MissingLines.advice project missing
+    String.Join("\n", tested enough @ List.collect explain others @ [ verdict ] @ Option.toList advice @ [ "" ])
 
 /// A long expression is cut: its place says which it is.
 let private short (code: string) = if code.Length > 80 then code.Substring(0, 77) + "..." else code
@@ -346,7 +369,7 @@ let watch
     : Flow<Host.Host, Never, unit> =
     let answer sources (stop: CancellationToken) =
         let answer = checker.Check sources
-        say (text answer)
+        say (text checker.Project answer)
         if answer.Says && exitCode answer = 0 then
             let same () = not stop.IsCancellationRequested && Host.get read |> Option.forall ((=) sources)
             match checker.Gaps(sources, changes, everywhere, same) with

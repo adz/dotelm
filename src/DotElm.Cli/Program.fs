@@ -26,7 +26,7 @@ let private options (arguments: string list) : Options option =
         match arguments with
         | [] -> Some found
         | ("--fresh" | "--short-paths" as name) :: rest
-        | ("--release" | "--watch" | "--all" | "--alone" | "--stay" | "--aot" as name) :: rest ->
+        | ("--release" | "--watch" | "--all" | "--alone" | "--stay" | "--aot" | "--fix" as name) :: rest ->
             read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest -> read (add name value found) rest
         | ("--project" | "--out" | "--main" | "--name" | "--target" | "--as" | "--pipe" as name) :: value :: rest
@@ -114,11 +114,18 @@ let private libraryOf (options: Options) : Native.Own =
     match Host.run known with
     | Ok(settings, listed, isLibrary) -> {
         RepeatedImports = settings.RepeatedImports
+        Unwritten = Settings.Unwritten.NotAsked
         Folders = several "--library" options
         Code = assemblies options |> List.except (typeof<DotElm.Core.Order>.Assembly :: Libraries.officialCode)
         Listed = listed
         IsLibrary = isLibrary
       }
+    | Error reason -> raise (Host.GivenUp reason)
+
+/// The same for whoever wants to know whether the project is right. A program without its signatures runs all the same.
+let private libraryToCheck (options: Options) : Native.Own =
+    match Settings.read options["--project"] |> Host.run with
+    | Ok settings -> { libraryOf options with Unwritten = settings.Unwritten }
     | Error reason -> raise (Host.GivenUp reason)
 
 /// The sources, after telling what is no error but should be known.
@@ -158,7 +165,7 @@ let private runInspect (surroundings: Surroundings) (arguments: string list) : i
         | _ -> None
     let one (options: Options) tool (argumentsJson: string) format =
         let options = options |> withLibraries |> Result.defaultWith (problem >> exit)
-        match Inspect.start options["--project"] (libraryOf options) (assemblies options) surroundings with
+        match Inspect.start options["--project"] (libraryToCheck options) (assemblies options) surroundings with
         | Error problems -> problem (Diagnostics.text problems)
         | Ok state ->
             use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)
@@ -248,7 +255,15 @@ let private mutate (options: Options) (surroundings: Surroundings) =
             0
         | errors -> problem (Diagnostics.text errors)
 
+/// Writes the lines that are missing, and says beside the answer which files have them.
+let private writeMissing (options: Options) =
+    let library = { libraryOf options with Unwritten = Settings.Unwritten.Refused }
+    match MissingLines.write options["--project"] library |> Host.run with
+    | Error reason -> raise (Host.GivenUp reason)
+    | Ok written -> written |> List.iter Say.asideLine
+
 let private test (options: Options) (surroundings: Surroundings) =
+    if options.ContainsKey "--fix" then writeMissing options
     let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
     let selection = Map.tryFind "--test" options
     let whole name fallback =
@@ -262,7 +277,8 @@ let private test (options: Options) (surroundings: Surroundings) =
         Say.text (if format = "json" then Verification.json report else Verification.text report)
         Verification.exitCode report
     let invalid message = render (TestSuite.invalid Verification.defaults selection message)
-    let allowed = Set.ofList [ "--project"; "--test"; "--seed"; "--count"; "--format"; "--library"; "--assembly" ]
+    let allowed =
+        Set.ofList [ "--project"; "--test"; "--seed"; "--count"; "--format"; "--library"; "--assembly"; "--fix" ]
     if format <> "text" && format <> "json" then
         invalid "--format must be text or json."
     elif options.Keys |> Seq.exists (allowed.Contains >> not) then
@@ -516,7 +532,7 @@ let private checkOnce (checker: Everything.Checker) (sources: SourceFile list) e
         let code = Everything.exitCode answer
         isRight <- code = 0 && answer.Says
         List.map Resident.Aside (Timing.step "notices" (fun () -> checker.Notices sources))
-        @ Resident.Text(Everything.text answer) :: (if isRight then [] else [ Resident.Code code ])
+        @ Resident.Text(Everything.text checker.Project answer) :: (if isRight then [] else [ Resident.Code code ])
     let more go =
         match checker.Gaps(sources, Everything.changes, everywhere, go) with
         | Ok gaps when go () -> Some [ Resident.Text(Everything.gapsText gaps); Resident.Code 0 ]
@@ -583,7 +599,7 @@ let private isWrong (said: Resident.Said list) =
 
 /// Answers for as long as someone asks. Its files are read again for each question.
 let private stay (options: Options) surroundings (place: Remembered.Place) =
-    let project, library = options["--project"], libraryOf options
+    let project, library = options["--project"], libraryToCheck options
     use checker = makeChecker options surroundings library true
     let reader = Project.checksReader project
     /// It keeps what it read, and someone can ask while a search looks whether its files are still the same.
@@ -681,7 +697,7 @@ let private checkHere (options: Options) (surroundings: Surroundings) (place: Re
             Say.text Resident.Searching
             0
         | _ ->
-            let library = libraryOf options
+            let library = libraryToCheck options
             use checker = makeChecker options surroundings library (has "--watch")
             if has "--watch" then
                 noticed library sources |> ignore
@@ -691,6 +707,7 @@ let private checkHere (options: Options) (surroundings: Surroundings) (place: Re
 
 let private checkEverything (options: Options) (surroundings: Surroundings) =
     let project, has = options["--project"], options.ContainsKey
+    if has "--fix" then writeMissing options
     match memoryOf options with
     | Some place when has "--stay" -> stay options surroundings place
     | place ->
@@ -863,7 +880,7 @@ let private serveEditor (options: Options) (surroundings: Surroundings) =
     LanguageServer.run input output (Map.tryFind "--project" options)
 
 let private serveAgent (options: Options) (surroundings: Surroundings) =
-    match Inspect.start options["--project"] (libraryOf options) (assemblies options) surroundings with
+    match Inspect.start options["--project"] (libraryToCheck options) (assemblies options) surroundings with
     | Error problems -> problem (Diagnostics.text problems)
     | Ok state ->
         use input = Host.live.Console.OpenStandardInput()

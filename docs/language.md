@@ -255,10 +255,30 @@ in a record.
 | --- | --- |
 | an effect too little | E001, with the name through which it is reached |
 | an effect too much | E002 |
-| no `needs` | nothing |
+| no `needs`, on a definition that the module exposes, or on `main` | L002, with the line to add |
+| no `needs`, on any other definition | nothing: its effects are worked out |
 
 A function that is given a task and runs it needs nothing for that: whoever made the task mentioned it.
 `needs` never changes what a program does.
+
+### Missing lines
+
+`dotelm check` asks for two lines that a program does not need and a reader does:
+
+| Line | Where | Code |
+| --- | --- | --- |
+| a signature | every definition at the top level | L001 |
+| `needs` | every definition with effects that the module exposes, and `main` | L002 |
+
+- **Each message has the line to add,** and `dotelm check --fix` writes all of them.
+- **`dotelm test --fix`** writes them too, before the tests run.
+- **Only `check` asks.** `run`, `build` and `test` take the program without them, and it means the same.
+- **The libraries of others** are not asked.
+- **For code written elsewhere,** a project can have warnings instead. In `dotelm.json`, beside `elm.json`:
+
+```json
+{ "missingLines": "warn" }
+```
 
 ## Source layout and errors
 

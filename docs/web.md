@@ -22,6 +22,7 @@ import Web.Path as Path exposing (Path)
 
 main : Task String ()
 main =
+    needs Web
     Web.serve "127.0.0.1" 8080
         [ Web.get Path.top start
         , Web.get greeting greet

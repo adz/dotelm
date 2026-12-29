@@ -20,6 +20,7 @@ let private source (name: string) text : SourceFile = {
 
 let private own: Native.Own = {
     RepeatedImports = Settings.RepeatedImports.Refused
+    Unwritten = Settings.Unwritten.NotAsked
     Folders = []
     Code = []
     Listed = None

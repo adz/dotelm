@@ -9,6 +9,7 @@ open Xunit
 
 let private none: Native.Own = {
     RepeatedImports = Settings.RepeatedImports.Refused
+    Unwritten = Settings.Unwritten.NotAsked
     Folders = []
     Code = []
     Listed = None

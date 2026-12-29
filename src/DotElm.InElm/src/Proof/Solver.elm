@@ -114,26 +114,32 @@ negative magnitude =
         "(- " ++ magnitude ++ ")"
 
 
+high : String
 high =
     "9223372036854775807"
 
 
+lowest : String
 lowest =
     "(- 9223372036854775808)"
 
 
+size : String
 size =
     "18446744073709551616"
 
 
+zero : String
 zero =
     "0"
 
 
+one : String
 one =
     "1"
 
 
+least : String
 least =
     lowest
 

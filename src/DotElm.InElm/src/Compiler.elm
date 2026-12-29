@@ -667,6 +667,7 @@ settingsOf options =
     in
     { isLibrary = List.member "--library" options
     , lastCounts = List.member "--last-import-counts" options
+    , asksLines = List.member "--ask-lines" options
     , listed = List.filterMap listed options |> List.head
     }
 

@@ -37,6 +37,7 @@ text or the new.
 -}
 writeAllTextAtomic : String -> String -> Task Error ()
 writeAllTextAtomic path text =
+    needs FileSystem
     Raw.writeAllTextAtomic path text |> FileSystem.fromRaw path
 
 
@@ -49,6 +50,7 @@ After a failure the whole line may still be there, as when the disk fails in the
 -}
 appendLine : String -> String -> Task Error ()
 appendLine path line =
+    needs FileSystem
     Raw.appendLine path line |> FileSystem.fromRaw path
 
 
@@ -56,6 +58,7 @@ appendLine path line =
 -}
 readLines : String -> Task Error (List String)
 readLines path =
+    needs FileSystem
     Raw.readLines path |> FileSystem.fromRaw path
 
 
@@ -64,6 +67,7 @@ then in each folder above it. It gives the full path of that folder, or `Nothing
 -}
 findAbove : String -> String -> Task Error (Maybe String)
 findAbove name start =
+    needs FileSystem
     let
         isPath =
             String.any (\letter -> List.member letter [ '/', '\\', ':' ]) name
@@ -105,6 +109,7 @@ network shares.
 -}
 exclusively : (Error -> problem) -> String -> Int -> Task problem value -> Task problem value
 exclusively toProblem path patience work =
+    needs FileSystem, Process
     let
         -- What the work gives is no matter of the lock, and a failure of it is not tried again.
         whole =
