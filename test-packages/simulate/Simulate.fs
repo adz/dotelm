@@ -62,7 +62,13 @@ type Simulation =
         | Exit.Success(:? Core.Result<string, Unit>.Err as failed) -> told failed.Item0
         | Exit.Success _ -> None
         | Exit.Failure cause ->
-            let problems = [ for problem in Cause.defects cause -> problem.Message ]
+            let problems = [
+                for problem in Cause.defects cause ->
+                    match problem with
+                    | :? MissingServiceException as missing ->
+                        $"There is no simulated {missing.Service.FullName} yet, so Simulate can't run this task."
+                    | _ -> problem.Message
+            ]
             told (String.concat "\n" ("The program stopped." :: problems))
 
     [<Elm("Simulate.Run.run")>]

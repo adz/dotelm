@@ -76,6 +76,8 @@ A `Task` can be tested in a simulated computer, with `dotelm install dotelm/simu
 
 - Its clock skips the waiting.
 - Its disk is empty at first.
+- What the task writes to the terminal is told when a test fails. Nobody types anything there.
+- The network has no simulated version yet: a test of a task that uses it fails.
 - The test runs 200 times, each time with another number, the seed. The seed decides which of the things that are ready
   goes first, and when the power goes off.
 

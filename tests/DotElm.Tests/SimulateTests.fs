@@ -49,19 +49,25 @@ let private survives =
         Simulate.check \"nothing confirmed is lost\"
             (List.all (\\name -> List.member name saved) confirmed)"
 
-let private testedWith options add body code (expected: string list) =
+let private testedWith options (imports: string) add body code (expected: string list) =
     inFolder (fun folder ->
         dotelm folder [ "new"; "shop" ] |> expect 0 "Made shop"
         let shop = Path.Combine(folder, "shop")
         dotelm shop [ "install"; "dotelm/filesystem" ] |> expect 0 ""
         dotelm shop [ "install"; "dotelm/simulate" ] |> expect 0 ""
-        File.WriteAllText(Path.Combine(shop, "src", "Orders.elm"), orders add)
-        File.WriteAllText(Path.Combine(shop, "tests", "OrdersTest.elm"), suite body)
+        File.WriteAllText(
+            Path.Combine(shop, "src", "Orders.elm"),
+            (orders add).Replace("import FileSystem\n", imports)
+        )
+        File.WriteAllText(
+            Path.Combine(shop, "tests", "OrdersTest.elm"),
+            (suite body).Replace("import FileSystem\n", imports)
+        )
         let answer = dotelm shop ([ "test"; "--project"; "." ] @ options)
         for text in expected do
             expect code text answer)
 
-let private tested add body code expected = testedWith [] add body code expected
+let private tested add body code expected = testedWith [] "import FileSystem\n" add body code expected
 
 [<Fact>]
 let ``a confirmed line survives a power cut`` () =
@@ -82,10 +88,54 @@ let ``a confirmed order that gets lost is found, with the seed and what happened
 /// Seed 1 runs first then too, but only to count the changes, and it isn't what is told.
 [<Fact>]
 let ``a number to begin with gives other moments for the power cut`` () =
-    testedWith [ "--seed"; "1000" ] "FileSystem.write \"orders\" (name ++ \"\\n\")" survives 1 [
+    testedWith [ "--seed"; "1000" ] "import FileSystem\n" "FileSystem.write \"orders\" (name ++ \"\\n\")" survives 1 [
         "Seed 10"
         "the power goes off"
     ]
+
+/// Here a person reads that the order is saved, and only then it is.
+[<Fact>]
+let ``what is told on the terminal belongs to what happened`` () =
+    let told =
+        "    Simulate.test \"what was told is true\" <| do
+        nothing <- Terminal.readLine
+        told <- Simulate.powerCutDuring [ Orders.add \"tea\", Orders.add \"coffee\" ]
+        saved <- Orders.all
+        Simulate.check \"told and not saved\" (nothing == Nothing && List.length told <= List.length saved)"
+    let withTerminal = testedWith [] "import FileSystem\nimport Terminal\n"
+    withTerminal "FileSystem.appendLine \"orders\" name |> Task.andThen (\\_ -> Terminal.writeLine \"Saved.\")" told 0 [
+        "passed"
+    ]
+    withTerminal
+        "Terminal.writeLine \"Saved.\" |> Task.andThen (\\_ -> FileSystem.write \"orders\" (name ++ \"\\n\"))"
+        told
+        1
+        [ "told and not saved"; "show \"Saved.\"" ]
+
+[<Fact>]
+let ``what has no simulated version is named`` () =
+    inFolder (fun folder ->
+        dotelm folder [ "new"; "shop" ] |> expect 0 "Made shop"
+        let shop = Path.Combine(folder, "shop")
+        dotelm shop [ "install"; "dotelm/connection" ] |> expect 0 ""
+        dotelm shop [ "install"; "dotelm/simulate" ] |> expect 0 ""
+        File.WriteAllText(
+            Path.Combine(shop, "tests", "NetworkTest.elm"),
+            """module NetworkTest exposing (suite)
+
+import Connection
+import Simulate
+import Task
+import Test exposing (Test)
+
+
+suite : Test
+suite =
+    Simulate.test "a connection" (Connection.tcp "127.0.0.1" 9 100 |> Task.map (\_ -> ()))
+"""
+        )
+        dotelm shop [ "test"; "--project"; "." ]
+        |> expect 1 "There is no simulated Axial.Network.INetwork yet, so Simulate can't run this task.")
 
 /// This goes wrong as soon as one order is confirmed, so nothing of the second belongs in the story.
 [<Fact>]

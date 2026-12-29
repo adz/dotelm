@@ -13,6 +13,10 @@ public static class ThisTerminal
 
     [AddsServices]
     public static Services Add(Services services) => services.With<ITerminal>(new SystemTerminal(Arguments));
+
+    [AddsSimulatedServices]
+    public static Services Simulated(Services services) =>
+        services.With<ITerminal>(new ToldTerminal(services.Get<Power>()));
 }
 
 public interface ITerminal
@@ -145,6 +149,35 @@ public sealed class SimulatedTerminal(string[] arguments, string input) : ITermi
         stop.ThrowIfCancellationRequested();
         lock (output)
             (error ? errors : output).Append(text);
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>The terminal of a simulated computer. Nobody types there, and what is written belongs to the story of what
+/// happened. The power can go off right after it, when a person has already read it.</summary>
+sealed class ToldTerminal(Power power) : ITerminal
+{
+    const int Most = 80;
+
+    public string[] Arguments => [];
+
+    public ValueTask<string?> ReadLine(CancellationToken stop)
+    {
+        power.Check();
+        return ValueTask.FromResult<string?>(null);
+    }
+
+    public ValueTask<string> ReadAll(CancellationToken stop)
+    {
+        power.Check();
+        return ValueTask.FromResult("");
+    }
+
+    public ValueTask Write(string text, bool error, CancellationToken stop)
+    {
+        var line = text.TrimEnd('\n').ReplaceLineEndings(" ");
+        var shown = line.Length > Most ? string.Concat(line.AsSpan(0, Most), "...") : line;
+        power.Step($"show {(error ? "the error " : "")}\"{shown}\"");
         return ValueTask.CompletedTask;
     }
 }

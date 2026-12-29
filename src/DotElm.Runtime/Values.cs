@@ -385,11 +385,14 @@ public sealed class Services
 
     public T Get<T>()
         where T : class =>
-        found.TryGetValue(typeof(T), out var service)
-            ? (T)service
-            : throw new InvalidOperationException(
-                $"{typeof(T)} was not given, and no [Needs] attribute says that it is needed."
-            );
+        found.TryGetValue(typeof(T), out var service) ? (T)service : throw new MissingServiceException(typeof(T));
+}
+
+/// <summary>Work asked for a service that the program did not get.</summary>
+public sealed class MissingServiceException(Type service)
+    : InvalidOperationException($"{service} was not given, and no [Needs] attribute says that it is needed.")
+{
+    public Type Service => service;
 }
 
 public static class Host
