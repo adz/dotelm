@@ -3,11 +3,12 @@ module Classes exposing (Request, write)
 {-| Writes a program of plain methods as the text of a .NET assembly.
 
 Each class starts with `.class`, its attributes as .NET's number, how many types it is generic in, and its name. What
-follows belongs to it: `.extends`, `.implements`, `.needs` with what a type it is generic in has to be, `.field`, which
-has `.required` after it when whoever makes the class in C# has to set it, and
+follows belongs to it: `.extends`, `.implements`, `.needs` with what a type it is generic in has to be, `.field`, and
 `.method` with its attributes, how it is compiled, how many types it is generic in and its name. After a method come the
-types that it takes and returns, and its instructions, as `Instructions` has them. `.source` is the file that the lines
-of the methods after it are in.
+types that it takes and returns, and its instructions, as `Instructions` has them. `.property` makes the method before
+it the one that reads a property, and `.required` the one that sets the last property, which whoever makes an object
+has to do. Such a method returns `init`: nothing, and only a new object has it called. `.source` is the file that the
+lines of the methods after it are in.
 
 -}
 
@@ -356,8 +357,8 @@ record names =
         ++ List.concatMap having fields
 
 
-{-| A type alias as .NET code sees it: a class whose fields are set by their names. It becomes the record where one is
-wanted, and is made of one, so equal records stay one class in the program.
+{-| A type alias as .NET code sees it: a class whose properties are set by their names. It becomes the record where one
+is wanted, and is made of one, so equal records stay one class in the program.
 -}
 alias : Env -> RecordAlias -> List String
 alias env { name, parameters, fields } =
@@ -374,8 +375,26 @@ alias env { name, parameters, fields } =
         whole =
             recordName (Dict.keys fields) ++ generic (Dict.values fields |> List.map (typeText names))
 
-        required ( fieldName, kind ) =
-            [ field 6 (typeText names kind) fieldName, ".required " ]
+        kept fieldName =
+            self ++ "::" ++ fieldName ++ ".own"
+
+        part called takes returns =
+            method
+                { attributes = 2182, compiled = 0, count = 0, name = called, takes = takes, returns = returns }
+
+        property ( fieldName, fieldType ) =
+            let
+                kind =
+                    typeText names fieldType
+            in
+            field 1 kind (fieldName ++ ".own")
+                :: part ("get_" ++ fieldName) [] kind (".locals " :: read fieldName ++ [ "ret" ])
+                ++ (".property " ++ fieldName)
+                :: part ("set_" ++ fieldName)
+                    [ kind ]
+                    "init"
+                    [ ".names value", ".locals ", "ldarg 0", "ldarg 1", "stfld " ++ kept fieldName, "ret" ]
+                ++ [ ".required " ]
 
         convert takes returns code =
             method
@@ -389,13 +408,13 @@ alias env { name, parameters, fields } =
                 (".names record" :: ".locals " :: code ++ [ "ret" ])
 
         read fieldName =
-            [ "ldarg 0", "ldfld " ++ self ++ "::" ++ fieldName ]
+            [ "ldarg 0", "ldfld " ++ kept fieldName ]
 
         copied fieldName =
-            [ "dup", "ldarg 0", "ldfld " ++ whole ++ "::" ++ fieldName, "stfld " ++ self ++ "::" ++ fieldName ]
+            [ "dup", "ldarg 0", "ldfld " ++ whole ++ "::" ++ fieldName, "stfld " ++ kept fieldName ]
     in
     [ class 1048834 (List.length keys) (Naming.className names name) ]
-        ++ (Dict.toList fields |> List.concatMap required)
+        ++ (Dict.toList fields |> List.concatMap property)
         ++ constructor 6150 [] [ ".locals ", "ldarg 0", "call object::.ctor", "ret" ]
         ++ convert self whole ((Dict.keys fields |> List.concatMap read) ++ [ "newobj " ++ whole ])
         ++ convert whole self (("newobj " ++ self) :: (Dict.keys fields |> List.concatMap copied))

@@ -102,6 +102,14 @@ sealed class References
         }
         else if (text[0] == '%')
             to.WriteBytes(Signature(text));
+        else if (text is "init")
+        {
+            // A compiler that does not know this mark may not call the method.
+            to.WriteByte(0x1f);
+            var mark = Type("System.Runtime.CompilerServices.IsExternalInit");
+            to.WriteCompressedInteger(CodedIndex.TypeDefOrRefOrSpec(mark));
+            to.WriteByte(Outside.Basic[typeof(void)]);
+        }
         else if (Basic(text) is { } basic)
             to.WriteByte(Outside.Basic[basic]);
         else

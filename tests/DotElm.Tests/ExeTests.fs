@@ -132,8 +132,8 @@ let ``a control program with .NET code of its own runs until it is stopped`` (is
         finally
             if not running.HasExited then running.Kill())
 
-/// A C# program with .NET 8 inside, that calls `Shop.dll` with the libraries of the tool.
-let private caller =
+/// A C# or F# program with .NET 8 inside, that calls `Shop.dll` with the libraries of the tool.
+let private caller (sources: string) =
     let references =
         [ "DotElm.Core"; "DotElm.Runtime"; "DotElm.Tasks"; "Axial"; "FSharp.Core" ]
         |> List.map (fun name ->
@@ -148,29 +148,18 @@ let private caller =
     <SelfContained>true</SelfContained>
     <InvariantGlobalization>true</InvariantGlobalization>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DisableImplicitFSharpCoreReference>true</DisableImplicitFSharpCoreReference>
   </PropertyGroup>
   <ItemGroup>
+    {sources}
     <Reference Include="Shop" HintPath="Shop.dll" />
     {references}
   </ItemGroup>
 </Project>
 """
 
-/// A caller can be on an older .NET than the tool. This one has .NET 8 inside, so it runs on nothing newer.
-[<Fact>]
-let ``C# on NET 8 calls Elm, with the libraries of the tool`` () =
-    inFolder (fun folder ->
-        let write (name: string) (text: string) =
-            let path = Path.Combine(folder, name)
-            Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
-            File.WriteAllText(path, text)
-        dotelm folder [ "new"; "shop" ] |> succeeds
-        dotelm folder [ "install"; "elm/json"; "--project"; "shop" ] |> succeeds
-        // It uses the terminal, which this caller has not.
-        File.Delete(Path.Combine(folder, "shop", "src", "Main.elm"))
-        write
-            "shop/src/Told.elm"
-            """module Told exposing (Reading, said, twice, waited)
+let private told =
+    """module Told exposing (Reading, said, twice, waited)
 
 import Dict
 import Json.Encode as Encode
@@ -178,7 +167,7 @@ import Task exposing (Task)
 
 
 type alias Reading =
-    { level : Int, new : Bool }
+    { level : Int, new : Bool, name : String }
 
 
 twice : Reading -> Reading
@@ -196,22 +185,75 @@ waited : Int -> Task String Int
 waited number =
     Task.succeed (number * 2)
 """
-        dotelm folder [ "build"; "--project"; "shop"; "--out"; "caller/Shop.dll"; "--name"; "Shop" ] |> succeeds
-        write "caller/Caller.csproj" caller
-        write
-            "caller/Program.cs"
-            """System.Console.WriteLine($"{System.Environment.Version.Major} {Told.said(3)}");
+
+let private program =
+    """System.Console.WriteLine($"{System.Environment.Version.Major} {Told.said(3)}");
 var waited = await DotElm.Core.Work.Run(Told.waited(21), DotElm.Services.None);
 System.Console.WriteLine(((DotElm.Core.Result<string, long>.Ok)waited).Item0);
-Told.Reading twice = Told.twice(new Told.Reading { level = 4, @new = true });
+Told.Reading twice = Told.twice(new Told.Reading { level = 4, @new = true, name = "tank" });
 System.Console.WriteLine($"{twice.level} {twice.@new}");
+var json = System.Text.Json.JsonSerializer.Serialize(twice);
+System.Console.WriteLine(json);
+var read = System.Text.Json.JsonSerializer.Deserialize<Told.Reading>(json)!;
+System.Console.WriteLine($"{read.level} {read.@new} {read.name}");
+try
+{
+    System.Text.Json.JsonSerializer.Deserialize<Told.Reading>("{\"level\":8,\"new\":true}");
+}
+catch (System.Text.Json.JsonException refused)
+{
+    System.Console.WriteLine(refused.Message.Contains("name"));
+}
 """
-        run folder Environment.ProcessPath [] [ "build"; "caller"; "-o"; "out"; "-nologo"; "-v"; "q" ] |> succeeds
+
+/// A folder with `Shop.dll` beside a caller. Gives what writes a file there, and what builds the caller.
+let private withCaller work =
+    inFolder (fun folder ->
+        let write (name: string) (text: string) =
+            let path = Path.Combine(folder, name)
+            Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+            File.WriteAllText(path, text)
+        dotelm folder [ "new"; "shop" ] |> succeeds
+        dotelm folder [ "install"; "elm/json"; "--project"; "shop" ] |> succeeds
+        // It uses the terminal, which this caller has not.
+        File.Delete(Path.Combine(folder, "shop", "src", "Main.elm"))
+        write "shop/src/Told.elm" told
+        dotelm folder [ "build"; "--project"; "shop"; "--out"; "caller/Shop.dll"; "--name"; "Shop" ] |> succeeds
+        let build () = run folder Environment.ProcessPath [] [ "build"; "caller"; "-o"; "out"; "-nologo"; "-v"; "q" ]
+        work folder write build)
+
+/// A caller can be on an older .NET than the tool. This one has .NET 8 inside, so it runs on nothing newer.
+[<Fact>]
+let ``C# on NET 8 calls Elm, with the libraries of the tool`` () =
+    withCaller (fun folder write build ->
+        write "caller/Caller.csproj" (caller "")
+        write "caller/Program.cs" program
+        build () |> succeeds
         let code, output, errors = run folder (Path.Combine(folder, "out", "Caller")) [] []
         succeeds (code, output, errors)
-        Assert.Equal("8 {\"z\":3,\"a\":{\"half\":0.5}}\n42\n8 True\n", output)
-        write "caller/Program.cs" "System.Console.WriteLine(Told.twice(new Told.Reading { @new = true }).level);"
-        let code, output, _ =
-            run folder Environment.ProcessPath [] [ "build"; "caller"; "-o"; "out"; "-nologo"; "-v"; "q" ]
+        Assert.Equal(
+            "8 {\"z\":3,\"a\":{\"half\":0.5}}\n42\n8 True\n"
+            + "{\"level\":8,\"name\":\"tank\",\"new\":true}\n8 True tank\nTrue\n",
+            output
+        )
+        write
+            "caller/Program.cs"
+            "System.Console.WriteLine(Told.twice(new Told.Reading { @new = true, name = \"tank\" }).level);"
+        let code, output, _ = build ()
         Assert.NotEqual(0, code)
         Assert.Contains("error CS9035: Required member 'Told.Reading.level' must be set", output))
+
+[<Fact>]
+let ``F# names every field of a record, and cannot forget one`` () =
+    withCaller (fun folder write build ->
+        write "caller/Caller.fsproj" (caller "<Compile Include=\"Program.fs\" />")
+        let builtWith given =
+            write "caller/Program.fs" $"printfn \"%%d\" (Told.twice (Told.Reading({given}))).level"
+            build ()
+        builtWith "level = 4L, ``new`` = true, name = \"tank\"" |> succeeds
+        let code, output, errors = run folder (Path.Combine(folder, "out", "Caller")) [] []
+        succeeds (code, output, errors)
+        Assert.Equal("8\n", output)
+        let code, output, _ = builtWith "level = 4L, ``new`` = true"
+        Assert.NotEqual(0, code)
+        Assert.Contains("error FS3545", output))

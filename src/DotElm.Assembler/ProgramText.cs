@@ -24,9 +24,12 @@ sealed class ClassText
     public List<Need> Needs = [];
     public List<FieldText> Fields = [];
     public List<MethodText> Methods = [];
-    public List<(string Name, MethodText Get)> Properties = [];
+    public List<PropertyText> Properties = [];
     public List<(MethodText Own, Piece Other)> Overrides = [];
 }
+
+/// <summary>One that can be set has to be, by whoever makes an object.</summary>
+readonly record struct PropertyText(string Name, MethodText Get, MethodText? Set);
 
 sealed class FieldText
 {
@@ -34,7 +37,6 @@ sealed class FieldText
     public required Piece Type;
     public required string Name;
     public string? Id;
-    public bool IsRequired;
     public Own Own;
 }
 
@@ -123,7 +125,7 @@ sealed class ProgramText
                 Field(rest);
                 break;
             case ".required":
-                field!.IsRequired = true;
+                classes[^1].Properties[^1] = classes[^1].Properties[^1] with { Set = method };
                 break;
             case ".method":
                 Method(new Numbers(rest.Of(text)));
@@ -153,7 +155,7 @@ sealed class ProgramText
                 method!.Names = rest;
                 break;
             case ".property":
-                classes[^1].Properties.Add((rest.Of(text).ToString(), method!));
+                classes[^1].Properties.Add(new PropertyText(rest.Of(text).ToString(), method!, null));
                 break;
             case ".overrides":
                 classes[^1].Overrides.Add((method!, rest));

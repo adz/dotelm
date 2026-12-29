@@ -213,7 +213,7 @@ let ``records have the names of their type aliases`` () =
             [
                 for kind in running.Assembly.GetTypes() do
                     if not (isNull (kind.GetMethod("op_Implicit", [| kind |]))) then
-                        kind.FullName, [ for field in kind.GetFields() -> field.Name ]
+                        kind.FullName, [ for field in kind.GetProperties() -> field.Name ]
             ]
             |> List.sort
         Assert.Equal<(string * string list) list>(

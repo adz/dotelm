@@ -58,11 +58,17 @@ Everything that the application's modules expose can be used:
 - Run a task description with `Work.Run(task, services)`, or in F# with `task.Start(services, stop)`, which gives an F#
   `Result`. In an Axial flow, use `task.Flow`.
 - `Shop.Line` is there when `Shop` exposes `Line` and something that is exposed takes or gives such a record. Leaving out a
-  field is an error in C#. An alias with parameters is generic, and one such as `{ rest | name : String }` has no class.
+  field is an error in C# and F#. An alias with parameters is generic, and one such as `{ rest | name : String }` has no class.
 - In Elm all records with the same fields are one type, whatever their aliases. In .NET that type is `Record_count_name`,
   with its fields in the order of their names. `Shop.Line` becomes one where a function takes it, and
   `Shop.Line line = Shop.dearest(order)` goes the other way. Inside a list or another type only the record itself fits,
   such as `ElmList<Record_count_name<long, string>>`, which a `using` can give a short name.
+- The names are those of Elm, also where .NET would have a capital. So `JsonSerializer` writes a `Shop.Line` of numbers,
+  texts and Booleans with the names that Elm has, and refuses to read one without all fields.
+- In F#, `Shop.cost (Shop.Line(name = "tea", count = 2L))` works. A result is a `Record_count_name`: read its fields
+  directly, or make a `Shop.Line` of it with `Shop.Line.op_Implicit`. With only the type written, as in
+  `let line: Shop.Line = result`, F# warns with FS3391, which strict builds refuse. An `ElmList<Shop.Line>` is not an
+  `ElmList<Record_count_name<int64, string>>`, so a list has to be made of records.
 - **What .NET code hands in is not checked against the rules.** `new Shop.Line { count = -1, … }` goes through although
   `Line` has an `invariant` that forbids it, and so does a call that breaks a `requires`. What was proved holds only for
   values that keep the rules, so expose a function that checks them and gives a `Result`.
