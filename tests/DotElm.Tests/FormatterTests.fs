@@ -56,6 +56,10 @@ let ``condition formatting permits the same exposing sort as ordinary Elm`` () =
 [<InlineData("type T =\n  -- Never less.\n  invariant (T number) -> number > 0\n  -- The only case.\n  | T Int",
              "type T =\n    -- Never less.\n    invariant (T number) -> number > 0\n"
              + "    -- The only case.\n    | T Int\n")>]
+[<InlineData("type alias T = deriving Json,Form\n    invariant { count }->count > 0\n  { count : Int }",
+             "type alias T =\n    deriving Json, Form\n    invariant { count } -> count > 0\n    { count : Int }\n")>]
+[<InlineData("type T =\n  -- To send it.\n  deriving Json\n  | A | B Int",
+             "type T =\n    -- To send it.\n    deriving Json\n    | A\n    | B Int\n")>]
 [<InlineData("type T = | A | B Int", "type T =\n    | A\n    | B Int\n")>]
 [<InlineData("type T\n    = | A\n    -- Why B.\n    | B -- The last.",
              "type T =\n    | A\n    -- Why B.\n    | B -- The last.\n")>]

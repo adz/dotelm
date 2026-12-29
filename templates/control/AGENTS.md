@@ -39,6 +39,7 @@ All of it is in `docs/`, for reading and searching:
 - `docs/library/`: a page for each module that you can use, with every type, description and example, such as
   `docs/library/Dict.md`. `docs/library/README.md` lists them.
 - `docs/language.md`: what the language accepts and exactly what it means, such as how large an `Int` gets.
+- `docs/deriving.md`: code that a library writes for a type, such as reading and writing it as JSON.
 - `docs/grammar.md`: the whole syntax as a grammar, for when a file doesn't parse.
 - `docs/checks.md`: rules, with `requires`, `ensures` and `invariant`, and what each answer of a check rests on.
 - `docs/test.md`: tests, also with random values and snapshots.

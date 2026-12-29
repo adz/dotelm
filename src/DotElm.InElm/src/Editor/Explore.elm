@@ -509,6 +509,9 @@ outlineNormal declaration firstRange rest invariants =
         Syntax.InfixDeclaration _ _ _ _ ->
             readOutline rest invariants
 
+        Syntax.Deriving _ _ ->
+            readOutline rest invariants
+
 
 addOutline : String -> Kind -> Range -> Range -> List (Located Declaration) -> Dict String Int -> Outlines
 addOutline name kind nameRange firstRange rest invariants =
@@ -572,6 +575,9 @@ definesOf declaration =
             Nothing
 
         Syntax.InvariantDeclaration _ _ _ ->
+            Nothing
+
+        Syntax.Deriving _ _ ->
             Nothing
 
 

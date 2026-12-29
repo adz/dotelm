@@ -164,6 +164,7 @@ too.
 | [Programs](docs/programs.md) | A whole small program: input, output, files and tests |
 | [Web pages](docs/web.md) | A program that answers browsers: pages, forms and JSON |
 | [The language](docs/language.md) | What source is accepted, and exactly what it means |
+| [Code written for a type](docs/deriving.md) | `deriving Json`, and how to write such a library |
 | [Grammar](docs/grammar.md) | The complete EBNF grammar of a source file, tied to the parser |
 | [Control programs](docs/control.md) | Fixed scans, safe outputs on a fault, and a pretend machine to test against |
 | [Modbus](docs/modbus.md) | Reading and writing devices over Modbus TCP |

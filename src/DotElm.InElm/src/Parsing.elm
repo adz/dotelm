@@ -1738,8 +1738,31 @@ typeRules name found state =
             Failed problem range after ->
                 Failed problem range after
 
+    else if startsDeriving state then
+        case derivingLine name state of
+            Done line after ->
+                typeRules name (line :: found) after
+
+            Failed problem range after ->
+                Failed problem range after
+
     else
         Done found state
+
+
+{-| A lower name before one with a capital is no type and no case, so `deriving` stays an ordinary name elsewhere.
+-}
+startsDeriving : State -> Bool
+startsDeriving state =
+    is "deriving" state && isUpperName (dropToken state)
+
+
+derivingLine : Name -> State -> Parsed (Located Declaration)
+derivingLine name state =
+    skipAt 1 "deriving" state
+        |> andThen (\_ -> several 1 (nameAt 1 upperName))
+        |> map (Deriving name)
+        |> andThen (located state)
 
 
 typeRule : Name -> State -> Parsed (Located Declaration)

@@ -15,7 +15,7 @@ dotelm docs                      what there is to use; dotelm docs Dict for one 
 dotelm build --project . --out FILE    makes a .NET library; with --as exe a program that runs by itself, and with
                                  --target c one without any .NET
 
-Also: approve, bind, convert, effects, inspect, language-server, mcp, messages, mutate, prepare, prove, replay, serve,
+Also: approve, bind, convert, derived, effects, inspect, language-server, mcp, messages, mutate, prepare, prove, replay, serve,
 test and upgrade.
 dotelm COMMAND --help tells all of one, and dotelm --version which dotelm this is.
 """
@@ -68,6 +68,8 @@ dotelm docs [MODULE | MODULE.name | name] [--search TEXT] [--project DIR] [--lib
     What there is to use: every module, what one has, or all about one name, with its type and examples. --search finds
     names, types such as "String -> Maybe Int", and words in descriptions. In a folder with an elm.json it tells about
     the project's own modules too, even when they have mistakes. --out writes it all as Markdown pages.
+dotelm derived [TYPE | MODULE.Type]... [--project DIR] [--library DIR]...
+    The code that libraries write for types with a line `deriving`, as it is added to their modules.
 dotelm mutate --project DIR [--count N] [--seed N] [--format text|json]
     [--library DIR]...
     Changes the code and its conditions one small step at a time and proves each changed version. Says which

@@ -14,7 +14,7 @@ dotelm docs                      what there is to use; dotelm docs Dict for one 
 dotelm build --project . --out FILE    makes a .NET library; with --as exe a program that runs by itself, and with
                                  --target c one without any .NET
 
-Also: approve, bind, convert, effects, inspect, language-server, mcp, messages, mutate, prepare, prove, replay, serve,
+Also: approve, bind, convert, derived, effects, inspect, language-server, mcp, messages, mutate, prepare, prove, replay, serve,
 test and upgrade.
 dotelm COMMAND --help tells all of one, and dotelm --version which dotelm this is.
 ```
@@ -79,6 +79,13 @@ dotelm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--libra
 ```text
 dotelm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)
     Converts proof conditions to standard Elm comments, or restores checked syntax.
+```
+
+## derived
+
+```text
+dotelm derived [TYPE | MODULE.Type]... [--project DIR] [--library DIR]...
+    The code that libraries write for types with a line `deriving`, as it is added to their modules.
 ```
 
 ## docs

@@ -184,8 +184,8 @@ let private runInspect (surroundings: Surroundings) (arguments: string list) : i
             | _ -> problem (Usage.about "inspect")
     | _ -> problem (Usage.about "inspect")
 
-/// `docs`: what there is to use, a module or a name of one, or all of it as pages.
-let private docs (arguments: string list) =
+/// `docs`: what there is to use, a module or a name of one, or all of it as pages. `derived`: code made for types.
+let private asked answer (arguments: string list) =
     let rec split (found: Options) words arguments =
         match arguments with
         | "--project" as name :: value :: rest -> split (found.Add(name, value)) words rest
@@ -197,7 +197,7 @@ let private docs (arguments: string list) =
     match withLibraries options with
     | Error reason -> problem reason
     | Ok options ->
-        match Docs.answer options["--project"] (libraryOf options) words with
+        match answer options["--project"] (libraryOf options) words with
         | Ok text ->
             Say.text text
             0
@@ -958,7 +958,8 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
     | "install" :: rest -> Install.run rest
     | "upgrade" :: rest -> Upgrade.run rest
     | "inspect" :: rest -> runInspect surroundings rest
-    | "docs" :: rest -> docs rest
+    | "docs" :: rest -> asked Docs.answer rest
+    | "derived" :: rest -> asked Docs.derived rest
     | "replay" :: rest -> Replay.run Host.live.Console surroundings rest
     | "format" :: rest -> Format.run rest
     | "convert" :: rest -> Format.convert rest

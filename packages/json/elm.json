@@ -1,0 +1,15 @@
+{
+    "type": "package",
+    "name": "dotelm/json",
+    "summary": "Writes the functions that read a type from JSON and write it as JSON",
+    "license": "Apache-2.0",
+    "version": "1.0.0",
+    "exposed-modules": [ "Json" ],
+    "elm-version": "0.19.0 <= v < 0.20.0",
+    "dependencies": {
+        "dotelm/derive": "1.0.0 <= v < 2.0.0",
+        "elm/core": "1.0.0 <= v < 2.0.0",
+        "elm/json": "1.0.0 <= v < 2.0.0"
+    },
+    "test-dependencies": {}
+}
