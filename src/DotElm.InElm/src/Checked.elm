@@ -86,7 +86,7 @@ type alias TypeInfo =
     }
 
 
-{-| Which part of a value has to keep the invariants of a record's name. `Holds` has that name and how many there are.
+{-| Which part of a value has to keep the invariants of a type alias. `Holds` has that name and how many there are.
 `Given` is whatever an alias is given for its parameter of that number. `Inside` is a custom type that has such parts;
 its `parts` are the rules of what each of its cases holds.
 -}

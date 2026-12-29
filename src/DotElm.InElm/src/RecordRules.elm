@@ -1,6 +1,6 @@
 module RecordRules exposing (conditions, isRule, partsOf)
 
-{-| What a signature promises by naming a record's type alias that has invariants: a condition for each part of an
+{-| What a signature promises by naming a type alias that has invariants: a condition for each part of an
 argument or of the result that keeps one.
 -}
 
@@ -26,7 +26,7 @@ type alias Conditions =
     { conditions : List Found, local : Int }
 
 
-{-| Whether this function was made from an invariant. It has to work for records that break it.
+{-| Whether this function was made from an invariant. It has to work for values that break it.
 -}
 isRule : String -> Bool
 isRule name =
@@ -117,7 +117,7 @@ asked site kind parameters subject rule next =
     List.range 1 count |> List.foldl one ( [], next )
 
 
-{-| What a rule is called in a message, how many invariants it has and where the records lie.
+{-| What a rule is called in a message, how many invariants it has and where the values lie.
 -}
 meant : String -> Rule -> { name : Int -> String, count : Int, place : String }
 meant place rule =
@@ -145,7 +145,7 @@ meant place rule =
             meant place inner
 
 
-{-| Asks one invariant of every record that lies there. `Nothing` where a type doesn't let its values be looked at.
+{-| Asks one invariant of every value that lies there. `Nothing` where a type doesn't let its values be looked at.
 -}
 keeps : Int -> Int -> Rule -> Expr -> Int -> Maybe ( Expr, Int )
 keeps site number rule ((Expr kind _ _) as value) next =
@@ -292,7 +292,7 @@ partsName { home, name } =
     { home = home, name = String.concat [ "$rule/", name, ".parts" ] }
 
 
-{-| For each custom type of a module with ruled records inside, the function that asks for all of them. A type can have
+{-| For each custom type of a module with ruled values inside, the function that asks for all of them. A type can have
 itself inside, so those that refer to one another are one group.
 -}
 partsOf : Int -> List TypeInfo -> Int -> ( List ( Bool, List Core.Definition ), Int )

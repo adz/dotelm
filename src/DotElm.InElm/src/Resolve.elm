@@ -74,6 +74,7 @@ resolveModule context tree header =
         ( declared, afterTypes ) =
             imported.reports
                 |> ResolveTypes.declare context.home declarations (Lookup.importedType context imported)
+                |> invariantsOfFunctions tree.declarations
 
         ( statics, afterHeader ) =
             ( declared.constructors
@@ -324,6 +325,29 @@ invariantsOfOpenTypes ((At _ (Header _ _ (At _ exposing_))) as header) declarati
                     now
     in
     declarations |> List.foldl step reports
+
+
+{-| Reports invariants on names of functions. What a function does can't be looked at.
+-}
+invariantsOfFunctions : List (Located Declaration) -> ( Declared, Reports ) -> ( Declared, Reports )
+invariantsOfFunctions declarations ( declared, reports ) =
+    let
+        step (At range declaration) now =
+            case declaration of
+                InvariantDeclaration (At _ text) _ _ ->
+                    case declared.types |> Dict.get text |> Maybe.map .shape of
+                        Just (Alias (Function _ _)) ->
+                            now
+                                |> report "R018" range "invariant on a type of values" "the type of a function" []
+                                |> Tuple.second
+
+                        _ ->
+                            now
+
+                _ ->
+                    now
+    in
+    ( declared, declarations |> List.foldl step reports )
 
 
 opens : String -> Exposed -> Bool

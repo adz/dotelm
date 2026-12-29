@@ -37,7 +37,7 @@ names, fuller missing cases and others) improved on it, so none was kept.
 | R015 | Remove the type variable, or use it in the alias. |
 | R016 | Give only a type's name or a signature here, with records only as whole arguments. Elm code goes in an ordinary module beside this one. |
 | R017 | Add the body after the conditions, or define this name as an ordinary Elm function. |
-| R018 | Place needs, requires and ensures before the body of a top-level definition; place invariant immediately after its opaque custom type or record alias. |
+| R018 | Place needs, requires and ensures before the body of a top-level definition; place invariant immediately after its opaque custom type or type alias. |
 | R019 | Use result only inside ensures, not in requires. |
 | R020 | Keep what dotelm bind writes unexposed; expose your own module, such as a record of functions a test can replace. |
 | R021 | Put it in a custom type of your own whose constructor is not exposed. |

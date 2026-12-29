@@ -498,7 +498,7 @@ typeNamed expanding ((At _ parts) as name) state =
 -- RULES THAT A NAME BRINGS
 
 
-{-| The name of a function made from an invariant of a record's type alias. No source can write it.
+{-| The name of a function made from an invariant of a type alias. No source can write it.
 -}
 aliasRule : String -> Int -> String
 aliasRule name number =

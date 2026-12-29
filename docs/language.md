@@ -175,10 +175,10 @@ A program with a gap does not run. The rest of it is checked as usual, so gaps c
 - **`result`** is what the function gives, in `ensures` only. Give an argument with that name another one.
 - **There can be several,** `requires` and `ensures` in any order, and several invariants below one type.
 - **A condition goes on** over the lines below it that are further to the right than its first word.
-- **An invariant belongs to** a custom type that hides its constructors, or to the alias of a record without type
-  variables. Foreign types cannot have one.
+- **An invariant belongs to** a custom type that hides its constructors, or to a type alias without type variables that
+  is no function. Foreign types cannot have one.
 
-An invariant of a record holds wherever a signature says its name:
+An invariant of a type alias holds wherever a signature says its name:
 
 ```elm
 type alias Account =
@@ -197,7 +197,8 @@ withdraw amount account =
 
 `withdraw` may count on a right `account`, its callers have to give one, and what it gives back has to be right. A
 record with the same fields that no signature calls an `Account` has no rule.
-See [rules about records](checks.md#rules-about-records) for where the name is looked for.
+The type can also be a single value, such as `type alias Quantity = Int`.
+See [rules about a type alias](checks.md#rules-about-a-type-alias) for where the name is looked for.
 
 Write each comparison in brackets when conditions join several with `&&` or `||`: the formatter puts every operator of a
 chain on its own line, and brackets keep each comparison on one line. For example, a `Meter` type can guard its stored

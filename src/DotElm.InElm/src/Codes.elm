@@ -61,7 +61,7 @@ hint code =
 
         "R018" ->
             "Place needs, requires and ensures before the body of a top-level definition; place invariant "
-                ++ "immediately after its opaque custom type or record alias."
+                ++ "immediately after its opaque custom type or type alias."
 
         "R019" ->
             "Use result only inside ensures, not in requires."
