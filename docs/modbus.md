@@ -57,8 +57,11 @@ Then use only the names. `Control.run` ([control.md](control.md)) takes the two 
 
 ```elm
 read =
-    Modbus.read plc
-        (Modbus.map2 (\l t -> { level = l, temperature = t }) level temperature)
+    Modbus.map2 together level temperature
+        |> Modbus.read plc
+
+together newLevel newTemperature =
+    { level = newLevel, temperature = newTemperature }
 
 write outputs =
     Modbus.write plc

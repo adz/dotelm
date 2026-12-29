@@ -110,41 +110,35 @@ main =
 
 answerLines : Visitors -> Task String Int
 answerLines visitors =
-    Terminal.readLine
-        |> Task.andThen
-            (\line ->
-                case line of
-                    Nothing ->
-                        Task.succeed 0
+    do
+        line <- Terminal.readLine
+        case line of
+            Nothing ->
+                Task.succeed 0
 
-                    Just text ->
-                        answer text visitors |> Task.andThen answerLines
-            )
+            Just text ->
+                do
+                    next <- answer text visitors
+                    answerLines next
 
 
 answer : String -> Visitors -> Task String Visitors
 answer line visitors =
     case Visitors.command line |> Maybe.andThen (\command -> Visitors.update command visitors) of
         Just next ->
-            Terminal.writeLine (String.fromInt (Visitors.inside next) ++ " inside")
-                |> Task.map (\_ -> next)
+            do
+                Terminal.writeLine $"{Visitors.inside next} inside"
+                Task.succeed next
 
         Nothing ->
-            Terminal.writeLine "no"
-                |> Task.map (\_ -> visitors)
+            do
+                Terminal.writeLine "no"
+                Task.succeed visitors
 ```
 
-- **`do` writes the same as steps,** one to a line, which is easier to read when there are several
-  ([language.md](language.md#steps)). In `answer` that is:
-
-  ```elm
-          Just next ->
-              do
-                  Terminal.writeLine $"{Visitors.inside next} inside"
-                  Task.succeed next
-  ```
-
-- **A `Task` that calls itself** through `Task.andThen`, as `answerLines` does, can go on for ever.
+- **`do` begins steps,** one to a line. `<-` names what a step gives, and the last line is the value of the whole
+  ([language.md](language.md#steps)).
+- **A `Task` that calls itself** as its last step, as `answerLines` does, can go on for ever.
 - **A failure ends the program,** with its message and exit code 1. To go on instead, use `Task.onError`.
 - **A program that cannot go on,** as at a `Debug.todo`, says why and where, and ends with exit code 3. Nothing in the
   program can catch that. The reasons are in [codes.md](codes.md).
@@ -221,8 +215,10 @@ keep line =
 before it answers, so that nothing that was answered is forgotten:
 
 ```elm
-            Kept.keep line
-                |> Task.andThen (\_ -> Terminal.writeLine (String.fromInt (Visitors.inside next) ++ " inside"))
+            do
+                Kept.keep line
+                Terminal.writeLine $"{Visitors.inside next} inside"
+                Task.succeed next
 ```
 
 Does it really keep its word when the power goes off? `dotelm install dotelm/simulate` gives a simulated computer to try
@@ -250,7 +246,9 @@ suite =
 
 enter : Int -> Task String Int
 enter count =
-    Kept.keep $"enter {count}" |> Task.map (\_ -> count)
+    do
+        Kept.keep $"enter {count}"
+        Task.succeed count
 ```
 
 - **`powerCutDuring`** does these one after another, until the power goes off somewhere in between. It gives what was

@@ -41,7 +41,7 @@ start _ =
 
 greet : Web.Request -> String -> Task Web.Answer Web.Answer
 greet _ name =
-    Web.page "Hello" [ Html.h1 [] [ Html.text ("Hello " ++ name) ] ]
+    Web.page "Hello" [ Html.h1 [] [ Html.text $"Hello {name}" ] ]
         |> Task.succeed
 ```
 

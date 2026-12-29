@@ -58,9 +58,10 @@ receiveMore end meaning received connection =
             Task.fail problem
 
         Nothing ->
-            Raw.passed
-                |> Task.andThen (\now -> Raw.receive (end - now) connection)
-                |> Task.andThen (\more -> receiveMore end meaning (received ++ more) connection)
+            do
+                now <- Raw.passed
+                more <- Raw.receive (end - now) connection
+                receiveMore end meaning (received ++ more) connection
 
 
 {-| Closes it. Closing twice does nothing, and connections close by themselves when the program ends.

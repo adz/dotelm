@@ -38,28 +38,7 @@ step message model =
             ( { model | closed = True }, ClosedRequested )
 
         Tick ->
-            ( { model
-                | count =
-                    if model.count < 100 then
-                        model.count + 1
-
-                    else
-                        model.count
-                , units =
-                    if model.units < 100 then
-                        model.units + 1
-
-                    else
-                        model.units
-                , cents =
-                    if model.units < 100 then
-                        (model.units + 1) * 100
-
-                    else
-                        model.cents
-              }
-            , NothingRequested
-            )
+            ( model |> countOne |> sellOne, NothingRequested )
 
         Move ->
             if model.left > 0 && model.right < 100 then
@@ -70,3 +49,21 @@ step message model =
 
         Add id ->
             ( { model | selected = id :: model.selected, catalog = id :: model.catalog }, AddedRequested id )
+
+
+countOne : Model -> Model
+countOne model =
+    if model.count < 100 then
+        { model | count = model.count + 1 }
+
+    else
+        model
+
+
+sellOne : Model -> Model
+sellOne model =
+    if model.units < 100 then
+        { model | units = model.units + 1, cents = (model.units + 1) * 100 }
+
+    else
+        model

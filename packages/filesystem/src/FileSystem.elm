@@ -8,8 +8,9 @@ program starts:
     FileSystem.readLines "data/orders"
         |> Task.map (List.foldl Orders.apply Orders.none)
 
-    FileSystem.appendLine "data/orders" line
-        |> Task.andThen (\_ -> Terminal.write answer)
+    do
+        FileSystem.appendLine "data/orders" line
+        Terminal.write answer
 
 -}
 

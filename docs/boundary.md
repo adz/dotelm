@@ -125,7 +125,10 @@ import Terminal
 
 main : Terminal.Command
 main =
-    Terminal.command (Terminal.write page |> Task.map (\_ -> 0))
+    Terminal.command <|
+        do
+            Terminal.write page
+            Task.succeed 0
 
 
 page : String
@@ -135,7 +138,7 @@ page =
             html
 
         Err problem ->
-            "This page could not be made: " ++ problem ++ "\n"
+            $"This page could not be made: {problem}\n"
 ```
 
 ```bash

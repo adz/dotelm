@@ -52,7 +52,7 @@ describe currency order =
         "nothing"
 
     else
-        String.fromInt (List.length (lines order)) ++ " lines, " ++ Money.write currency (total order)
+        $"{List.length (lines order)} lines, {Money.write currency (total order)}"
 
 
 {-| Reserves every line in turn, and stops at the first that cannot be.

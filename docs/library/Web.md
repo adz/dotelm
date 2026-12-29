@@ -29,7 +29,7 @@ A web server: what it answers to which request.
 
     greet : Web.Request -> String -> Task Web.Answer Web.Answer
     greet _ name =
-        Web.page "Hello" [ Html.h1 [] [ Html.text ("Hello " ++ name) ] ]
+        Web.page "Hello" [ Html.h1 [] [ Html.text $"Hello {name}" ] ]
             |> Task.succeed
 
 A handler is given the request and the parts of the path. It is a task that gives an answer, and what it fails with is

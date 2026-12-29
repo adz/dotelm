@@ -8,9 +8,9 @@ specialised. Expose only laws, not Bool-returning helpers.
 module Arithmetic exposing (increment)
 
 increment : Int -> Bool
-increment n =
-    if n < 9223372036854775807 then
-        n + 1 > n
+increment number =
+    if number < 9223372036854775807 then
+        number + 1 > number
     else
         True
 ```
@@ -237,8 +237,8 @@ This proves rules such as these, by induction where needed:
 
 ```elm
 appendInAnyOrder : List Int -> List Int -> List Int -> Bool
-appendInAnyOrder a b c =
-    append (append a b) c == append a (append b c)
+appendInAnyOrder first second third =
+    append (append first second) third == append first (append second third)
 ```
 
 Write a promise on each small function that a rule goes through. Without one, a rule has to find out for itself what
@@ -392,13 +392,13 @@ because inserting a small value leaves everything below the same bound. Write su
 
 ```elm
 insertBelow : Int -> Int -> Tree -> Bool
-insertBelow b k t =
-    not (allBelow b t && k < b) || allBelow b (Bst.insert k t)
+insertBelow limit key tree =
+    not (allBelow limit tree && key < limit) || allBelow limit (Bst.insert key tree)
 
 
 insertAbove : Int -> Int -> Tree -> Bool
-insertAbove b k t =
-    not (allAbove b t && k > b) || allAbove b (Bst.insert k t)
+insertAbove limit key tree =
+    not (allAbove limit tree && key > limit) || allAbove limit (Bst.insert key tree)
 ```
 
 Once both are proved, a full check uses them, and the rule's answer names them: "using the proved checks

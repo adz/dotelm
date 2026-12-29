@@ -52,9 +52,9 @@ suite =
                     |> Expect.equal False
         , test "is not filled again before the level is below 60" <|
             \_ ->
-                Tank.start
-                    |> Tank.scan { level = 70, temperature = 60, stopPressed = False }
-                    |> Tuple.second
-                    |> .inlet
-                    |> Expect.equal False
+                let
+                    ( _, outputs ) =
+                        Tank.start |> Tank.scan { level = 70, temperature = 60, stopPressed = False }
+                in
+                outputs.inlet |> Expect.equal False
         ]

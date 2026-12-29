@@ -149,3 +149,132 @@ let ``jobs and time limits in each other end when and how a model says, with not
     let good, late = count (snd >> Option.isNone), count (snd >> Option.exists _.EndsWith("late"))
     Assert.True(good > 20 && late > 20 && 500 - good - late > 50, $"{good} good, {late} late")
     Assert.True(runs |> List.sumBy (fun (_, (_, _, story)) -> story.Length) > 5000)
+
+/// Three loops count in shared values what they finished in time and what was late, each at a rate of its own. A fourth
+/// compares that with a model at moments of its own, until a job ends them all. The numbers come from the plant.
+let private loops =
+    """module Main exposing (main)
+
+import Jobs
+import Plant
+import Process
+import Task exposing (Task)
+
+
+type alias Loop =
+    { takes : Int, limit : Int, waits : Int, done : Jobs.Shared Int, late : Jobs.Shared Int }
+
+
+loop : Task String Loop
+loop = do
+    takes <- Plant.temperature
+    limit <- Plant.temperature
+    waits <- Plant.temperature
+    done <- Jobs.shared 0
+    late <- Jobs.shared 0
+    Task.succeed { takes = takes, limit = limit, waits = waits, done = done, late = late }
+
+
+count : Jobs.Shared Int -> Task x ()
+count shared = do
+    before <- Jobs.get shared
+    Jobs.set shared (before + 1)
+
+
+work : Loop -> Task String ()
+work { takes, limit, waits, done, late } =
+    Process.sleep (toFloat takes)
+        |> Task.andThen (\_ -> count done)
+        |> Jobs.timeout limit "late"
+        |> Task.onError (\_ -> count late)
+        |> Jobs.repeat waits
+
+
+{-| Whether it counted what it should have by this time. At the very moment of a change both numbers are right.
+-}
+agrees : Int -> Loop -> Task x Bool
+agrees time { takes, limit, waits, done, late } =
+    let
+        first =
+            min takes limit
+
+        rounds at =
+            if at < first then
+                0
+
+            else
+                1 + (at - first) // (first + waits)
+
+        fits counted other =
+            (counted == rounds time || counted == rounds (time - 1)) && other == 0
+    in
+    if takes < limit then
+        Task.map2 fits (Jobs.get done) (Jobs.get late)
+
+    else
+        Task.map2 fits (Jobs.get late) (Jobs.get done)
+
+
+allAgree : Int -> List Loop -> Task x Bool
+allAgree time all =
+    all
+        |> List.map (agrees time)
+        |> Task.sequence
+        |> Task.map (List.all identity)
+
+
+watch : Int -> List Loop -> Int -> Task String ()
+watch every all time = do
+    isRight <- allAgree time all
+    if isRight then
+        Task.succeed ()
+
+    else
+        Plant.setHeater False
+    Process.sleep (toFloat every)
+    watch every all (time + every)
+
+
+end : Int -> Task String ()
+end time = do
+    Process.sleep (toFloat time)
+    Task.fail "the end"
+
+
+main : Task String ()
+main = do
+    all <- Task.sequence [ loop, loop, loop ]
+    every <- Plant.temperature
+    time <- Plant.temperature
+    Jobs.together (watch every all 0 :: end time :: List.map work all)
+        |> Task.onError (\error -> Plant.setHeater (error == "the end"))
+    atEnd <- allAgree time all
+    Process.sleep 1000000
+    later <- allAgree time all
+    Plant.setHeater (atEnd && later)
+"""
+
+let private loopStorm (image: ElmImage) seed =
+    let chance = Random(int seed)
+    let numbers = [|
+        for _ in 1..10 do
+            chance.NextInt64(5_000L, 100_000L)
+        chance.NextInt64(500_000L, 1_000_000L)
+    |]
+    let plant = ControlTests.Pretend(temperatureAt = fun asked -> numbers[asked - 1])
+    let services = ControlTests.simulated.With<IClock>(SimulatedClock()).With<Seed>(Seed seed)
+    ControlTests.run image services plant (fun _ -> false), List.ofSeq plant.Log
+
+[<Fact>]
+let ``loops, time limits and shared values together count what a model says, and nothing goes on after the end`` () =
+    let image =
+        ControlTests.load (
+            ControlTests.buildSources loops "module Tank exposing (tank)\n\n\ntank : Int\ntank =\n    1\n"
+        )
+    let wrong = [
+        for seed in 1L .. 200L do
+            match loopStorm image seed with
+            | Some 0, [ "heater True"; "heater True" ] -> ()
+            | outcome -> $"seed {seed}: {outcome}"
+    ]
+    Assert.True(wrong.IsEmpty, String.Join("\n", $"{wrong.Length} seeds" :: List.truncate 5 wrong))

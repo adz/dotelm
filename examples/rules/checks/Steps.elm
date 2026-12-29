@@ -13,20 +13,36 @@ valid model =
 
 closedStaysClosed : Msg -> Model -> Bool
 closedStaysClosed message model =
-    not (valid model) || not model.closed || (Tuple.first (Step.step message model)).closed
+    if valid model then
+        let
+            ( next, _ ) =
+                Step.step message model
+        in
+        not model.closed || next.closed
+
+    else
+        True
 
 
 counterRises : Msg -> Model -> Bool
 counterRises message model =
-    not (valid model) || (Tuple.first (Step.step message model)).count >= model.count
+    if valid model then
+        let
+            ( next, _ ) =
+                Step.step message model
+        in
+        next.count >= model.count
+
+    else
+        True
 
 
 conserved : Msg -> Model -> Bool
 conserved message model =
     if valid model then
         let
-            next =
-                Tuple.first (Step.step message model)
+            ( next, _ ) =
+                Step.step message model
         in
         next.left + next.right == model.left + model.right
 
@@ -38,8 +54,8 @@ consistent : Msg -> Model -> Bool
 consistent message model =
     if valid model then
         let
-            next =
-                Tuple.first (Step.step message model)
+            ( next, _ ) =
+                Step.step message model
         in
         next.cents == next.units * 100
 
@@ -63,15 +79,19 @@ idsStayKnown added registry =
 requestsMatch : Msg -> Model -> Bool
 requestsMatch message model =
     if valid model then
+        let
+            ( _, request ) =
+                Step.step message model
+        in
         case message of
             Close ->
-                Tuple.second (Step.step message model) == ClosedRequested
+                request == ClosedRequested
 
             Add id ->
-                Tuple.second (Step.step message model) == AddedRequested id
+                request == AddedRequested id
 
             _ ->
-                Tuple.second (Step.step message model) == NothingRequested
+                request == NothingRequested
 
     else
         True

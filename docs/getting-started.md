@@ -172,7 +172,15 @@ import Stock
 
 neverTakesMoreThanWanted : Int -> Int -> Bool
 neverTakesMoreThanWanted wanted onShelf =
-    wanted < 0 || onShelf < 0 || Tuple.first (Stock.take wanted onShelf) <= wanted
+    if wanted >= 0 && onShelf >= 0 then
+        let
+            ( taken, _ ) =
+                Stock.take wanted onShelf
+        in
+        taken <= wanted
+
+    else
+        True
 ```
 
 ## Settings

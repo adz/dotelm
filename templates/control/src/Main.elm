@@ -35,5 +35,6 @@ inputs level temperature =
 
 write : Tank.Outputs -> Task String ()
 write outputs =
-    Plant.setHeater outputs.heater
-        |> Task.andThen (\_ -> Plant.setInlet outputs.inlet)
+    do
+        Plant.setHeater outputs.heater
+        Plant.setInlet outputs.inlet

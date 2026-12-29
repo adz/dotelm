@@ -261,8 +261,9 @@ The `Bool` goes to the outputs, and `write` starts the question. The scan does n
 gives once, in the first scan after it came:
 
 ```elm
-main =
-    Control.question |> Task.andThen control
+main = do
+    meter <- Control.question
+    control meter
 
 control meter =
     Control.run
@@ -290,27 +291,24 @@ A recording has the time and the answers, so replay repeats this as well.
 One loop is enough for most programs. Use more when parts need rates of their own, or when some work is in no hurry:
 
 ```elm
-main =
-    Jobs.shared Nothing
-        |> Task.andThen
-            (\energy ->
-                Jobs.together
-                    [ Control.run (fast energy)
-                    , Control.run slow
-                    , readMeter energy |> Jobs.repeat 60000
-                    ]
-            )
+main = do
+    energy <- Jobs.shared Nothing
+    Jobs.together
+        [ Control.run (fast energy)
+        , Control.run slow
+        , readMeter energy
+            |> Task.onError (\_ -> Task.succeed ())
+            |> Jobs.repeat 60000
+        ]
 
-readMeter energy =
-    Meter.read
-        |> Jobs.timeout 5000 "the meter does not answer"
-        |> Task.andThen (\value -> Jobs.set energy (Just value))
-        |> Task.onError (\_ -> Task.succeed ())
+readMeter energy = do
+    value <- Meter.read |> Jobs.timeout 5000 "the meter does not answer"
+    Jobs.set energy (Just value)
 ```
 
 - **`Jobs.together`** runs loops and jobs at the same time, each loop with its own `every`, `limit` and recording. When
   one ends with a fault the others are stopped, and every loop makes its outputs safe. To let the others go on, handle
-  the failure of the one, as `readMeter` does.
+  the failure of the one, as with `readMeter` here.
 - **`Jobs.repeat`** does work again and again, with a wait after each time. It runs on .NET's thread pool.
 - **`Jobs.timeout`** fails with your error when work takes too long. The work is told to stop, and has a second to close
   what it has open. What it already did stays done.
@@ -328,14 +326,14 @@ A scan must not wait for a message queue or a database either. Put the readings 
 them:
 
 ```elm
-write readings outputs =
+write readings outputs = do
     Plant.setHeater outputs.heater
-        |> Task.andThen (\_ -> Jobs.put readings outputs.report)
+    Jobs.put readings outputs.report
 
-send readings =
-    Jobs.take readings
-        |> Task.andThen (\{ values, lost } -> Broker.publish values lost |> untilItWorks)
-        |> Task.andThen (\_ -> send readings)
+send readings = do
+    { values, lost } <- Jobs.take readings
+    Broker.publish values lost |> untilItWorks
+    send readings
 ```
 
 - `Jobs.queue 10000` makes one that holds at most so many. `put` never waits: when it is full the oldest value is lost.
