@@ -25,6 +25,16 @@ let ``functions and values`` () =
     Assert.Equal("2 lines, £19.50", Shop.describe (pounds.Value, order basket))
 
 [<Fact>]
+let ``a record has the name and the fields of its type alias`` () =
+    Assert.Equal(700L, Shop.cost (Shop.Line(name = "tea", pence = 350L, count = 2L)))
+    let cake = Shop.Line(name = "cake", pence = 1250L, count = 1L)
+    Assert.Equal(1250L, Shop.cost cake)
+    let dearest = (Shop.dearest (order basket) :?> Maybe<_>.Just).Item0
+    Assert.Equal("cake", dearest.name)
+    let line = Shop.Line.op_Implicit dearest
+    Assert.Equal(("cake", 1250L, 1L), (line.name, line.pence, line.count))
+
+[<Fact>]
 let ``work runs with the services it is given`` () = task {
     let services = Services.None.With<IStock>(Shelf [ "tea", 5L; "cake", 1L ])
     let! first = Work.Run(Shop.checkout (pounds.Value, order basket), services)

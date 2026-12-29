@@ -66,7 +66,9 @@ field is looked up by name. Record classes and label interfaces belong to the li
 from different modules are one class.
 
 **Names of records.** For .NET code, each record alias that a module exposes is also a class inside the module's class, with
-the alias's parameters. Its fields are `required`, so C# names all of them, and it converts to the record class and back. The
+the alias's parameters. Its fields are `required` properties that only a new object can set, so C# and F# name all of them, and it converts to the
+record class and back. Rejected: `required` fields, as F# says nothing when one is missing, and JSON leaves them out.
+Rejected too: capitals as C# has them, because one rule for names everywhere also keeps those in JSON. The
 program itself never uses it. An alias is left out when the program has no classes for what it is made of, because then
 nothing that .NET can call takes one. Rejected: a class for each alias in place of the record class, as aliases with the same
 fields are one type in Elm.

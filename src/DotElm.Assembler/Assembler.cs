@@ -87,7 +87,7 @@ public static class Assembler
                 var isStatic = (method.Attributes & 0x10) != 0;
                 var gives = method.Returns.Of(text);
                 var signature = references.Method(isStatic, method.Count, method.Takes.Of(text), gives, out var takes);
-                var leaves = gives is "void" ? 0 : 1;
+                var leaves = gives is "void" or "init" ? 0 : 1;
                 if (!isStatic)
                     takes++;
                 method.Own = new Own(MetadataTokens.MethodDefinitionHandle(methods++), signature, takes, leaves);
@@ -164,7 +164,7 @@ public static class Assembler
             var item = classes[index];
             var self = MetadataTokens.TypeDefinitionHandle(index + 2);
             generic.Add((self, item.Count, item.Needs));
-            Required(self, item, rows, references);
+            Properties(self, item, text, rows, references);
             foreach (
                 var contract in item
                     .Implements.Select(contract => references.Type(contract.Of(text)))
@@ -180,19 +180,6 @@ public static class Assembler
                 var replaced = references.Member(other.Of(text)).Token;
                 rows.AddMethodImplementation(self, own.Own.Handle, MetadataTokens.EntityHandle(replaced));
             }
-            for (var number = 0; number < item.Properties.Count; number++)
-            {
-                var (name, get) = item.Properties[number];
-                var signature = new BlobBuilder();
-                signature.WriteByte(0x08);
-                signature.WriteCompressedInteger(0);
-                references.Encode(signature, get.Returns.Of(text));
-                var property = rows.AddProperty(default, rows.GetOrAddString(name), rows.GetOrAddBlob(signature));
-                if (number == 0)
-                    rows.AddPropertyMap(self, property);
-                var getter = (MethodDefinitionHandle)get.Own.Handle;
-                rows.AddMethodSemantics(property, MethodSemanticsAttributes.Getter, getter);
-            }
         }
         foreach (var (owner, count, needs) in generic.OrderBy(item => CodedIndex.TypeOrMethodDef(item.Owner)))
             for (var index = 0; index < count; index++)
@@ -204,16 +191,41 @@ public static class Assembler
             }
     }
 
-    /// <summary>Tells C# which fields a new object has to be given.</summary>
-    static void Required(TypeDefinitionHandle self, ClassText item, MetadataBuilder rows, References references)
+    /// <summary>The properties of a class, and for compilers which of them a new object has to be given.</summary>
+    static void Properties(
+        TypeDefinitionHandle self,
+        ClassText item,
+        string text,
+        MetadataBuilder rows,
+        References references
+    )
     {
-        var fields = item.Fields.Where(field => field.IsRequired).Select(field => field.Own.Handle).ToArray();
-        if (fields.Length == 0)
+        var required = new List<EntityHandle>();
+        for (var number = 0; number < item.Properties.Count; number++)
+        {
+            var (name, get, set) = item.Properties[number];
+            var isStatic = (get.Attributes & 0x10) != 0;
+            var signature = new BlobBuilder();
+            signature.WriteByte((byte)(isStatic ? 0x08 : 0x28));
+            signature.WriteCompressedInteger(0);
+            references.Encode(signature, get.Returns.Of(text));
+            var property = rows.AddProperty(default, rows.GetOrAddString(name), rows.GetOrAddBlob(signature));
+            if (number == 0)
+                rows.AddPropertyMap(self, property);
+            var getter = (MethodDefinitionHandle)get.Own.Handle;
+            rows.AddMethodSemantics(property, MethodSemanticsAttributes.Getter, getter);
+            if (set is null)
+                continue;
+            var setter = (MethodDefinitionHandle)set.Own.Handle;
+            rows.AddMethodSemantics(property, MethodSemanticsAttributes.Setter, setter);
+            required.Add(property);
+        }
+        if (required.Count == 0)
             return;
         var attribute = references.Member("System.Runtime.CompilerServices.RequiredMemberAttribute").Token;
         // Version 1, and no named arguments.
         var nothing = rows.GetOrAddBlob((byte[])[1, 0, 0, 0]);
-        foreach (var owner in fields.Prepend(self))
+        foreach (var owner in required.Prepend(self))
             rows.AddCustomAttribute(owner, MetadataTokens.EntityHandle(attribute), nothing);
     }
 
