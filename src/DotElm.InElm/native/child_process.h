@@ -71,6 +71,10 @@ static V not_started(V reason) { return failure("StartFailed", reason); }
 static const char* const no_program = "there is no such program";
 static const char* const not_on_path = "there is no such program in the folders of PATH";
 
+// What runs beside this program, and the files that get its output, or 0. `is_apart` is one that is left alone.
+static V start_beside(V program, V folder, V variables, V output, V errors, int is_apart, V* beside);
+static void stop_beside(V beside);
+
 static V no_folder(V folder) { return not_started(append(text_of_c("there is no folder "), folder)); }
 
 // How long to wait for what comes next, and which limit that is.
@@ -114,3 +118,29 @@ static V ChildProcess_Raw_run(V words, V folder, V variables, V input, V limits)
 }
 
 static V ChildProcess_Raw_textOf(V bytes) { return text_of_bytes(BY(bytes)->d, BY(bytes)->n, 0); }
+
+static V launch_now(V* given) {
+  V beside, problem = start_beside(given[0], given[1], given[2], NOTHING, NOTHING, 1, &beside);
+  return problem ? problem : succeed(0, same);
+}
+
+static V while_running_now(V* given) {
+  V beside, problem = start_beside(given[0], given[1], given[2], given[3], given[4], 0, &beside);
+  return problem ? problem : cleanup(stop_beside, beside, given[5]);
+}
+
+static V ChildProcess_Raw_thisProgram(void) { return asked(this_program_now, 0, 0, 0); }
+
+static V ChildProcess_Raw_launch(V words, V folder, V variables) {
+  static const Copier copies[] = { copy_texts, copy_maybe_text, copy_texts };
+  V given[] = { words, folder, variables };
+  return asked_with(launch_now, copies, 3, given);
+}
+
+static V ChildProcess_Raw_whileRunning(V words, V folder, V variables, V output, V errors, V body) {
+  static const Copier copies[] = {
+    copy_texts, copy_maybe_text, copy_texts, copy_maybe_text, copy_maybe_text, copy_task,
+  };
+  V given[] = { words, folder, variables, output, errors, body };
+  return asked_with(while_running_now, copies, 6, given);
+}

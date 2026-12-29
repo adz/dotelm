@@ -155,23 +155,27 @@ type Raw =
     static member private Captured(captured: CapturedOutput) =
         ElmTuple<Bytes, bool>(Bytes(ReadOnlyMemory captured.Bytes), captured.Truncated)
 
+    /// The command, when there are such a program and such a folder.
+    static member private Found(starter: Starter, words: ElmList<string>, place: Maybe<string>, changes) = flow {
+        let words = words.ToArray() |> List.ofArray
+        let! program =
+            Lookup.find starter.FileSystem words.Head
+            |> Flow.fromResult
+            |> Flow.mapError (Failures.failure "StartFailed")
+        match place with
+        | :? Maybe<string>.Just as just when not (starter.FileSystem.DirectoryExists just.Item0) ->
+            return! Flow.fail (Failures.failure "StartFailed" $"there is no folder {just.Item0}")
+        | _ -> return Raw.Command(program, words.Tail, place, changes)
+    }
+
     [<Elm("ChildProcess.Raw.run"); Needs(typeof<Starter>)>]
     static member Run
         (words: ElmList<string>, place: Maybe<string>, changes: ElmList<string>, input: Bytes, limits: ElmList<int64>)
         =
         let work = flow {
             let! starter = Flow.envWith (fun (world: World) -> world.Get<Starter>())
-            let words = words.ToArray() |> List.ofArray
-            let! program =
-                Lookup.find starter.FileSystem words.Head
-                |> Flow.fromResult
-                |> Flow.mapError (Failures.failure "StartFailed")
-            match place with
-            | :? Maybe<string>.Just as just when not (starter.FileSystem.DirectoryExists just.Item0) ->
-                return! Flow.fail (Failures.failure "StartFailed" $"there is no folder {just.Item0}")
-            | _ -> ()
-            let command =
-                Raw.Command(program, words.Tail, place, changes) |> Process.stdinFromBytes (input.Memory.ToArray())
+            let! found = Raw.Found(starter, words, place, changes)
+            let command = found |> Process.stdinFromBytes (input.Memory.ToArray())
             let! result =
                 Process.toFlow (Raw.Limited(Raw.Limits limits, command))
                 |> Flow.localEnv (fun _ -> starter)
@@ -187,6 +191,62 @@ type Raw =
                 )
         }
         Task<ElmTuple<string, string>, _>(work)
+
+    [<Elm("ChildProcess.Raw.launch"); Needs(typeof<Starter>)>]
+    static member Launch(words: ElmList<string>, place: Maybe<string>, changes: ElmList<string>) =
+        let work = flow {
+            let! starter = Flow.envWith (fun (world: World) -> world.Get<Starter>())
+            let! command = Raw.Found(starter, words, place, changes)
+            do! Process.launch command |> Flow.localEnv (fun _ -> starter) |> Flow.mapError Failures.ofAxial
+            return Unit()
+        }
+        Task<ElmTuple<string, string>, _>(work)
+
+    [<Elm("ChildProcess.Raw.thisProgram"); Needs(typeof<Starter>)>]
+    static member ThisProgram() =
+        let path = Environment.ProcessPath |> Option.ofObj
+        let work =
+            match path with
+            | Some path -> Flow.succeed path
+            | None -> Flow.fail (Failures.failure "IoFailed" "its path is not known")
+        Task<ElmTuple<string, string>, string>(work)
+
+    /// The program runs in a scope of its own, so leaving that stops it.
+    [<Elm("ChildProcess.Raw.whileRunning"); Needs(typeof<Starter>)>]
+    static member WhileRunning
+        (
+            words: ElmList<string>,
+            place: Maybe<string>,
+            changes: ElmList<string>,
+            outputFile: Maybe<string>,
+            errorsFile: Maybe<string>,
+            body: Task<ElmTuple<string, string>, 'Value>
+        ) : Task<ElmTuple<string, string>, 'Value> =
+        let into toFile discard (file: Maybe<string>) =
+            match file with
+            | :? Maybe<string>.Just as path -> toFile path.Item0
+            | _ -> discard
+        let work = flow {
+            let! starter = Flow.envWith (fun (world: World) -> world.Get<Starter>())
+            let! command = Raw.Found(starter, words, place, changes)
+            let! started = Deferred.make ()
+            let running =
+                command
+                |> into Process.stdoutToFile Process.stdoutToDiscard outputFile
+                |> into Process.stderrToFile Process.stderrToDiscard errorsFile
+                |> Process.withoutTimeout
+                |> Process.onStarted (fun _ -> Deferred.succeed (Ok()) started |> Flow.ignore)
+                |> Process.toFlow
+                |> Flow.localEnv (fun _ -> starter)
+                |> Flow.foldFlow (fun _ -> Flow.succeed ()) (fun error ->
+                    // It says nothing any more once the program has started.
+                    Deferred.succeed (Error(Failures.ofAxial error)) started |> Flow.ignore)
+            let! _ = Flow.fork running
+            match! Deferred.await started with
+            | Ok() -> return! body.Flow
+            | Error problem -> return! Flow.fail problem
+        }
+        Task<_, _>(Flow.scoped work)
 
     [<Elm("ChildProcess.Raw.textOf")>]
     static member TextOf(bytes: Bytes) : string = Encoding.UTF8.GetString bytes.Memory.Span

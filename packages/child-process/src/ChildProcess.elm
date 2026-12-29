@@ -3,6 +3,7 @@ module ChildProcess exposing
     , captureAll, captureTail, captureNothing, captureStderrAll, captureStderrTail, captureStderrNothing
     , timeout, overallTimeout, maxOutputBytes, successCodes
     , run, Completion, Capture, text
+    , whileRunning, stdoutToFile, stderrToFile, launch, thisProgram
     , Error(..), Channel(..), describe
     )
 
@@ -35,6 +36,11 @@ There is never a shell in between, so an argument may hold any character and mea
 @docs run, Completion, Capture, text
 
 
+# Running beside this program
+
+@docs whileRunning, stdoutToFile, stderrToFile, launch, thisProgram
+
+
 # Failures
 
 @docs Error, Channel, describe
@@ -64,6 +70,8 @@ type Command
         , mostOutput : Maybe Int
         , mostErrors : Maybe Int
         , successCodes : List Int
+        , outputFile : Maybe String
+        , errorsFile : Maybe String
         }
 
 
@@ -89,6 +97,8 @@ commandArgs program arguments =
         , mostOutput = Nothing
         , mostErrors = Nothing
         , successCodes = [ 0 ]
+        , outputFile = Nothing
+        , errorsFile = Nothing
         }
 
 
@@ -254,7 +264,7 @@ type Channel
 run : Command -> Task Error Completion
 run (Command command) =
     needs ChildProcess
-    case unusable command of
+    case withoutFiles command of
         Just reason ->
             Task.fail (StartFailed command.program reason)
 
@@ -262,7 +272,7 @@ run (Command command) =
             Raw.run
                 (command.program :: command.arguments)
                 command.folder
-                (Dict.foldr (\name value -> (::) (variable name value)) [] command.environment)
+                (variables command.environment)
                 command.input
                 ([ command.timeout
                  , command.overallTimeout
@@ -312,6 +322,96 @@ run (Command command) =
                     )
 
 
+{-| Does work while another program runs, such as a server that the work asks. When the work is done or has failed, the
+program is stopped, with all that it started. When the program ends by itself the work goes on.
+
+    ChildProcess.commandArgs "server" [ "--port", "8000" ]
+        |> ChildProcess.stdoutToFile "server.log"
+        |> (\server -> ChildProcess.whileRunning ChildProcess.describe server photographs)
+
+The first argument makes a failure to start it into one of the work. Its input is empty, its output goes to a file or
+nowhere, and limits and what to keep mean nothing here.
+
+-}
+whileRunning : (Error -> problem) -> Command -> Task problem value -> Task problem value
+whileRunning problemOf (Command command) work =
+    needs ChildProcess
+    let
+        failed reason =
+            Task.fail (problemOf (StartFailed command.program reason))
+    in
+    case unusable command of
+        Just reason ->
+            failed reason
+
+        Nothing ->
+            work
+                |> Task.map Ok
+                |> Task.onError (Err >> Task.succeed)
+                |> Raw.whileRunning
+                    (command.program :: command.arguments)
+                    command.folder
+                    (variables command.environment)
+                    command.outputFile
+                    command.errorsFile
+                |> Task.map Ok
+                |> Task.onError (Err >> Task.succeed)
+                |> Task.andThen
+                    (\ended ->
+                        case ended of
+                            Ok (Ok value) ->
+                                Task.succeed value
+
+                            Ok (Err problem) ->
+                                Task.fail problem
+
+                            Err ( _, reason ) ->
+                                failed reason
+                    )
+
+
+{-| With `whileRunning`: the file that gets what the program writes. What was in it goes.
+-}
+stdoutToFile : String -> Command -> Command
+stdoutToFile path (Command command) =
+    Command { command | outputFile = Just path }
+
+
+{-| With `whileRunning`: the file that gets what the program writes as errors. It is another one than for the output.
+-}
+stderrToFile : String -> Command -> Command
+stderrToFile path (Command command) =
+    Command { command | errorsFile = Just path }
+
+
+{-| Starts a program that goes on by itself, also when this one has ended. Nothing is known about it afterwards. In a
+program through C its input is empty and its output goes nowhere, and on .NET it has those of this program.
+-}
+launch : Command -> Task Error ()
+launch (Command command) =
+    needs ChildProcess
+    case withoutFiles command of
+        Just reason ->
+            Task.fail (StartFailed command.program reason)
+
+        Nothing ->
+            Raw.launch (command.program :: command.arguments) command.folder (variables command.environment)
+                |> Task.mapError (Tuple.second >> StartFailed command.program)
+
+
+{-| The path of the program that asks, so that it can start itself again. Under `dotelm run` that is dotelm's own.
+-}
+thisProgram : Task Error String
+thisProgram =
+    needs ChildProcess
+    Raw.thisProgram |> Task.mapError (Tuple.second >> IoFailed "this program")
+
+
+variables : Dict String (Maybe String) -> List String
+variables changes =
+    Dict.foldr (\name value -> (::) (variable name value)) [] changes
+
+
 variable : String -> Maybe String -> String
 variable name value =
     case value of
@@ -320,6 +420,24 @@ variable name value =
 
         Nothing ->
             name
+
+
+withoutFiles :
+    { command
+        | program : String
+        , arguments : List String
+        , folder : Maybe String
+        , environment : Dict String (Maybe String)
+        , outputFile : Maybe String
+        , errorsFile : Maybe String
+    }
+    -> Maybe String
+withoutFiles command =
+    if command.outputFile /= Nothing || command.errorsFile /= Nothing then
+        Just "only whileRunning can put its output into a file"
+
+    else
+        unusable command
 
 
 {-| What no system can pass on, and would cut or refuse in its own way.

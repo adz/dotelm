@@ -134,6 +134,7 @@ outside =
         ++ " Terminal.arguments Terminal.command Terminal.readAll Terminal.readLine Terminal.write Terminal.writeError"
         ++ " Terminal.writeLine Connection.Raw.close Connection.Raw.passed Connection.Raw.receive Connection.Raw.send"
         ++ " Connection.Raw.tcp ChildProcess.Raw.run ChildProcess.Raw.textOf"
+        ++ " ChildProcess.Raw.launch ChildProcess.Raw.thisProgram ChildProcess.Raw.whileRunning"
         |> String.words
         |> Set.fromList
 
