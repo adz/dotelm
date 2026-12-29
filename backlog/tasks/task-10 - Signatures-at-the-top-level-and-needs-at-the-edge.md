@@ -1,17 +1,16 @@
 ---
 id: TASK-10
-title: Every exposed function and main list their needs
-status: To Do
+title: Signatures at the top level and needs at the edge
+status: In Progress
 assignee: []
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-29T12:46:08Z'
+updated_date: '2026-12-29T12:51:19Z'
 field_updated_at:
-  status: '2026-12-29T12:46:08.656Z'
-  labels: '2026-12-29T12:46:08.656Z'
-  content: '2026-12-29T12:46:08.577Z'
+  status: '2026-12-29T12:51:19.060Z'
+  labels: '2026-12-29T12:51:19.060Z'
+  content: '2026-12-29T12:51:19.060Z'
 labels:
   - language
-  - owner-decides
 milestone: m-1
 dependencies: []
 priority: high
@@ -27,18 +26,23 @@ workflow_history:
   - at: '2026-12-29T12:46:08Z'
     from: In Progress
     status: To Do
+  - at: '2026-12-29T12:51:19Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Decide whether every exposed function and main must list their needs. Today a list is checked only when one is written. The owner decides the design before anything is built.
+A top-level definition without a signature is told, and so is an exposed one, or main, with effects that it doesn't list. The message has the line to add. It is an error by default, and a project can make it a warning in dotelm.json, as with repeated imports. What a program means does not depend on these lines, and the code of others is not asked for them.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [x] #1 The owner has agreed to the design
-- [ ] #2 The rule is applied in dotelm check
+- [ ] #1 Each missing line is told with the exact text to add
+- [ ] #2 dotelm check --fix writes all of them, and the check then passes
+- [ ] #3 Packages, examples, templates and documents have them
+- [ ] #4 A check after an edit is not slower
 <!-- AC:END -->
 
 ## Questions & answers
@@ -59,4 +63,8 @@ Answered 2026-12-29T12:36:28Z
 Asked 2026-12-29T12:46:08Z
 
 > New proposal, in place of the first answer: may the effects be worked out like types, so that needs is optional and checked where it is written? dotelm new then writes it on main, and the editor and dotelm docs show what was worked out. Recommended: yes.
+
+Answered 2026-12-29T12:51:18Z
+
+> Decided otherwise, on 29 Dec: a signature on every top-level definition, needs on what a module exposes and on main. Strict by default, a warning by a setting in dotelm.json, and dotelm check --fix writes the lines. Private functions are worked out. The code of others is not asked.
 <!-- SECTION:QUESTIONS:END -->
