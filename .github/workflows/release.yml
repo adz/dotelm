@@ -206,7 +206,11 @@ jobs:
           version="$(basename nuget/dotelm.0*.nupkg .nupkg)"
           version="${version#dotelm.}"
           dotnet tool install dotelm --tool-path tool --version "$version" --add-source "$feed" >>told.txt 2>&1
-          tool/dotelm run --project "$RUNNER_TEMP/after" -- 4200 2>>told.txt | grep -q "With delivery: 4700 cents"
+          ls tool >>told.txt
+          # On Windows NuGet makes a file for cmd, which PowerShell finds as `dotelm` and Git Bash only by its whole name.
+          command="tool/dotelm"
+          if [ "$RUNNER_OS" = "Windows" ] && [ ! -e tool/dotelm.exe ]; then command="tool/dotelm.cmd"; fi
+          "$command" run --project "$RUNNER_TEMP/after" -- 4200 2>>told.txt | grep -q "With delivery: 4700 cents"
           cd "$RUNNER_TEMP/after"
           dotnet new tool-manifest >>"$OLDPWD/told.txt" 2>&1
           dotnet tool install dotelm --version "$version" --add-source "$feed" >>"$OLDPWD/told.txt" 2>&1
