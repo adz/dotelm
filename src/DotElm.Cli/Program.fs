@@ -922,7 +922,7 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
     | "format" :: rest -> Format.run rest
     | "convert" :: rest -> Format.convert rest
     | "bind" :: rest -> Bind.run rest
-    | "messages" :: rest -> MessageElm.run rest
+    | "messages" :: rest -> Messages.run rest
     | command :: rest ->
         let rest =
             match command, List.tryFindIndex ((=) "--") rest with

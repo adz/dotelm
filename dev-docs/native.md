@@ -49,6 +49,7 @@ that has the types of its parameters and of its result, which must be those that
 | Proofs | `Proof/*`, `Proving` | `ProofTests.elm`, `ChecksTests` and the other tests of proofs |
 | Missing rules | `Changes`, `Missing` | `MissingTests.elm`, `MutationTests` |
 | Editor, documentation, formatting | `Editor/*`, `Uses`, `Offered`, `Commented`, `Formatted`, `Layout`, `Box` | `EditorTests`, `DocsTests`, `FormatterTests` |
+| Messages of a protocol | `Messages`, `Messages/*` | `MessageTests` |
 
 For .NET the compiler writes the program as text, and `src/DotElm.Assembler` makes the file of it.
 

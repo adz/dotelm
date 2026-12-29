@@ -7,6 +7,7 @@ import Catalog exposing (Catalog)
 import Commented
 import Layout
 import Lexing exposing (Comment(..), CommentKind(..))
+import Messages
 import Numbers
 import Offered
 import Parsing
@@ -16,7 +17,8 @@ import Syntax exposing (..)
 import Told
 
 
-{-| The answers that need no libraries: formatting, conversion and notices.
+{-| The answers that need no libraries: formatting, conversion, notices and
+the messages of a grammar.
 -}
 answer :
     List String
@@ -27,6 +29,9 @@ answer options words files =
     case words of
         [ "formatted" ] ->
             Just (files |> List.map formatted |> formatLines |> Ok)
+
+        [ "messages" ] ->
+            Just (files |> List.map messages |> formatLines |> Ok)
 
         "converted" :: direction ->
             Just (convertedAnswer options direction files)
@@ -105,6 +110,18 @@ formatted ( path, written ) =
 
     else
         formatLine path "problem" (Commented.errorText Nothing report.errors)
+
+
+{-| The Elm module that a grammar of messages makes, as `dotelm format` leaves it, or what is wrong and on which line.
+-}
+messages : ( String, String ) -> String
+messages ( source, grammar ) =
+    case Messages.made source grammar of
+        Ok ( name, text ) ->
+            formatLine name "text" (settled 3 text (Parsing.parse text) |> Tuple.first)
+
+        Err problem ->
+            formatLine source "problem" $"{problem.line}: {problem.text}"
 
 
 {-| Lays out its own result again until nothing changes, so that formatting a file twice is the same as once.

@@ -13,9 +13,17 @@ open Xunit
 let private modbus = File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, "fixtures/messages/modbus.messages"))
 
 let private moduleOf text =
-    match MessageGrammar.read text |> Result.bind (MessageElm.write "modbus.messages") with
-    | Ok made -> made
-    | Error problem -> failwith $"{problem.Line}: {problem.Text}"
+    match Messages.made "modbus.messages" text |> Host.run with
+    | Ok made -> made.Text
+    | Error problem -> failwith problem
+
+/// The line of the mistake in a grammar, and what is said about it.
+let private problemOf text =
+    match Messages.made "a.messages" text |> Host.run with
+    | Ok _ -> failwith "This grammar has a mistake."
+    | Error problem ->
+        let line = problem.Substring(0, problem.IndexOf ':')
+        int line, problem.Substring(line.Length + 2)
 
 let private user =
     """module Use exposing (answer, framed, framedRequest, part, request, serial, serialRequest)
@@ -204,11 +212,9 @@ let ``what would not read back is not written`` (count: int64) =
              "nothing can follow")>]
 [<InlineData("grammar A\nmessage B\n    c : D repeat(2)\nmessage D\n    f : u8 untilEnd max(5)", 3, "goes on to")>]
 let ``a grammar with a mistake says where it is`` (text: string, line: int, words: string) =
-    match MessageGrammar.read text with
-    | Ok _ -> failwith "This grammar has a mistake."
-    | Error problem ->
-        Assert.Contains(words, problem.Text)
-        Assert.Equal(line, problem.Line)
+    let found, problem = problemOf text
+    Assert.Contains(words, problem)
+    Assert.Equal(line, found)
 
 /// These would make a module that Elm refuses, with an error in a file that nobody wrote.
 [<Theory>]
@@ -216,11 +222,9 @@ let ``a grammar with a mistake says where it is`` (text: string, line: int, word
 [<InlineData("grammar A\nmessage B input(value : u8)\n    c : u8 = value", 2, "`value`")>]
 [<InlineData("grammar A\nmessage Int\n    c : u8", 2, "`Int`")>]
 let ``a name that Elm needs for itself is refused`` (text: string, line: int, name: string) =
-    match MessageGrammar.read text |> Result.bind (MessageElm.write "a.messages") with
-    | Ok _ -> failwith "This name can't be used."
-    | Error problem ->
-        Assert.Contains(name, problem.Text)
-        Assert.Equal(line, problem.Line)
+    let found, problem = problemOf text
+    Assert.Contains(name, problem)
+    Assert.Equal(line, found)
 
 let private others =
     """grammar Others littleEndian
@@ -378,4 +382,4 @@ let ``a count is worked out from a list, and used in a reply`` (item: int64, exp
 let ``the messages of Modbus are what their grammar makes`` () =
     let folder = Path.Combine(root, "packages/modbus")
     let grammar = Path.Combine(folder, "modbus.messages")
-    Assert.Equal(0, MessageElm.run [ grammar; "--out"; Path.Combine(folder, "src"); "--check" ])
+    Assert.Equal(0, Messages.run [ grammar; "--out"; Path.Combine(folder, "src"); "--check" ])
