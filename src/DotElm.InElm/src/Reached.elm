@@ -1,4 +1,4 @@
-module Reached exposing (Reached, Use, inside)
+module Reached exposing (Reached, Use, has, inside)
 
 {-| What the methods of a program need classes for, and what they use from outside.
 -}
@@ -145,6 +145,37 @@ inMethod isOutside names keys method =
     empty
         |> all (method.result :: List.map .kind (method.captures ++ method.parameters) ++ method.keys)
         |> Flat.fold visit method.body
+
+
+{-| Whether there are classes for all that this type is made of. An open record has none of its own.
+-}
+has : (TypeName -> Bool) -> Reached -> Type -> Bool
+has isOutside reached kind =
+    let
+        all =
+            List.all (has isOutside reached)
+    in
+    case kind of
+        Named name items ->
+            (isOutside (typeName name) || Set.member (typeName name) reached.types) && all items
+
+        Function argument result ->
+            all [ argument, result ]
+
+        Tuple items ->
+            all items
+
+        Record fields Nothing ->
+            Set.member (Dict.keys fields) reached.records && all (Dict.values fields)
+
+        Variable _ ->
+            True
+
+        Unit ->
+            True
+
+        _ ->
+            False
 
 
 {-| Of a type with a name only the name is noted, and not what it is made of.

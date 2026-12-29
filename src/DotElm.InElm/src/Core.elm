@@ -138,8 +138,14 @@ type alias Invariant =
     { definition : Definition, target : Type, text : String }
 
 
+{-| A type alias of a whole record, with the type variables of its parameters.
+-}
+type alias RecordAlias =
+    { name : GlobalName, parameters : List VariableInfo, fields : Dict String Type }
+
+
 {-| `definitions` has each group after those it needs, with whether its members refer to one another. `externals` is
-what the module needs from outside Elm.
+what the module needs from outside Elm, and `aliases` are the records that it offers a name for.
 -}
 type alias Module =
     { home : ModuleId
@@ -147,6 +153,7 @@ type alias Module =
     , conditions : List Condition
     , invariants : List Invariant
     , types : List TypeDefinition
+    , aliases : List RecordAlias
     , definitions : List ( Bool, List Definition )
     , exports : Set String
     , externals : Dict String Scheme

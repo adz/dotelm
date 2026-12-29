@@ -59,6 +59,7 @@ owner =
     , conditions = []
     , invariants = []
     , types = []
+    , aliases = []
     , definitions = []
     , exports = Set.empty
     , externals = Dict.empty

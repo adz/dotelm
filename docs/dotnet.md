@@ -52,11 +52,17 @@ Everything that the application's modules expose can be used:
 | `checkout : Currency -> Order -> Task String String` | `Shop.checkout(currency, order)` returns a description |
 | `largest : Int` | `Shop.largest` |
 | `type Order = Empty \| Order (List Line)` | `Shop.Order.Empty.Value`, `new Shop.Order.Order(lines)` |
-| `{ name : String, count : Int }` | `new Record_count_name<long, string>(2, "tea")` |
+| `type alias Line = { name : String, count : Int }` | `new Shop.Line { name = "tea", count = 2 }` |
+| `{ name : String, count : Int }` | `new Record_count_name<long, string>(count: 2, name: "tea")` |
 
 - Run a task description with `Work.Run(task, services)`, or in F# with `task.Start(services, stop)`, which gives an F#
   `Result`. In an Axial flow, use `task.Flow`.
-- Record fields are in the order of their names.
+- `Shop.Line` is there when `Shop` exposes `Line` and something that is exposed takes or gives such a record. Leaving out a
+  field is an error in C#. An alias with parameters is generic, and one such as `{ rest | name : String }` has no class.
+- In Elm all records with the same fields are one type, whatever their aliases. In .NET that type is `Record_count_name`,
+  with its fields in the order of their names. `Shop.Line` becomes one where a function takes it, and
+  `Shop.Line line = Shop.dearest(order)` goes the other way. Inside a list or another type only the record itself fits,
+  such as `ElmList<Record_count_name<long, string>>`, which a `using` can give a short name.
 - A function in an argument is an `Fn<A, B>`, which .NET code makes with a class of its own.
 - Nothing has to be started. The first use of anything works out the program's values, once, whichever thread it is on.
 - In F#, write `new` before a constructor that has the name of its type: `new Shop.Order.Order(lines)`.
