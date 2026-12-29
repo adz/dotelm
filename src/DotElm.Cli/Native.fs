@@ -150,11 +150,15 @@ let rec internal runFirst missing (compilers: CCompiler list) (arguments: string
 let private step (name: string) (work: Flow<Host, string, 'made>) = Activity.traceOn Timing.source name work
 
 /// `made` is a program in C, and `rest` the file with what is written by hand after it.
-let private compileC (compilers: CCompiler list) effort (made: string) rest (out: string) : Flow<Host, string, unit> = flow {
+let private compileC compilers effort (made: string) rest (out: string) : Flow<Host, string, unit> = flow {
     let! rest =
         match rest with
         | Some name -> wholeFile (Path.Combine(code, name))
         | None -> Flow.succeed ""
+    let missing =
+        match compilers with
+        | { Command = "zig" } :: _ -> noZig
+        | _ -> noCompiler
     // Its name is given out once, so that programs made at the same time do not write over each other.
     let! source = FileSystem.getTempFileName |> Flow.mapError string
     let program = $"{out}.{Path.GetFileName source}"
@@ -163,9 +167,7 @@ let private compileC (compilers: CCompiler list) effort (made: string) rest (out
     do!
         flow {
             do! FileSystem.writeAllText source (made + "\n" + rest) |> Flow.mapError string
-            do!
-                runFirst (if compilers.Head.Command = "zig" then noZig else noCompiler) compilers arguments
-                |> step "the C compiler"
+            do! runFirst missing compilers arguments |> step "the C compiler"
             // It gets its name when all of it is there, so a program that runs keeps its old file.
             do! FileSystem.moveFile program out true |> Flow.mapError string
         }
