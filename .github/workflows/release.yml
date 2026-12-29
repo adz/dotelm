@@ -14,6 +14,37 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The very SDK of global.json
+        # The computers of GitHub have newer ones, whose packages are not those of the lock files.
+        run: |
+          sed -i 's/"rollForward": "latestFeature"/"rollForward": "disable"/' global.json
+          grep -q '"rollForward": "disable"' global.json
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: z3
+        run: scripts/restore-z3.sh
+      - name: Build
+        run: |
+          dotnet build DotElm.slnx -v q -nr:false -p:UseSharedCompilation=false -warnaserror
+          scripts/share-compiler.sh
+      - name: Tests
+        run: |
+          set -o pipefail
+          code=0
+          dotnet test DotElm.slnx --no-build --no-restore -v q -m:1 -nr:false --logger "console;verbosity=minimal" \
+            2>&1 | tee tests.txt || code=$?
+          # What failed is told on the page of the run, which everybody can read. The log needs an account.
+          failed="$(grep -A 12 '^ *Failed ' tests.txt | cut -c1-300 | head -300 || true)"
+          failed="${failed//'%'/'%25'}"
+          [ "$code" = 0 ] || echo "::error title=Tests that failed::${failed//$'\n'/'%0A'}"
+          exit "$code"
+
   packages:
     # The packages need a C library as new as the one here, and so does the z3 that comes with them.
     runs-on: ubuntu-24.04
@@ -47,12 +78,6 @@ jobs:
           echo "$RUNNER_TEMP/zig-x86_64-linux-$version" >>"$GITHUB_PATH"
       - name: z3
         run: scripts/restore-z3.sh && scripts/restore-z3.sh windows
-      - name: Build
-        run: |
-          dotnet build DotElm.slnx -v q -nr:false -p:UseSharedCompilation=false -warnaserror
-          scripts/share-compiler.sh
-      - name: Tests
-        run: dotnet test DotElm.slnx --no-build --no-restore -v q -m:1 --logger "console;verbosity=minimal"
       - name: Packages
         run: scripts/package.sh && scripts/package-windows.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -113,7 +138,7 @@ jobs:
 
   publish:
     if: github.ref_type == 'tag'
-    needs: same
+    needs: [tests, same]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
