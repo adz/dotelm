@@ -2,6 +2,7 @@ module Main exposing (Settings, main)
 
 import Control
 import Modbus
+import Plc
 import Tank
 import Task exposing (Task)
 
@@ -25,35 +26,11 @@ main settings =
         { every = 100
         , limit = 50
         , keep = 10 * 60 * 1000
-        , read = read plc
+        , read = Modbus.read plc Plc.inputs
         , scan = Tank.scan
-        , write = write plc
+        , write = Plc.outputs >> Modbus.write plc
         , safe = Tank.safe
         , down = \_ -> []
         , retry = 1000
         , start = Tank.start
         }
-
-
-{-| Input registers 0 and 1 are the level and the temperature, and input 0 is the stop button.
--}
-read : Modbus.Device -> Task String Tank.Inputs
-read plc =
-    Task.map2 Tuple.pair (Modbus.readInputRegisters plc 0 2) (Modbus.readInputs plc 0 1)
-        |> Task.andThen
-            (\values ->
-                case values of
-                    ( [ level, temperature ], [ stopPressed ] ) ->
-                        Task.succeed
-                            { level = level, temperature = Modbus.signed temperature, stopPressed = stopPressed }
-
-                    _ ->
-                        Task.fail "The PLC gave another number of values."
-            )
-
-
-{-| Coils 0 and 1 are the heater and the inlet valve.
--}
-write : Modbus.Device -> Tank.Outputs -> Task String ()
-write plc outputs =
-    Modbus.writeCoils plc 0 [ outputs.heater, outputs.inlet ]

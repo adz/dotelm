@@ -382,7 +382,11 @@ let private lastCounts (given: Given list) = given |> List.rev |> List.distinctB
 let private ownIn (project: string) part : Flow<Host, string, Given list> = flow {
     let folder = Path.Combine(Path.GetFullPath project, part)
     let! there = FileSystem.directoryExists folder |> Flow.mapError string
-    if there then return! under folder part "*.elm" else return []
+    if there then
+        let! found = under folder part "*.elm"
+        return found |> List.filter (fun given -> not (Project.isMade part given.Name))
+    else
+        return []
 }
 
 /// What the compiler reads: everything of the packages and of the libraries in these folders, and what the project has
