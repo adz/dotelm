@@ -41,6 +41,7 @@ main =
         , Web.get (Path.s "fault" |> Path.slash Path.int) (\_ number -> deep number |> Task.succeed)
         , Web.get (Path.s "slow") (\_ -> Process.sleep 60000 |> Task.map (\_ -> Web.text "late"))
         , Web.get (Path.s "asked") asked
+        , Web.get (Path.s "style.css") (\_ -> styled |> Task.succeed)
         , Web.get tree (\_ parts -> String.join "|" (Path.link tree parts :: parts) |> Web.text |> Task.succeed)
         , Web.get (Path.s "far") (\_ -> Web.redirect "/über" |> Task.succeed)
         , Web.get (Path.s "split") (\_ -> Web.text "" |> Web.withHeader "x-a" "1\r\nx-b: 2" |> Task.succeed)
@@ -60,6 +61,14 @@ note =
 tree : Path (List String -> a) a
 tree =
     Path.s "tree" |> Path.slash Path.rest
+
+
+styled : Web.Answer
+styled =
+    Web.text "a{}"
+        |> Web.withHeader "Content-Type" "text/css"
+        |> Web.withHeader "set-cookie" "a=1"
+        |> Web.withHeader "Set-Cookie" "b=2"
 
 
 sum : Path a a
@@ -204,6 +213,9 @@ let ``a request gets the answer of the route that fits`` () =
             Assert.Equal((link, 404), (link, status))
         let! _, asked, _ = send client "GET" "/asked?a%20b=1%2B1&c=x=y" "" "" [ "X-ONE", "yes" ]
         Assert.Equal("yes|-|1+1|x=y", asked)
+        let! _, _, response = get "/style.css"
+        Assert.Equal("text/css", String.Join("|", response.Content.Headers.NonValidated["Content-Type"]))
+        Assert.Equal("a=1|b=2", String.Join("|", response.Headers.GetValues "set-cookie"))
         let! status, none, _ = send client "HEAD" "/orders/7" "" "" []
         Assert.Equal((200, ""), (status, none))
         let! status, _, response = send client "POST" "/asked" form "a=1" []

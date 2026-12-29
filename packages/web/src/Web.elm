@@ -438,8 +438,15 @@ withStatus status (Answer given) =
     Answer { given | status = status }
 
 
-{-| Adds a header.
+{-| Adds a header. One that the answer has already gets the new value, except `set-cookie`, of which there can be several:
+
+    Web.text style |> Web.withHeader "content-type" "text/css"
+
 -}
 withHeader : String -> String -> Answer -> Answer
 withHeader name value (Answer given) =
-    Answer { given | headers = given.headers ++ [ ( name, value ) ] }
+    let
+        stays ( other, _ ) =
+            String.toLower other /= String.toLower name || String.toLower name == "set-cookie"
+    in
+    Answer { given | headers = List.filter stays given.headers ++ [ ( name, value ) ] }
