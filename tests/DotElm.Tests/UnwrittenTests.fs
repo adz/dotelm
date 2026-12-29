@@ -45,6 +45,27 @@ let private said library body =
 let ``a definition without a signature is told with the line to add`` (body: string, line: string) =
     Assert.Equal<(string * int * string) list>([ "L001", 1, $"Add this line above it: {line}" ], said asked body)
 
+/// The fields may fit by chance, and the name would say that the rule holds.
+[<Fact>]
+let ``a record with the fields of a type that has a rule is not given its name`` () =
+    let ruled =
+        moduleOf (
+            lines [
+                "module Main exposing (main)"
+                "type alias Line ="
+                "    invariant { count } -> count >= 1"
+                "    { count : Int }"
+                "main : Int"
+                "main ="
+                "    1"
+                "empty count ="
+                "    { count = count // 2 }"
+            ]
+        )
+
+    let hints = errorsWith asked [ ruled ] |> List.map (fun error -> error.Code, error.Hint)
+    Assert.Equal<(string * string) list>([ "L001", "Add this line above it: empty : Int -> { count : Int }" ], hints)
+
 [<Fact>]
 let ``nothing is asked where a signature stands, inside a let, or without the setting`` () =
     Assert.Empty(said asked "half : Int -> Int\nhalf n =\n    let\n        two =\n            2\n    in\n    n // two")

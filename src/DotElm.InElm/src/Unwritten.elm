@@ -124,14 +124,15 @@ renamed names kind =
             kind
 
 
-{-| The aliases of records that the module can name. An alias with parameters is left out.
+{-| The aliases of records that the module can name. An alias with parameters is left out. So is one with a rule: the
+fields may fit by chance, and the name would say that the rule holds.
 -}
 aliasesOf : ResolvedModule -> List ( Dict String Type, GlobalName )
 aliasesOf resolved =
     let
         recordOf info =
-            case ( info.shape, info.parameters ) of
-                ( Alias (Record fields Nothing), [] ) ->
+            case ( info.shape, info.parameters, info.rules ) of
+                ( Alias (Record fields Nothing), [], [] ) ->
                     Just ( fields, info.name )
 
                 _ ->
