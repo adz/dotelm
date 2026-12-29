@@ -277,7 +277,7 @@ others of `elm/core`, these are used most:
 | `FlatArray` | an array in one block, for many changes one after another; `Array` when old versions are kept |
 | `Terminal` | arguments, lines from standard input, output and errors |
 | `Files` | files that are never half written, lines that are kept, locks between programs |
-| `FileSystem` | reading and deleting files, folders, and what each failure means |
+| `FileSystem` | reading, writing, moving and deleting files, as text or bytes, folders, and what each failure means |
 | `ChildProcess` | starting other programs, with limits on time and output, and never through a shell |
 | `Web` | a web server: pages, forms and JSON ([web.md](web.md)) |
 | `Connection` | bytes over TCP, for a protocol of your own |

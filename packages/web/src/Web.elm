@@ -438,7 +438,8 @@ withStatus status (Answer given) =
     Answer { given | status = status }
 
 
-{-| Adds a header. One that the answer has already gets the new value, except `set-cookie`, of which there can be several:
+{-| Adds a header. One that the answer has already gets the new value, except `set-cookie`, of which there can be
+several:
 
     Web.text style |> Web.withHeader "content-type" "text/css"
 

@@ -1,5 +1,5 @@
-/// Files with text, for every program. What is written is on the disk when the task is done, and nothing is left half
-/// written.
+/// Files for every program. A line, and a text that replaces a file, are on the disk when the task is done and never
+/// half written. `writeAllBytes`, `moveFile` and `createDirectory` only do what the system does.
 namespace DotElm.Files
 
 open System
@@ -117,6 +117,7 @@ type FileSystem =
 
     /// For a run that a seed decides: the disk is the given one.
     static member Services(services: Services, disk: SimulatedDisk) =
+        disk.Now <- fun () -> DateTime.UnixEpoch.AddMilliseconds (services.Get<IClock>()).Now
         FileSystem.On(services, disk.FileSystem, true, disk.FlushFolder, disk.TryLock)
 
     static member private On(services: Services, fileSystem, isSimulated, flushFolder, tryLock) =
@@ -183,6 +184,31 @@ type FileSystem =
     static member private NoFolder(path: string) =
         FileSystem.Blocking(fun fileSystem ->
             if fileSystem.DirectoryExists path then raise (UnauthorizedAccessException $"{path} is a folder"))
+
+    /// The systems do not agree on what is missing either, nor on a file that is used as a folder.
+    static member private Missing(fileSystem: IFileSystem, path: string) : exn =
+        let folder = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(fileSystem.GetFullPath path))
+        if isNull folder || fileSystem.DirectoryExists folder then
+            FileNotFoundException("it is not there", path)
+        else
+            DirectoryNotFoundException "it is not there"
+
+    /// Something about a file that is there.
+    static member private About(path: string, ask: IFileSystem -> 'A) =
+        FileSystem.NoFolder path
+        |> Flow.bind (fun () ->
+            FileSystem.Blocking(fun fileSystem ->
+                if not (fileSystem.FileExists path) then raise (FileSystem.Missing(fileSystem, path))
+                ask fileSystem))
+
+    /// Before a file gets this path.
+    static member private Room(path: string) =
+        FileSystem.NoFolder path
+        |> Flow.bind (fun () ->
+            FileSystem.Blocking(fun fileSystem ->
+                match FileSystem.Missing(fileSystem, path) with
+                | :? DirectoryNotFoundException as missing -> raise missing
+                | _ -> ()))
 
     /// For a file that has a new name, or none any more.
     static member private Settled(path: string) =
@@ -284,6 +310,57 @@ type FileSystem =
             do! FileSystem.Folder path
             do! Files.writeAtomic path bytes |> Flow.mapError Failures.ofSystem
             do! FileSystem.Settled path
+            return Unit()
+        }
+        FileSystem.Work work
+
+    [<Elm("FileSystem.Raw.readAllBytes"); Needs(typeof<Disk>)>]
+    static member ReadAllBytes(path: string) =
+        FileSystem.Work(FileSystem.About(path, _.ReadAllBytes(path)) |> Flow.map (fun all -> Bytes(ReadOnlyMemory all)))
+
+    [<Elm("FileSystem.Raw.writeAllBytes"); Needs(typeof<Disk>)>]
+    static member WriteAllBytes(path: string, bytes: Bytes) =
+        let work = flow {
+            do! FileSystem.Room path
+            do! FileSystem.Blocking _.WriteAllBytes(path, bytes.Memory.ToArray())
+            return Unit()
+        }
+        FileSystem.Work work
+
+    [<Elm("FileSystem.Raw.getFileLength"); Needs(typeof<Disk>)>]
+    static member GetFileLength(path: string) = FileSystem.Work(FileSystem.About(path, _.GetFileLength(path)))
+
+    [<Elm("FileSystem.Raw.getFileLastWriteTimeUtc"); Needs(typeof<Disk>)>]
+    static member GetFileLastWriteTimeUtc(path: string) =
+        let milliseconds (time: DateTime) = int64 (floor (time - DateTime.UnixEpoch).TotalMilliseconds)
+        FileSystem.Work(FileSystem.About(path, _.GetFileLastWriteTimeUtc(path)) |> Flow.map milliseconds)
+
+    [<Elm("FileSystem.Raw.moveFile"); Needs(typeof<Disk>)>]
+    static member MoveFile(path: string, newPath: string, overwrites: bool) =
+        let work = flow {
+            // Without this a missing folder of the first path would seem to be one of the second.
+            do!
+                FileSystem.About(path, ignore)
+                |> Flow.mapError (fun problem ->
+                    if problem.Item0 = "DirectoryNotFound" then
+                        Failures.failure "FileNotFound" problem.Item1
+                    else
+                        problem)
+            do! FileSystem.Room newPath
+            let! isThere = FileSystem.Blocking _.FileExists(newPath)
+            if isThere && not overwrites then return! Flow.fail (Failures.failure "Io" "it is there already")
+            do! FileSystem.Blocking _.MoveFile(path, newPath, overwrites)
+            return Unit()
+        }
+        FileSystem.Work work
+
+    [<Elm("FileSystem.Raw.createDirectory"); Needs(typeof<Disk>)>]
+    static member CreateDirectory(path: string) =
+        let work = flow {
+            do! FileSystem.Folder path
+            let! isFile = FileSystem.Blocking _.FileExists(path)
+            if isFile then return! Flow.fail (Failures.failure "Io" "there is a file with this name")
+            do! FileSystem.Blocking _.CreateDirectory(path)
             return Unit()
         }
         FileSystem.Work work

@@ -50,14 +50,22 @@ readAllText : String -> Task Error String
 The whole text of a file. It is `FileNotFound` when there is no such file, and `DirectoryNotFound` when its folder
 isn't there either.
 
-## names
+## readAllBytes
 
 ```elm
-names : String -> Task Error (List String)
+readAllBytes : String -> Task Error Bytes
 ```
 
-The names of the files in a folder, in order. There are none when there is no such folder. Names that begin with a
-dot are left out.
+All bytes of a file.
+
+## writeAllBytes
+
+```elm
+writeAllBytes : String -> Bytes -> Task Error ()
+```
+
+Writes a file, over the one that is there. Its folder has to be there. It takes no trouble for when the program or
+the computer stops meanwhile: the file is then half written. `Files.writeAllTextAtomic` does.
 
 ## exists
 
@@ -67,6 +75,33 @@ exists : String -> Task Error Bool
 
 Whether there is a file or a folder with this path.
 
+## getFileLength
+
+```elm
+getFileLength : String -> Task Error Int
+```
+
+How many bytes a file has.
+
+## getFileLastWriteTimeUtc
+
+```elm
+getFileLastWriteTimeUtc : String -> Task Error Time.Posix
+```
+
+When a file was last written to.
+
+## moveFile
+
+```elm
+moveFile : String -> String -> Bool -> Task Error ()
+```
+
+Gives a file another path. With `True` it takes the place of a file that is there, and with `False` that is a
+failure. The folder has to be there.
+
+    FileSystem.moveFile "orders.new" "orders" True
+
 ## deleteFile
 
 ```elm
@@ -74,6 +109,23 @@ deleteFile : String -> Task Error ()
 ```
 
 Takes a file away. It is no failure when there is no such file.
+
+## names
+
+```elm
+names : String -> Task Error (List String)
+```
+
+The names of the files in a folder, in order. There are none when there is no such folder. Names that begin with a
+dot are left out.
+
+## createDirectory
+
+```elm
+createDirectory : String -> Task Error ()
+```
+
+Makes a folder, with those that it is in. It is no failure when it is there already.
 
 ## getFullPath
 

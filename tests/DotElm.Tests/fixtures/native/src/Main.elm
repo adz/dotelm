@@ -7,6 +7,7 @@ same. What waits between two steps holds a value of every kind, since C has to c
 import Array exposing (Array)
 import Binary
 import Bytes exposing (Bytes)
+import Bytes.Encode as Encode
 import Dict exposing (Dict)
 import FileSystem exposing (Error(..))
 import Files
@@ -263,6 +264,48 @@ done folder words =
                             "not there"
                     )
                 |> file
+
+        [ "save", name, count ] ->
+            let
+                every =
+                    List.range 1 (String.toInt count |> Maybe.withDefault 0)
+                        |> List.map (\number -> Encode.unsignedInt8 (modBy 256 (number * 7)))
+            in
+            FileSystem.writeAllBytes (path name) (Encode.encode (Encode.sequence every))
+                |> Task.map (\_ -> "saved")
+                |> file
+
+        [ "copy", name, other ] ->
+            FileSystem.readAllBytes (path name)
+                |> Task.andThen (\found -> FileSystem.writeAllBytes (path other) found)
+                |> Task.map (\_ -> "copied")
+                |> file
+
+        [ "length", name ] ->
+            FileSystem.getFileLength (path name) |> Task.map String.fromInt |> file
+
+        [ "age", name ] ->
+            Task.map2 (\written now -> abs (Time.posixToMillis now - Time.posixToMillis written) < 60000)
+                (FileSystem.getFileLastWriteTimeUtc (path name))
+                Time.now
+                |> Task.map
+                    (\isNew ->
+                        if isNew then
+                            "new"
+
+                        else
+                            "old"
+                    )
+                |> file
+
+        [ "folder", name ] ->
+            FileSystem.createDirectory (path name) |> Task.map (\_ -> "made") |> file
+
+        [ "move", name, other ] ->
+            FileSystem.moveFile (path name) (path other) False |> Task.map (\_ -> "moved") |> file
+
+        [ "replace", name, other ] ->
+            FileSystem.moveFile (path name) (path other) True |> Task.map (\_ -> "moved") |> file
 
         [ "clock" ] ->
             do

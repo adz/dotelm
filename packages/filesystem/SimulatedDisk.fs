@@ -25,6 +25,7 @@ type private Content() =
     let mutable now = Array.empty<byte>
     let pending = List<Change>()
     member _.Now = now
+    member val Written = DateTime.UnixEpoch with get, set
     member _.Do change =
         now <- apply now change
         pending.Add change
@@ -104,6 +105,8 @@ type SimulatedDisk(power: DotElm.Core.Power) as this =
 
     member _.FileSystem = fileSystem.Value
     member _.Power = power
+    /// What the files say about when they were written.
+    member val Now: unit -> DateTime = (fun () -> DateTime.UnixEpoch) with get, set
 
     /// Of a hundred changes, so many fail, as on a disk that is full or worn. The seed decides which. What fails while
     /// it is written may be there in part.
@@ -142,9 +145,11 @@ type SimulatedDisk(power: DotElm.Core.Power) as this =
         this.Running()
         match names.TryGetValue(this.Full path) with
         | true, content -> content
+        | _ when folders.Contains(this.Full path) -> raise (UnauthorizedAccessException $"{path} is a folder")
         | _ when folders.Contains(parent (this.Full path)) -> raise (FileNotFoundException($"No file {path}", path))
         | _ -> raise (DirectoryNotFoundException $"No folder for {path}")
     member internal this.Read path = (this.Find path).Now
+    member internal this.Written path = (this.Find path).Written
     member internal this.HasFile path =
         this.Running()
         names.ContainsKey(this.Full path)
@@ -184,6 +189,7 @@ type SimulatedDisk(power: DotElm.Core.Power) as this =
     member internal this.Open(path, mode: FileMode) : FileStream =
         let path = this.Full path
         let isThere = this.HasFile path
+        if this.HasFolder path then raise (UnauthorizedAccessException $"{path} is a folder")
         match mode with
         | FileMode.CreateNew when isThere -> raise (IOException $"There is a file {path} already.")
         | FileMode.Open when not isThere -> this.Find path |> ignore
@@ -194,10 +200,12 @@ type SimulatedDisk(power: DotElm.Core.Power) as this =
             this.Step $"make {shown path}"
             name (Named(path, Content()))
         let content = names[path]
+        content.Written <- this.Now()
         let change what =
             try
                 this.Step $"write to {shown path}"
                 content.Do what
+                content.Written <- this.Now()
             with _ when not power.IsOff ->
                 match what with
                 | Wrote(position, bytes) -> content.Do(Wrote(position, bytes[.. random.Pick(bytes.Length + 1) - 1]))
@@ -273,6 +281,11 @@ and private SimulatedCalls() =
         | "DirectoryExists" -> disk.HasFolder(path 0)
         | "GetFiles" when path 1 = "*" -> disk.Files(path 0)
         | "GetFileLength" -> int64 (disk.Read(path 0)).Length
+        | "GetFileLastWriteTimeUtc" -> disk.Written(path 0)
+        | "WriteAllBytes" ->
+            use file = disk.Open(path 0, FileMode.Create)
+            file.Write(ReadOnlySpan(given[1] :?> byte array))
+            null
         | "CreateDirectory" ->
             disk.MakeFolder(path 0)
             null
