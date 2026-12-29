@@ -4,11 +4,11 @@ title: A direct .NET result is untrusted input
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:24Z'
-updated_date: '2026-12-29T13:23:47Z'
+updated_date: '2026-12-29T14:28:03Z'
 field_updated_at:
   status: '2026-12-29T13:23:47.671Z'
   labels: '2026-12-29T12:54:47.685Z'
-  content: '2026-12-29T13:23:47.671Z'
+  content: '2026-12-29T14:28:03.858Z'
 labels:
   - native
   - compiler
@@ -27,6 +27,8 @@ workflow_history:
   - at: '2026-12-29T13:23:47Z'
     from: In Progress
     status: To Do
+  - at: '2026-12-29T14:28:03Z'
+    checked: {ac: [2, 4]}
 ---
 
 ## Description
@@ -38,15 +40,17 @@ A direct (non-Task) .NET function result is marked NOT CHECKED and still accepte
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The owner has agreed to the design
-- [ ] #2 The behaviour matches the decision
+- [x] #2 The behaviour matches the decision
 - [ ] #3 A rule that depends on such a result is refused, with a value that breaks it, and passes after the value is tested
-- [ ] #4 docs/dotnet.md says so, and NOT CHECKED is gone for this case
+- [x] #4 docs/dotnet.md says so, and NOT CHECKED is gone for this case
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Nothing is built. Plan: a function from .NET gives any value of its type (evaluateExternal in Proof/Translate.elm); where Reaching.reached stops at one, prove without running; refuse with the name of the function. A proof does not cover an exception that .NET throws.
+
+Published: a function written in .NET without a Task gives any value of its type, another one each time. A rule that rests on it is refused with the function's name, and proved once the program tests the value. When the function is given a function, the rule stays open. Still missing: the refusal does not show a value that breaks the rule.
 <!-- SECTION:NOTES:END -->
 
 ## Questions & answers
