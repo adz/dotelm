@@ -116,17 +116,22 @@ let private usual = [ for name in [ "gcc"; "clang" ] -> { Command = name; Option
 /// functions, which `deep.h` looks for.
 let private forItself = { Command = "ftlc"; Options = [ "-g" ]; IsNew = true } :: usual
 
-/// The systems that a package has a compiler for, as .NET calls them, and as zig does: Clang with all that a program
-/// for another system needs. Those for Linux have the C library in them, so they run on any. They keep the
-/// names of their functions, which `deep.h` reads. With `-s` no file for a debugger is beside the one for Windows.
+let private zig options = { Command = "zig"; Options = "cc" :: options; IsNew = false }
+
+/// The systems that a package has a compiler for, as .NET calls them, and what makes it. Those for Linux have the C
+/// library in them, so they run on any. They keep the names of their functions, which `deep.h` reads. FTLC makes the
+/// fastest one, and is told to make it for every x64 processor. With `-s` no file for a debugger is beside the one for
+/// Windows.
 let private systems =
     Map [
-        "win-x64", [ "-target"; "x86_64-windows-gnu"; "-s" ]
-        "linux-x64", [ "-target"; "x86_64-linux-musl"; "-g0" ]
-        "linux-arm64", [ "-target"; "aarch64-linux-musl"; "-g0" ]
+        "win-x64", [ zig [ "-target"; "x86_64-windows-gnu"; "-s" ] ]
+        "linux-x64",
+        [
+            { Command = "ftlc"; Options = [ "-march=x86-64"; "-g" ]; IsNew = true }
+            zig [ "-target"; "x86_64-linux-musl"; "-g0" ]
+        ]
+        "linux-arm64", [ zig [ "-target"; "aarch64-linux-musl"; "-g0" ] ]
     ]
-
-let private forSystem options = [ { Command = "zig"; Options = "cc" :: options; IsNew = false } ]
 
 /// What the compiler that a package brings for a system is called.
 let private broughtFor (system: string) (program: string) =
@@ -155,10 +160,7 @@ let private compileC compilers effort (made: string) rest (out: string) : Flow<H
         match rest with
         | Some name -> wholeFile (Path.Combine(code, name))
         | None -> Flow.succeed ""
-    let missing =
-        match compilers with
-        | { Command = "zig" } :: _ -> noZig
-        | _ -> noCompiler
+    let missing = if compilers |> List.exists (fun compiler -> compiler.Command = "zig") then noZig else noCompiler
     // Its name is given out once, so that programs made at the same time do not write over each other.
     let! source = FileSystem.getTempFileName |> Flow.mapError string
     let program = $"{out}.{Path.GetFileName source}"
@@ -330,13 +332,13 @@ let preparedFor (system: string) : Flow<Host, string, string> = flow {
     | None ->
         let known = systems.Keys |> String.concat ", "
         return! Flow.fail $"There is no compiler for {system}. There can be one for: {known}."
-    | Some options ->
+    | Some compilers ->
         let! _ = builtIn
         let! own, program = place
         let program = broughtFor system program
         let make = flow {
             let! made = ownC own
-            do! compileC (forSystem options) "-O1" made (Some "compiler.c") program
+            do! compileC compilers "-O1" made (Some "compiler.c") program
         }
         return! madeOnce program make
 }

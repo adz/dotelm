@@ -104,6 +104,16 @@ jobs:
           echo "$sum  $RUNNER_TEMP/zig.tar.xz" | sha256sum --check
           tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$name" >>"$GITHUB_PATH"
+      - name: FTLC, which makes the fastest compiler for Linux on x64
+        if: matrix.package == 'dotelm-linux-x64.tar.gz'
+        run: |
+          mkdir "$RUNNER_TEMP/ftlc"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ftlc/ftlc" \
+            https://github.com/rysana-os/ftlc/releases/download/0.4.28/ftlc-x64-linux
+          echo "aa745a5c199ed656c109e4dc41fb6d251168a2a8b29cbc4eab0aae382271665c  $RUNNER_TEMP/ftlc/ftlc" |
+            sha256sum --check
+          chmod +x "$RUNNER_TEMP/ftlc/ftlc"
+          echo "$RUNNER_TEMP/ftlc" >>"$GITHUB_PATH"
       - name: z3
         run: scripts/restore-z3.sh && scripts/restore-z3.sh windows
       - name: Package

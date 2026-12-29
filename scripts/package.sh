@@ -30,11 +30,11 @@ wait "$tool"
 wait "$client"
 
 echo "Making the compiler, which takes a minute or two."
-# Zig makes the faster one, which also runs on every Linux.
-if command -v zig >/dev/null; then
+# These make faster ones than gcc, which also run on every Linux. FTLC is there for x64, and its is the fastest.
+if command -v zig >/dev/null || { [ "$system" = "linux-x64" ] && command -v ftlc >/dev/null; }; then
 	dotnet artifacts/package/dotelm/dotelm.dll prepare --for "$system"
 else
-	echo "Without zig the package is for systems as new as this one."
+	echo "Without zig or FTLC the package is for systems as new as this one."
 	dotnet artifacts/package/dotelm/dotelm.dll prepare
 fi
 # What the compiler was made with, and marks of who makes one.
