@@ -27,6 +27,10 @@ type Raw =
         Body = parts.Item2
     }
 
+    /// The answer of a server that stops, unless there is one already.
+    static member private TurnAway(asked: Asked) : Flow<'env, 'error, unit> =
+        Deferred.succeed (Raw.Empty 503) asked.Reply |> Flow.ignore
+
     /// Whoever waits always gets an answer: also after a fault, and when the program is stopped halfway.
     static member private Answer
         (listen: IListen, asked: Asked, work: Flow<World, DotElm.Core.Never, Parts>)
@@ -35,6 +39,7 @@ type Raw =
         |> Flow.exit
         |> Flow.bind (function
             | Exit.Success parts -> Deferred.succeed (Raw.Response parts) asked.Reply |> Flow.ignore
+            | Exit.Failure cause when (Cause.defects cause).IsEmpty -> Raw.TurnAway asked
             | Exit.Failure cause -> flow {
                 for fault in Cause.defects cause do
                     do!
@@ -42,7 +47,7 @@ type Raw =
                         |> Flow.provide ()
                 do! Deferred.succeed (Raw.Empty 500) asked.Reply |> Flow.ignore
               })
-        |> Flow.ensuring (Deferred.succeed (Raw.Empty 503) asked.Reply |> Flow.ignore)
+        |> Flow.ensuring (Raw.TurnAway asked)
         |> Flow.map Unit
 
     [<Elm("Web.Raw.serve"); Needs(typeof<IListen>)>]
@@ -55,15 +60,32 @@ type Raw =
         let work: Flow<World, string, Unit> = flow {
             let! listen = Flow.envWith (fun (world: World) -> world.Get<IListen>())
             let! waiting = Queue.unbounded ()
+            let! isOver = Deferred.make ()
             let ask request = flow {
                 let! reply = Deferred.make ()
-                do! Queue.offer { Request = request; Reply = reply } waiting |> Flow.ignore
+                let asked = { Request = request; Reply = reply }
+                do! Queue.offer asked waiting |> Flow.ignore
+                // Whoever comes when nobody takes requests any more. Looked at after the offer, so that a request is
+                // either seen here or found in the queue.
+                let! over = Deferred.poll isOver
+                if over.IsSome then do! Raw.TurnAway asked
                 return! Deferred.await reply
+            }
+            let turnAway () = flow {
+                do! Deferred.succeed () isOver |> Flow.ignore
+                let! left = Dequeue.takeAll waiting
+                for asked in left do
+                    do! Raw.TurnAway asked
             }
             if port < 1L || port > 65535L then return! Flow.fail $"there is no port {port}"
             do! listen.At(address, int port, ask) |> Flow.localEnv ignore
+            // The end goes the other way round: nobody new, then the answers under way, and the connections last, so
+            // that everyone who asked still gets an answer.
+            let! start = Flows.Group 4_000.
+            do! Flow.scopeResource (Resource.create (Flow.succeed ()) turnAway)
             while true do
-                let! asked = Dequeue.take waiting
+                let next = Dequeue.take waiting
+                let! asked = if listen.IsSimulated then Flows.Waiting next else next
                 let headers = asked.Request.Headers |> List.map Pair |> Array.ofList
                 // Each answer is a process of its own, so that a slow one holds nobody up. The function itself only
                 // makes a task, but a fault in it is one of that request too.
@@ -78,7 +100,7 @@ type Raw =
                                 asked.Request.Body
                             )
                             .Flow)
-                do! Flows.Spawn(Task<_, _>(Raw.Answer(listen, asked, parts))).Flow |> Flow.ignore
+                do! Flow.sync (fun () -> start (Task<_, _>(Raw.Answer(listen, asked, parts))))
             return Unit()
         }
         Task<_, _>(Flow.scoped work)

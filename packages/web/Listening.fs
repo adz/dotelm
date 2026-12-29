@@ -19,6 +19,9 @@ type IListen =
     abstract At:
         address: string * port: int * answer: (Request -> Flow<unit, Axial.Never, Response>) -> Flow<unit, string, unit>
 
+    /// Whether the visitors are a test's own, and come by the program's clock. Then time may move while none is there.
+    abstract IsSimulated: bool
+
     /// Tells whoever runs the program of a fault in an answer.
     abstract Fault: what: string -> Flow<unit, 'never, unit>
 
@@ -95,6 +98,7 @@ type Kestrel() =
     }
 
     interface IListen with
+        member _.IsSimulated = false
         member _.Fault what = tell what
         member _.At(address, port, answer) = flow {
             let! address =

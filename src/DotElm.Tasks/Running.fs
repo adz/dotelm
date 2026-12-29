@@ -379,6 +379,36 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
             return ValueNone
     }
 
+    /// Starts processes that are over before whoever asks has closed what was opened earlier. The second part waits for
+    /// those that still go on, for so many milliseconds. Then it stops them, and waits as long again.
+    member internal this.Group(patience: float, asker: Process) =
+        // By number, so that a seed stops them in the same order each time.
+        let members = ConcurrentDictionary<int64, Process>()
+        let mutable started = 0L
+        let start (work: Flow<World, 'X, 'A>) =
+            let number = Interlocked.Increment &started
+            let over (owner: Process) exit =
+                this.End(owner, exit, null)
+                members.TryRemove number |> ignore
+            let owner = this.Launch(work, false, true, over)
+            members[number] <- owner
+            // It may have been over before it was written down.
+            if owner.Settled.IsCompleted then members.TryRemove number |> ignore
+        let settled () : Task = task {
+            use inTime = new CancellationTokenSource()
+            let late = if simulated then this.Sleep(patience, inTime.Token) else RealTime.after patience inTime.Token
+            do! asker.Await(Task.WhenAny(Task.WhenAll(members.Values |> Seq.map _.Settled), late))
+            inTime.Cancel()
+        }
+        let finish () : Task = task {
+            if not members.IsEmpty then do! settled ()
+            if not members.IsEmpty then
+                for KeyValue(_, owner) in members |> Seq.sortBy _.Key do
+                    owner.Cancel()
+                do! settled ()
+        }
+        start, finish
+
     /// Starts work beside the logic, which is told its result.
     member this.Start(work: Task<'X, 'A>, ended: Action<'A>) =
         this.Spawn(
@@ -594,6 +624,16 @@ type Flows =
 
     /// Tells a process to stop, and does not wait for it.
     static member Stop(other: Process) : unit = other.Cancel()
+
+    /// A way to start processes that belong to the scope around it. When that ends it waits for them, stops those that
+    /// take longer than `patience` milliseconds, and only then closes what was opened before.
+    static member Group(patience: float) : Flow<World, 'X, Task<'N, Unit> -> unit> =
+        Flow.env
+        |> Flow.bind (fun (world: World) ->
+            let start, finish = world.Process.Run.Group(patience, world.Process)
+            let release () = Flow.fromTask (fun _ -> task { do! finish () })
+            Flow.scopeResource (Resource.create (Flow.succeed ()) release)
+            |> Flow.map (fun () -> fun (work: Task<'N, Unit>) -> start work.Flow))
 
     /// Does all of it at once. The first that fails stops the others, and is the failure of the whole.
     static member Together(works: Task<'X, Unit> list) : Task<'X, Unit> =

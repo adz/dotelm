@@ -98,6 +98,8 @@ add request =
 - Requests are answered beside each other, so a slow one holds nobody up.
 - Everything in a page is escaped, and a page can't run a script.
 - When another website makes a browser send a form here, the answer is 403.
+- When the server is stopped, answers under way get four seconds. Whoever still waits then, or comes later, gets 503.
+- When a visitor leaves, the work for them is still finished. A server that is stopped waits for it too.
 - A request with more than a million bytes gets 413.
 
 ## What it doesn't do yet
