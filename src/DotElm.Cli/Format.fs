@@ -181,14 +181,12 @@ let private convertTexts
 
 let private convertUsage = "dotelm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)"
 
-/// The Elm files in a folder, without those that tools put there. These are the folders that elm-format leaves out too.
+/// The Elm files in a folder, without those that tools put there.
 let private under (folder: string) : Flow<Host, string, string list> =
-    let isOfOthers (path: string) =
-        Path.GetRelativePath(folder, path).Split Path.DirectorySeparatorChar
-        |> Array.exists (fun part -> part = "elm-stuff" || part = "node_modules")
     FileSystem.getFiles folder "*.elm" SearchOption.AllDirectories
     |> Flow.map (
-        Array.filter (isOfOthers >> not) >> Array.sortWith (fun one other -> String.CompareOrdinal(one, other))
+        Array.filter (Project.isMade folder >> not)
+        >> Array.sortWith (fun one other -> String.CompareOrdinal(one, other))
     )
     |> Flow.map List.ofArray
     |> Flow.mapError string

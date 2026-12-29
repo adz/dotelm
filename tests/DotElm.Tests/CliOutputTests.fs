@@ -121,8 +121,8 @@ let ``a folder given to format stands for its Elm files`` () =
             IO.File.WriteAllText(path, "module A exposing (a)\n\na=1\n")
             path
         let untidy = [ write "src/A.elm"; write "src/Deep/A.elm" ]
-        // What elm-format leaves alone in a folder too: the code of others.
-        for others in [ "elm-stuff/A.elm"; "node_modules/some/A.elm" ] do
+        // The code of others, and what tools make.
+        for others in [ "elm-stuff/A.elm"; "node_modules/some/A.elm"; "tests/bin/Debug/A.elm"; "obj/A.elm" ] do
             write others |> ignore
         IO.File.WriteAllText(IO.Path.Combine(folder, "src", "notes.txt"), "a=1")
         let code, output, errors = invoke [ "format"; "--check"; folder ]
@@ -130,6 +130,35 @@ let ``a folder given to format stands for its Elm files`` () =
         Assert.Equal<string list>(untidy, List.ofArray (output.TrimEnd().Split '\n'))
         Assert.Equal((0, "", ""), invoke [ "format"; folder ])
         Assert.Equal((0, "", ""), invoke [ "format"; "--check"; folder ]))
+
+[<Fact>]
+let ``what .NET builds beside the tests is no part of the project`` () =
+    project "module Spec exposing (one)\n\n\none : Int\none =\n    1\n" (fun folder ->
+        IO.Directory.CreateDirectory(IO.Path.Combine(folder, "src")) |> ignore
+        IO.File.WriteAllText(
+            IO.Path.Combine(folder, "src", "Shop.elm"),
+            "module Shop exposing (a)\n\n\na : Int\na =\n    1\n"
+        )
+        let names () = Project.checks folder |> Host.run |> Result.defaultWith (string >> failwith) |> List.map _.Path
+        let before = names ()
+        // A test project in F# gets a copy of dotelm, with all of its libraries.
+        for made in [ "tests/bin/Debug/libraries/Basics.elm"; "tests/obj/A.elm" ] do
+            let path = IO.Path.Combine(folder, made)
+            IO.Directory.CreateDirectory(IO.Path.GetDirectoryName path) |> ignore
+            IO.File.WriteAllText(path, "module Basics exposing (a)\n\na=1\n")
+        Assert.NotEmpty before
+        Assert.Equal<string list>(before, names ())
+        // For a whole check the compiler finds the files by itself.
+        let own: Native.Own = {
+            RepeatedImports = Settings.RepeatedImports.Refused
+            Folders = []
+            Code = []
+            Listed = None
+            IsLibrary = false
+        }
+        match Native.errors folder own Project.Part.Everything |> Host.run with
+        | Ok errors -> Assert.Empty errors
+        | Error reason -> failwith reason)
 
 /// A file stands here where a folder is needed.
 [<Fact>]

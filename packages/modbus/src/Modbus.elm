@@ -1,5 +1,8 @@
 module Modbus exposing
     ( Device, device, waiting
+    , Input, input, inputRegister, Output, coil, register, asInput
+    , read, map, map2, map3, map4, map5
+    , Setting, set, write, writeInParts
     , readCoils, readInputs, readRegisters, readInputRegisters
     , writeCoils, writeRegisters
     , signed
@@ -16,6 +19,31 @@ device take turns. A device that does not answer within 5 seconds is a failure.
 # Devices
 
 @docs Device, device, waiting
+
+
+# Names for addresses
+
+Write each address once, beside its name, and use the names everywhere else:
+
+    heater =
+        Modbus.coil "heater" 0
+
+    level =
+        Modbus.inputRegister "level" 0
+
+An input can only be read. The name in quotes is the one in messages about failures.
+
+@docs Input, input, inputRegister, Output, coil, register, asInput
+
+
+# Reading by name
+
+@docs read, map, map2, map3, map4, map5
+
+
+# Writing by name
+
+@docs Setting, set, write, writeInParts
 
 
 # Reading
@@ -36,8 +64,10 @@ device take turns. A device that does not answer within 5 seconds is a failure.
 
 import Bitwise
 import Connection.Kept as Kept
+import Dict
 import Message exposing (Reader, Writer)
 import Modbus.Messages as Messages exposing (Reason(..))
+import Modbus.Tags as Tags exposing (Kind(..), Request)
 import Task exposing (Task)
 
 
@@ -58,6 +88,290 @@ device host port_ unit =
 waiting : Int -> Device -> Device
 waiting patience (Device at) =
     Device { at | patience = patience }
+
+
+{-| Something to read, or several things together.
+-}
+type alias Input a =
+    Tags.Input a
+
+
+{-| An input that is on or off, such as a switch: `Modbus.input "stop button" 0`.
+-}
+input : String -> Int -> Input Bool
+input =
+    Tags.input Switch ((==) 1)
+
+
+{-| An input register, such as a measurement. Use `Modbus.map Modbus.signed` for one that can be negative.
+-}
+inputRegister : String -> Int -> Input Int
+inputRegister =
+    Tags.input InputRegister identity
+
+
+{-| Something to write, which can be read back too.
+-}
+type alias Output a =
+    Tags.Output a
+
+
+{-| An output that is on or off: `Modbus.coil "heater" 0`.
+-}
+coil : String -> Int -> Output Bool
+coil =
+    Tags.output Coil
+        (\isOn ->
+            if isOn then
+                1
+
+            else
+                0
+        )
+        ((==) 1)
+
+
+{-| A holding register: `Modbus.register "speed" 10`. It takes -32768 to 65535, and is read as 0 to 65535.
+-}
+register : String -> Int -> Output Int
+register =
+    Tags.output Register identity identity
+
+
+{-| An output as something to read. Much equipment keeps its measurements in holding registers:
+`Modbus.register "pressure" 20 |> Modbus.asInput`.
+-}
+asInput : Output a -> Input a
+asInput (Tags.Output place _ meaning) =
+    Tags.input place.kind meaning place.name place.address
+
+
+{-| Reads all of an input. Neighbouring addresses of one kind travel in one request. Several requests go one after the
+other, so what they bring can be some milliseconds apart.
+-}
+read : Device -> Input a -> Task String a
+read from wanted =
+    let
+        (Tags.Input places _) =
+            wanted
+
+        finish values =
+            case Tags.value values wanted of
+                Just found ->
+                    Task.succeed found
+
+                Nothing ->
+                    Task.fail "Modbus: the device sent fewer values than were asked for"
+    in
+    places |> Tags.requests |> readAll from Dict.empty |> Task.andThen finish
+
+
+readAll : Device -> Tags.Values -> List Request -> Task String Tags.Values
+readAll from found requests =
+    case requests of
+        [] ->
+            Task.succeed found
+
+        request :: rest ->
+            readOne from request
+                |> Task.mapError (named request)
+                |> Task.andThen (\words -> rest |> readAll from (Dict.union found (Tags.valuesFrom request words)))
+
+
+readOne : Device -> Request -> Task String (List Int)
+readOne from request =
+    let
+        count =
+            List.length request.values
+
+        bits =
+            Task.map
+                (List.map
+                    (\isOn ->
+                        if isOn then
+                            1
+
+                        else
+                            0
+                    )
+                )
+    in
+    case request.kind of
+        Coil ->
+            readCoils from request.address count |> bits
+
+        Switch ->
+            readInputs from request.address count |> bits
+
+        Register ->
+            readRegisters from request.address count
+
+        InputRegister ->
+            readInputRegisters from request.address count
+
+
+{-| Changes what is read, as in `Modbus.inputRegister "temperature" 1 |> Modbus.map Modbus.signed`.
+-}
+map : (a -> b) -> Input a -> Input b
+map change (Tags.Input places meaning) =
+    Tags.Input places (meaning >> Maybe.map change)
+
+
+{-| Two inputs together, read with as few requests as there can be.
+-}
+map2 : (a -> b -> value) -> Input a -> Input b -> Input value
+map2 =
+    Tags.both
+
+
+{-| Three inputs together:
+
+    inputs =
+        Modbus.map3 (\l t s -> { level = l, temperature = t, stopPressed = s }) level temperature stop
+
+-}
+map3 : (a -> b -> c -> value) -> Input a -> Input b -> Input c -> Input value
+map3 combine a b c =
+    map2 (<|) (map2 combine a b) c
+
+
+{-| Four inputs together.
+-}
+map4 : (a -> b -> c -> d -> value) -> Input a -> Input b -> Input c -> Input d -> Input value
+map4 combine a b c d =
+    map2 (<|) (map3 combine a b c) d
+
+
+{-| Five inputs together. For more, put some into a record of their own first.
+-}
+map5 : (a -> b -> c -> d -> e -> value) -> Input a -> Input b -> Input c -> Input d -> Input e -> Input value
+map5 combine a b c d e =
+    map2 (<|) (map4 combine a b c d) e
+
+
+{-| What an output shall be.
+-}
+type alias Setting =
+    Tags.Setting
+
+
+{-| `heater |> Modbus.set True`.
+-}
+set : a -> Output a -> Setting
+set =
+    Tags.set
+
+
+{-| Writes all settings in one request, so the device gets all of them or none:
+
+    Modbus.write plc
+        [ heater |> Modbus.set outputs.heater
+        , inlet |> Modbus.set outputs.inlet
+        ]
+
+It fails and sends nothing when their addresses are not neighbours of one kind, or when two of them have the same one.
+
+-}
+write : Device -> List Setting -> Task String ()
+write to settings =
+    case Tags.parts settings of
+        first :: second :: _ ->
+            Task.fail
+                ("Modbus: "
+                    ++ names first
+                    ++ " and "
+                    ++ names second
+                    ++ " do not fit into one request, so nothing was written. "
+                    ++ "Modbus.writeInParts writes them one after the other"
+                )
+
+        _ ->
+            writeInParts to settings
+
+
+{-| Writes settings with as many requests as they need, one after the other: coils first, then registers, each in the
+order of their addresses. When one fails, those before it stay written.
+-}
+writeInParts : Device -> List Setting -> Task String ()
+writeInParts to settings =
+    case Tags.twice settings of
+        Just ( one, other ) ->
+            Task.fail
+                ("Modbus: "
+                    ++ shown one
+                    ++ " and "
+                    ++ shown other
+                    ++ " are the same address, so nothing was written"
+                )
+
+        Nothing ->
+            settings |> Tags.parts |> writeAll to
+
+
+writeAll : Device -> List Request -> Task String ()
+writeAll to requests =
+    case requests of
+        [] ->
+            Task.succeed ()
+
+        request :: rest ->
+            writeOne to request |> Task.mapError (named request) |> Task.andThen (\_ -> writeAll to rest)
+
+
+writeOne : Device -> Request -> Task String ()
+writeOne to request =
+    let
+        words =
+            request.values |> List.map .value
+    in
+    if request.kind == Coil then
+        writeCoils to request.address (words |> List.map ((==) 1))
+
+    else
+        writeRegisters to request.address words
+
+
+named : Request -> String -> String
+named request problem =
+    names request ++ ": " ++ problem
+
+
+names : Request -> String
+names request =
+    let
+        all =
+            request.values |> List.map .place
+
+        others =
+            List.length all - 3
+    in
+    (all |> List.take 3 |> List.map shown |> String.join ", ")
+        ++ (if others > 0 then
+                " and " ++ String.fromInt others ++ " more"
+
+            else
+                ""
+           )
+
+
+shown : Tags.Place -> String
+shown place =
+    let
+        kind =
+            case place.kind of
+                Coil ->
+                    "coil "
+
+                Switch ->
+                    "input "
+
+                Register ->
+                    "register "
+
+                InputRegister ->
+                    "input register "
+    in
+    place.name ++ " (" ++ kind ++ String.fromInt place.address ++ ")"
 
 
 {-| Outputs that are on or off, as they are now: `readCoils plc address count`, at most 2000.
@@ -207,12 +521,12 @@ writeRegisters to address values =
 {-| A register as a number that can be negative: `signed 65535` is -1.
 -}
 signed : Int -> Int
-signed register =
-    if register >= 32768 then
-        register - 65536
+signed word =
+    if word >= 32768 then
+        word - 65536
 
     else
-        register
+        word
 
 
 {-| Asks, once the request is known to be one that Modbus can carry.
@@ -223,7 +537,7 @@ exchange what (Device at) wrong request meaning =
         framed =
             { transaction = 1, unit = at.unit, body = request } |> Messages.writeTcp identity
 
-        named problem =
+        placed problem =
             "Modbus " ++ what ++ " at " ++ at.host ++ ":" ++ String.fromInt at.port_ ++ ": " ++ problem
     in
     (case ( firstOf (noUnit at.unit) wrong, framed ) of
@@ -236,7 +550,7 @@ exchange what (Device at) wrong request meaning =
         ( Nothing, Ok bytes ) ->
             Kept.ask at.host at.port_ at.patience bytes (answerFrom at.unit meaning)
     )
-        |> Task.mapError named
+        |> Task.mapError placed
 
 
 {-| A connection carries one request at a time, so each has the same number, and the answer must have it too.

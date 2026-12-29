@@ -31,29 +31,61 @@ plc =
 ```
 
 That is its address, its port (nearly always 502) and its unit. The example takes them from its `settings.json`, so that
-another device needs no other program. Then read and write in the two functions that
-`Control.run` takes ([control.md](control.md)):
+another device needs no other program.
+
+Write each address once, beside its name:
+
+```elm
+level =
+    Modbus.inputRegister "level" 0
+
+heater =
+    Modbus.coil "heater" 0
+
+inlet =
+    Modbus.coil "inlet" 1
+```
+
+| The equipment calls it | Use | Read | Write |
+| --- | --- | --- | --- |
+| Coil: an output that is on or off | `Modbus.coil` | with `Modbus.asInput` | yes |
+| Discrete input: a switch | `Modbus.input` | yes | |
+| Holding register | `Modbus.register` | with `Modbus.asInput` | yes |
+| Input register: a measurement | `Modbus.inputRegister` | yes | |
+
+Then use only the names. `Control.run` ([control.md](control.md)) takes the two functions:
 
 ```elm
 read =
-    Modbus.readInputRegisters plc 0 2
+    Modbus.read plc
+        (Modbus.map2 (\l t -> { level = l, temperature = t }) level temperature)
 
 write outputs =
-    Modbus.writeCoils plc 0 [ outputs.heater, outputs.inlet ]
+    Modbus.write plc
+        [ heater |> Modbus.set outputs.heater
+        , inlet |> Modbus.set outputs.inlet
+        ]
 ```
 
-| To use | Read | Write |
-| --- | --- | --- |
-| Outputs that are on or off (coils) | `readCoils` | `writeCoils` |
-| Inputs that are on or off | `readInputs` | |
-| Holding registers | `readRegisters` | `writeRegisters` |
-| Input registers | `readInputRegisters` | |
+- **`Modbus.map2` to `map5` read several values together.** Neighbouring addresses of one kind travel in one request.
+  Several requests go one after the other, so what they bring can be some milliseconds apart.
+- **`Modbus.write` is one request, so the device gets all of it or none.** Outputs that are not neighbours are refused
+  before anything is sent. `Modbus.writeInParts` writes them one after the other; when it fails, some may be written.
+- **`Modbus.map` changes a value as it is read**, such as `Modbus.map Modbus.signed` for a temperature below zero.
+- **A failure says the name:** `level (input register 0): Modbus reading 1 from 0 at 192.168.1.10:502: it has no such
+  address (exception 2)`.
+- **A wrong number in the table is not found** until you try it on the equipment.
+
+`examples/modbus/src/Plc.elm` is the whole table of the tank.
+
+What to know about Modbus itself:
 
 - **Addresses count from 0.** A manual that says 40001 means register 0, and 40011 means register 10.
 - **A register is 0 to 65535.** Use `Modbus.signed` for one that can be negative, such as a temperature.
-- **Write what belongs together in one call.** Two calls are two messages, and the second can fail after the first.
 - **Set the watchdog of the device.** It must switch its outputs off by itself when no message arrives. No program can
   do that when its computer or the cable fails.
+- **For addresses that are worked out while the program runs,** `readRegisters`, `writeCoils` and the like take an
+  address and a count or a list.
 - Modbus has no passwords and no encryption. Keep such equipment on a network of its own.
 
 ## When something fails
