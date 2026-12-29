@@ -42,6 +42,18 @@ match : Path a b -> a -> String -> Maybe b
 
 What the parts of a whole path give, if it matches. A slash at the end is part of no path.
 
+## rest
+
+```elm
+rest : Path (List String -> a) a
+```
+
+All segments that are left, also none. `Path.s "files" |> Path.slash Path.rest` matches `/files/src/Main.elm` and
+gives `[ "src", "Main.elm" ]`. Nothing can follow it.
+
+A visitor chooses these texts, and `..` can be one of them. Compare them with names that you know before you open a
+file.
+
 ## s
 
 ```elm

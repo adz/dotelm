@@ -1,7 +1,9 @@
 module Json exposing
     ( derive
     , read, write
+    , Problem, readAll, shown
     , and, optional, oneOf, checked
+    , allOf, simple, inField, inOptional, inNullable, inList, inIndex, inDict, inCase, broken
     )
 
 {-| Writes the functions that read a type from JSON and write it as JSON.
@@ -12,7 +14,8 @@ module Json exposing
         { name : String, count : Int }
 
 That makes `lineFromJson : Decoder Line` and `lineToJson : Line -> Value`, and for a type with rules also `lineFrom`,
-which takes the fields and gives a `Result String Line`. What breaks a rule is refused while it is read.
+which takes the fields and gives a `Result String Line`. What breaks a rule is refused while it is read. For
+`readAll` it makes `lineProblems : Decoder (List Problem)`.
 
   - A record is an object with the names of its fields. A field with a `Maybe` can be left out.
   - `Cash` is `"cash"`, and `Card "12"` is `{"card":"12"}`. Several values are a list: `{"split":[1,2]}`.
@@ -26,9 +29,15 @@ which takes the fields and gives a `Result String Line`. What breaks a rule is r
 @docs read, write
 
 
+# Every problem at once
+
+@docs Problem, readAll, shown
+
+
 # What the written code calls
 
 @docs and, optional, oneOf, checked
+@docs allOf, simple, inField, inOptional, inNullable, inList, inIndex, inDict, inCase, broken
 
 -}
 
@@ -74,6 +83,248 @@ optional name decoder =
                     Decode.succeed Nothing
     in
     Decode.maybe (Decode.field name Decode.value) |> Decode.andThen there
+
+
+{-| What is wrong at one place. The path of `json.lines[0].count` is `[ "lines", "[0]", "count" ]`.
+-}
+type alias Problem =
+    { path : List String, message : String }
+
+
+{-| Reads as `read` does, and gives every problem when there is one. It looks for them only then, so good data is not
+read twice.
+
+    text |> Json.readAll orderFromJson orderProblems
+
+-}
+readAll : Decoder a -> Decoder (List Problem) -> String -> Result (List Problem) a
+readAll decoder problems text =
+    case Decode.decodeString decoder text of
+        Ok found ->
+            Ok found
+
+        Err first ->
+            case Decode.decodeString problems text of
+                Ok ((_ :: _) as found) ->
+                    Err found
+
+                _ ->
+                    Err [ problemOf first ]
+
+
+{-| `lines[0].count: count >= 1`
+-}
+shown : Problem -> String
+shown { path, message } =
+    let
+        step part =
+            if String.startsWith "[" part then
+                part
+
+            else
+                "." ++ part
+
+        place =
+            path |> List.map step |> String.concat
+    in
+    if String.startsWith "." place then
+        $"{String.dropLeft 1 place}: {message}"
+
+    else if place == "" then
+        message
+
+    else
+        $"{place}: {message}"
+
+
+problemOf : Decode.Error -> Problem
+problemOf error =
+    case error of
+        Decode.Field name inner ->
+            under name (problemOf inner)
+
+        Decode.Index index inner ->
+            under $"[{index}]" (problemOf inner)
+
+        Decode.OneOf (first :: _) ->
+            problemOf first
+
+        Decode.OneOf [] ->
+            { path = [], message = "Expecting something else" }
+
+        Decode.Failure message _ ->
+            { path = [], message = message }
+
+
+under : String -> Problem -> Problem
+under step problem =
+    { problem | path = step :: problem.path }
+
+
+{-| -}
+allOf : List (Decoder (List Problem)) -> Decoder (List Problem)
+allOf =
+    List.foldr (Decode.map2 (++)) (Decode.succeed [])
+
+
+{-| The problem of a value without parts.
+-}
+simple : Decoder a -> Decoder (List Problem)
+simple decoder =
+    let
+        problems given =
+            case Decode.decodeValue decoder given of
+                Ok _ ->
+                    []
+
+                Err error ->
+                    [ problemOf error ]
+    in
+    Decode.value |> Decode.map problems
+
+
+{-| The problems of a value that is somewhere inside.
+-}
+problemsIn : String -> Decoder (List Problem) -> Value -> List Problem
+problemsIn step problems given =
+    case Decode.decodeValue problems given of
+        Ok found ->
+            found |> List.map (under step)
+
+        Err error ->
+            [ under step (problemOf error) ]
+
+
+{-| -}
+inField : String -> Decoder (List Problem) -> Decoder (List Problem)
+inField name problems =
+    let
+        found there =
+            case there of
+                Just given ->
+                    problemsIn name problems given
+
+                Nothing ->
+                    [ { path = [ name ], message = "is missing" } ]
+    in
+    Decode.maybe (Decode.field name Decode.value) |> Decode.map found
+
+
+{-| -}
+inOptional : String -> Decoder (List Problem) -> Decoder (List Problem)
+inOptional name problems =
+    let
+        found there =
+            case there of
+                Just given ->
+                    if Decode.decodeValue (Decode.null ()) given == Ok () then
+                        []
+
+                    else
+                        problemsIn name problems given
+
+                Nothing ->
+                    []
+    in
+    Decode.maybe (Decode.field name Decode.value) |> Decode.map found
+
+
+{-| -}
+inNullable : Decoder (List Problem) -> Decoder (List Problem)
+inNullable problems =
+    Decode.nullable problems |> Decode.map (Maybe.withDefault [])
+
+
+{-| -}
+inIndex : Int -> Decoder (List Problem) -> Decoder (List Problem)
+inIndex index problems =
+    let
+        found there =
+            case there of
+                Just given ->
+                    problemsIn $"[{index}]" problems given
+
+                Nothing ->
+                    [ { path = [ $"[{index}]" ], message = "is missing" } ]
+    in
+    Decode.maybe (Decode.index index Decode.value) |> Decode.map found
+
+
+{-| -}
+inList : Decoder (List Problem) -> Decoder (List Problem)
+inList problems =
+    orElse "a list"
+        (Decode.list Decode.value)
+        (List.indexedMap (\index given -> problemsIn $"[{index}]" problems given) >> List.concat)
+
+
+{-| -}
+inDict : Decoder (List Problem) -> Decoder (List Problem)
+inDict problems =
+    orElse "an object"
+        (Decode.keyValuePairs Decode.value)
+        (List.concatMap (\( name, given ) -> problemsIn name problems given))
+
+
+orElse : String -> Decoder a -> (a -> List Problem) -> Decoder (List Problem)
+orElse kind decoder problems =
+    Decode.maybe decoder
+        |> Decode.map (Maybe.map problems >> Maybe.withDefault [ { path = [], message = $"Expecting {kind}" } ])
+
+
+{-| The problems of a type with cases, given the names of those without a value and what looks at the others.
+-}
+inCase : List String -> List ( String, Decoder (List Problem) ) -> Decoder (List Problem)
+inCase plain withValue =
+    let
+        expected =
+            [ { path = [], message = "Expecting one of: " ++ String.join ", " names } ]
+
+        names =
+            plain ++ List.map Tuple.first withValue
+
+        named given =
+            case given of
+                Just name ->
+                    Decode.succeed
+                        (if List.member name plain then
+                            []
+
+                         else
+                            expected
+                        )
+
+                Nothing ->
+                    Decode.maybe (Decode.keyValuePairs Decode.value) |> Decode.map (Maybe.withDefault [] >> object)
+
+        object pairs =
+            case pairs of
+                [ ( name, given ) ] ->
+                    withValue
+                        |> List.filter (Tuple.first >> (==) name)
+                        |> List.head
+                        |> Maybe.map (\( _, problems ) -> problemsIn name problems given)
+                        |> Maybe.withDefault expected
+
+                _ ->
+                    expected
+    in
+    Decode.maybe Decode.string |> Decode.andThen named
+
+
+{-| The problem of a rule that is broken. When what it is about can't be read, that is told at its place already.
+-}
+broken : List String -> String -> Decoder Bool -> Decoder (List Problem)
+broken path message holds =
+    let
+        found kept =
+            if kept == Just False then
+                [ { path = path, message = message } ]
+
+            else
+                []
+    in
+    Decode.maybe holds |> Decode.map found
 
 
 {-| Refuses what breaks a rule.
@@ -156,8 +407,8 @@ quoted text =
 
 {-| The first reason, or all of them.
 -}
-all : (item -> Result String answer) -> List item -> Result String (List answer)
-all work =
+every : (item -> Result String answer) -> List item -> Result String (List answer)
+every work =
     List.foldr (work >> Result.map2 (::)) (Ok [])
 
 
@@ -166,7 +417,14 @@ ofRecord name fields rules =
     let
         needs field =
             Result.map3
-                (\reader writer type_ -> { name = field.name, type_ = type_, reader = reader, writer = writer })
+                (\reader writer type_ ->
+                    { name = field.name
+                    , type_ = type_
+                    , reader = reader
+                    , writer = writer
+                    , problems = fieldProblems field
+                    }
+                )
                 (fieldReader field)
                 (writing 1 $"it.{field.name}" field.kind)
                 (written field.kind)
@@ -178,17 +436,17 @@ ofRecord name fields rules =
              else
                 [ making name found rules, readRecord name $"{lower name}From" found True ]
             )
-                ++ [ writeRecord name found ]
+                ++ [ recordProblems name found rules, writeRecord name found ]
                 |> String.join "\n\n\n"
     in
     fields
-        |> all needs
+        |> every needs
         |> Result.map
             (\found -> "import Json.Decode\nimport Json.Encode\nimport Json\nimport Dict\n\n\n" ++ parts found)
 
 
 type alias Ready =
-    { name : String, type_ : String, reader : String, writer : String }
+    { name : String, type_ : String, reader : String, writer : String, problems : String }
 
 
 making : String -> List Ready -> List Derive.Rule -> String
@@ -250,6 +508,102 @@ readRecord name maker fields hasRules =
         |> String.join "\n"
 
 
+{-| What looks for every problem, when `...FromJson` has found one.
+-}
+recordProblems : String -> List Ready -> List Derive.Rule -> String
+recordProblems name fields rules =
+    let
+        record =
+            fields |> List.map (\field -> $"{field.name} = {field.name}") |> String.join ", "
+
+        parts pattern =
+            pattern |> String.replace "{" "" |> String.replace "}" "" |> String.split "," |> List.map String.trim
+
+        test { pattern, condition } =
+            if String.startsWith "{" pattern then
+                asked (parts pattern) (parts pattern) condition condition
+
+            else
+                "let "
+                    ++ pattern
+                    ++ " = { "
+                    ++ record
+                    ++ " } in "
+                    ++ condition
+                    |> asked [] (List.map .name fields) condition
+
+        -- A rule about one field is told at that field, and any other at the whole record.
+        asked about names condition body =
+            let
+                path =
+                    case about of
+                        [ only ] ->
+                            quoted only
+
+                        _ ->
+                            ""
+
+                readers =
+                    names
+                        |> List.concatMap (\one -> fields |> List.filter (.name >> (==) one))
+                        |> List.map (\field -> $" |> Json.and ({field.reader})")
+                        |> String.concat
+
+                told =
+                    condition |> String.words |> String.join " " |> quoted
+
+                holds =
+                    $"Json.Decode.succeed (\\{String.join " " names} -> {body}){readers}"
+            in
+            $"Json.broken [ {path} ] {told} ({holds})"
+    in
+    [ $"{lower name}Problems : Json.Decode.Decoder (List Json.Problem)"
+    , $"{lower name}Problems ="
+    , $"    Json.allOf\n        {longList (List.map .problems fields ++ List.map test rules)}"
+    ]
+        |> String.join "\n"
+
+
+fieldProblems : Derive.Field -> String
+fieldProblems { name, kind } =
+    case kind of
+        Named "Maybe" [ item ] ->
+            $"Json.inOptional {quoted name} ({problemsFor item})"
+
+        _ ->
+            $"Json.inField {quoted name} ({problemsFor kind})"
+
+
+problemsFor : Kind -> String
+problemsFor kind =
+    case kind of
+        Named "Maybe" [ item ] ->
+            $"Json.inNullable ({problemsFor item})"
+
+        Named "List" [ item ] ->
+            $"Json.inList ({problemsFor item})"
+
+        Named _ [ Named "String" [], item ] ->
+            $"Json.inDict ({problemsFor item})"
+
+        Tuple items ->
+            inTurn items
+
+        _ ->
+            simpleOr kind
+                (\name -> $"Json.simple Json.Decode.{name}")
+                (\path name -> $"Json.Decode.lazy (\\_ -> {path}{lower name}Problems)")
+                |> Result.withDefault ""
+
+
+inTurn : List Kind -> String
+inTurn kinds =
+    kinds
+        |> List.indexedMap (\index kind -> $"Json.inIndex {index} ({problemsFor kind})")
+        |> String.join ", "
+        |> (\parts -> $"Json.allOf [ {parts} ]")
+
+
 {-| Each item on a line of its own.
 -}
 longList : List String -> String
@@ -282,8 +636,22 @@ ofCases name cases =
                 |> List.filter (.kinds >> List.isEmpty)
                 |> List.map (\one -> $"( {quoted (lower one.name)}, {one.name} )")
 
+        plainNames =
+            cases |> List.filter (.kinds >> List.isEmpty) |> List.map (.name >> lower >> quoted)
+
+        filled =
+            cases |> List.filter (.kinds >> List.isEmpty >> not)
+
+        problems one =
+            case one.kinds of
+                [ only ] ->
+                    $"( {quoted (lower one.name)}, {problemsFor only} )"
+
+                several ->
+                    $"( {quoted (lower one.name)}, {inTurn several} )"
+
         reader one =
-            all readerOf one.kinds
+            every readerOf one.kinds
                 |> Result.map
                     (\readers ->
                         case readers of
@@ -303,7 +671,7 @@ ofCases name cases =
         writer one =
             one.kinds
                 |> List.indexedMap (\index item -> writing 1 $"it{index + 1}" item)
-                |> all identity
+                |> every identity
                 |> Result.map
                     (\writers ->
                         case writers of
@@ -336,6 +704,10 @@ ofCases name cases =
             , $"{lower name}FromJson ="
             , "    Json.Decode.lazy \n        (\\_ ->\n            Json.oneOf"
             , $"                {longList plain}\n                {longList readers}\n        )\n\n"
+            , $"{lower name}Problems : Json.Decode.Decoder (List Json.Problem)"
+            , $"{lower name}Problems ="
+            , $"    Json.inCase\n                {longList plainNames}"
+            , $"                {longList (List.map problems filled)}\n\n"
             , $"{lower name}ToJson : {name} -> Json.Encode.Value"
             , $"{lower name}ToJson it ="
             , "    case it of"
@@ -344,8 +716,8 @@ ofCases name cases =
                 |> String.join "\n"
     in
     Result.map2 together
-        (cases |> List.filter (.kinds >> List.isEmpty >> not) |> all reader)
-        (cases |> all writer)
+        (cases |> List.filter (.kinds >> List.isEmpty >> not) |> every reader)
+        (cases |> every writer)
 
 
 fieldReader : Derive.Field -> Result String String
@@ -447,11 +819,11 @@ readerOf kind =
 {-| What to write for a type of Elm itself, or for one of the project with the modules before its name.
 -}
 simpleOr : Kind -> (String -> String) -> (String -> String -> String) -> Result String String
-simpleOr kind simple own =
+simpleOr kind ownOfElm own =
     case kind of
         Named name [] ->
             if List.member name [ "String", "Int", "Float", "Bool" ] then
-                Ok (simple (lower name))
+                Ok (ownOfElm (lower name))
 
             else
                 case String.split "." name |> List.reverse of
@@ -486,11 +858,11 @@ written kind =
             Ok name
 
         Named name items ->
-            all written items
+            every written items
                 |> Result.map (\found -> found |> List.map (\one -> $"({one})") |> (::) name |> String.join " ")
 
         Tuple items ->
-            all written items |> Result.map (\found -> $"( {String.join ", " found} )")
+            every written items |> Result.map (\found -> $"( {String.join ", " found} )")
 
         _ ->
             Err "a type that can't be written as JSON"

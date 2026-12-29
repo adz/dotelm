@@ -1,4 +1,4 @@
-module Web.Path exposing (Path, int, link, match, s, slash, string, top)
+module Web.Path exposing (Path, int, link, match, rest, s, slash, string, top)
 
 {-| Paths that both match requests and make links, so that a link always leads somewhere.
 
@@ -42,9 +42,9 @@ s text =
         { match =
             \value segments ->
                 case segments of
-                    first :: rest ->
+                    first :: others ->
                         if first == text then
-                            Just ( value, rest )
+                            Just ( value, others )
 
                         else
                             Nothing
@@ -75,14 +75,29 @@ string =
         identity
 
 
+{-| All segments that are left, also none. `Path.s "files" |> Path.slash Path.rest` matches `/files/src/Main.elm` and
+gives `[ "src", "Main.elm" ]`. Nothing can follow it.
+
+A visitor chooses these texts, and `..` can be one of them. Compare them with names that you know before you open a
+file.
+
+-}
+rest : Path (List String -> a) a
+rest =
+    Path
+        { match = \value segments -> Just ( value segments, [] )
+        , build = \done parts -> done parts
+        }
+
+
 segment : (String -> Maybe part) -> (part -> String) -> Path (part -> a) a
 segment read write =
     Path
         { match =
             \value segments ->
                 case segments of
-                    first :: rest ->
-                        read first |> Maybe.map (\part -> ( value part, rest ))
+                    first :: others ->
+                        read first |> Maybe.map (\part -> ( value part, others ))
 
                     [] ->
                         Nothing
@@ -98,7 +113,7 @@ slash (Path second) (Path first) =
         { match =
             \value segments ->
                 first.match value segments
-                    |> Maybe.andThen (\( next, rest ) -> second.match next rest)
+                    |> Maybe.andThen (\( next, others ) -> second.match next others)
         , build = \done -> first.build (\before -> second.build (\after -> done (before ++ after)))
         }
 
@@ -117,8 +132,8 @@ match (Path path) value text =
     segmentsOf text
         |> Maybe.andThen (path.match value)
         |> Maybe.andThen
-            (\( result, rest ) ->
-                if List.isEmpty rest then
+            (\( result, others ) ->
+                if List.isEmpty others then
                     Just result
 
                 else

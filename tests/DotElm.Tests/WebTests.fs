@@ -41,6 +41,7 @@ main =
         , Web.get (Path.s "fault" |> Path.slash Path.int) (\_ number -> deep number |> Task.succeed)
         , Web.get (Path.s "slow") (\_ -> Process.sleep 60000 |> Task.map (\_ -> Web.text "late"))
         , Web.get (Path.s "asked") asked
+        , Web.get tree (\_ parts -> String.join "|" (Path.link tree parts :: parts) |> Web.text |> Task.succeed)
         , Web.get (Path.s "far") (\_ -> Web.redirect "/über" |> Task.succeed)
         , Web.get (Path.s "split") (\_ -> Web.text "" |> Web.withHeader "x-a" "1\r\nx-b: 2" |> Task.succeed)
         ]
@@ -54,6 +55,11 @@ order =
 note : Path (Int -> String -> a) a
 note =
     order |> Path.slash (Path.s "notes") |> Path.slash Path.string
+
+
+tree : Path (List String -> a) a
+tree =
+    Path.s "tree" |> Path.slash Path.rest
 
 
 sum : Path a a
@@ -184,6 +190,15 @@ let ``a request gets the answer of the route that fits`` () =
             """<form method="post" action="/orders/7"><input name="who" value="&quot;Ada L&quot;"></form>""",
             order
         )
+        for link, parts in
+            [
+                "/tree", ""
+                "/tree/src/Main.elm", "|src|Main.elm"
+                "/tree/a%2Fb/", "|a/b|"
+                "/tree/..%2Fsecret", "|../secret"
+            ] do
+            let! _, told, _ = get link
+            Assert.Equal(link + parts, told)
         for link in [ "/orders"; "/orders/7/"; "/orders/x"; "/orders/8"; "/orders/7/notes/%C3"; "/other" ] do
             let! status, _, _ = get link
             Assert.Equal((link, 404), (link, status))

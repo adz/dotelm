@@ -95,7 +95,7 @@ let ``what a library writes has to keep the rules`` (body: string) isKept =
 let private shop =
     source
         "Shop"
-        """module Shop exposing (Line, Payment(..), Order)
+        """module Shop exposing (Line, Span, Payment(..), Order)
 
 import Dict exposing (Dict)
 
@@ -104,6 +104,12 @@ type alias Line =
     deriving Json
     invariant { count } -> count >= 1
     { name : String, count : Int }
+
+
+type alias Span =
+    deriving Json
+    invariant { from, to } -> from <= to
+    { from : Int, to : Int }
 
 
 type Payment =
@@ -150,6 +156,49 @@ let ``Json reads and writes a type`` (from: string) (into: string) (expected: st
              + "        Err reason ->\n            reason\n")
     let found, _ = (Generated.running [ shop; main ]).Value("Main", "it")
     Assert.Contains(expected, string found)
+
+let private allProblems =
+    """module Main exposing (..)
+
+import Json
+import Json.Decode exposing (Decoder)
+import Shop
+
+
+told : Decoder a -> Decoder (List Json.Problem) -> String -> String
+told decoder problems text =
+    case Json.readAll decoder problems text of
+        Ok _ ->
+            "right"
+
+        Err found ->
+            found |> List.map Json.shown |> String.join "; "
+
+
+it : String
+it =
+    told Shop.NAMEFromJson Shop.NAMEProblems "TEXT"
+"""
+
+/// Every problem with its place, and nothing about a rule whose field can't be read at all.
+[<Theory>]
+[<InlineData("line", """{"name":"bolt","count":1}""", "right")>]
+[<InlineData("line", """{"name":"bolt","count":0}""", "count: count >= 1")>]
+[<InlineData("line", """{"name":4,"count":0}""", "name: Expecting a STRING; count: count >= 1")>]
+[<InlineData("line", """{"count":"x"}""", "name: is missing; count: Expecting an INT")>]
+[<InlineData("span", """{"from":5,"to":3}""", "from <= to")>]
+[<InlineData("span", """{"from":5}""", "to: is missing")>]
+[<InlineData("order",
+             """{"id":"x","note":3,"payment":"cash","prices":{"bolt":true},"at":[1,true],"codes":[]}""",
+             "id: Expecting an INT; note: Expecting a STRING; prices.bolt: Expecting a FLOAT")>]
+[<InlineData("order",
+             """{"id":1,"payment":{"split":[2,{"cheque":"1"}]},"prices":{},"at":[1],"codes":[1,"x"]}""",
+             "payment.split[1]: Expecting one of: cash, card, split; at[1]: is missing; codes[1]: Expecting an INT")>]
+[<InlineData("order", """{"id":1,"note":null,"payment":"cash","prices":{},"at":[1,true],"codes":[]}""", "right")>]
+let ``Json tells every problem with its place`` (name: string) (text: string) (expected: string) =
+    let main = source "Main" (allProblems.Replace("NAME", name).Replace("TEXT", text.Replace("\"", "\\\"")))
+    let found, _ = (Generated.running [ shop; main ]).Value("Main", "it")
+    Assert.Equal(expected, string found)
 
 /// The rule is the same one that the rest of the project has.
 [<Fact>]

@@ -45,6 +45,30 @@ line |> Json.write Shop.lineToJson
 | `List`, `Dict String`, a pair | a list, an object, a list of two |
 | a type of its own | that type needs `deriving Json` too; for one in another module, write its name with the module |
 
+## Every problem at once
+
+`Json.read` stops at the first problem. For a form, or for another program that sends you data, `Json.readAll` finds all:
+
+```elm
+case Json.readAll orderFromJson orderProblems text of
+    Ok order ->
+        accept order
+
+    Err problems ->
+        problems |> List.map Json.shown |> refuse
+```
+
+```text
+id: Expecting an INT
+lines[0].count: count >= 1
+lines[2].name: is missing
+```
+
+- `orderProblems` is written by `deriving Json`, beside `orderFromJson`.
+- A `Problem` has a `path`, such as `[ "lines", "[0]", "count" ]`, and a `message`.
+- A rule about one field is told at that field, and any other rule at the whole record.
+- Right data is read once. Only when that fails is it read again to find the rest.
+
 ## See the code
 
 `dotelm derived Line` shows what was written, laid out like any other code. `dotelm derived` shows it for all types.
