@@ -1,16 +1,17 @@
 ---
 id: TASK-10
 title: Every exposed function and main list their needs
-status: In Progress
+status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-29T12:41:38Z'
+updated_date: '2026-12-29T12:46:08Z'
 field_updated_at:
-  labels: '2026-12-29T12:41:37.874Z'
-  content: '2026-12-29T12:41:37.874Z'
-  status: '2026-12-29T12:41:38.224Z'
+  status: '2026-12-29T12:46:08.656Z'
+  labels: '2026-12-29T12:46:08.656Z'
+  content: '2026-12-29T12:46:08.577Z'
 labels:
   - language
+  - owner-decides
 milestone: m-1
 dependencies: []
 priority: high
@@ -23,6 +24,9 @@ workflow_history:
   - at: '2026-12-29T12:41:38Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-29T12:46:08Z'
+    from: In Progress
+    status: To Do
 ---
 
 ## Description
@@ -49,4 +53,10 @@ Asked 2026-12-29T12:25:32Z
 Answered 2026-12-29T12:36:28Z
 
 > Yes
+
+### Q2
+
+Asked 2026-12-29T12:46:08Z
+
+> New proposal, in place of the first answer: may the effects be worked out like types, so that needs is optional and checked where it is written? dotelm new then writes it on main, and the editor and dotelm docs show what was worked out. Recommended: yes.
 <!-- SECTION:QUESTIONS:END -->
