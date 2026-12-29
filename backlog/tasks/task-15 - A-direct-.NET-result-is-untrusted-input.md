@@ -1,14 +1,14 @@
 ---
 id: TASK-15
 title: A direct .NET result is untrusted input
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-29T12:04:24Z'
-updated_date: '2026-12-29T21:18:03Z'
+updated_date: '2026-12-29T22:01:05Z'
 field_updated_at:
-  status: '2026-12-29T21:18:03.418Z'
+  status: '2026-12-29T22:01:05.832Z'
   labels: '2026-12-29T12:54:47.685Z'
-  content: '2026-12-29T14:28:03.858Z'
+  content: '2026-12-29T22:01:05.832Z'
 labels:
   - native
   - compiler
@@ -32,6 +32,10 @@ workflow_history:
   - at: '2026-12-29T21:18:03Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-29T22:01:05Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [3]}
 ---
 
 ## Description
@@ -44,7 +48,7 @@ A direct (non-Task) .NET function result is marked NOT CHECKED and still accepte
 <!-- AC:BEGIN -->
 - [x] #1 The owner has agreed to the design
 - [x] #2 The behaviour matches the decision
-- [ ] #3 A rule that depends on such a result is refused, with a value that breaks it, and passes after the value is tested
+- [x] #3 A rule that depends on such a result is refused, with a value that breaks it, and passes after the value is tested
 - [x] #4 docs/dotnet.md says so, and NOT CHECKED is gone for this case
 <!-- AC:END -->
 
@@ -55,6 +59,12 @@ Nothing is built. Plan: a function from .NET gives any value of its type (evalua
 
 Published: a function written in .NET without a Task gives any value of its type, another one each time. A rule that rests on it is refused with the function's name, and proved once the program tests the value. When the function is given a function, the rule stays open. Still missing: the refusal does not show a value that breaks the rule.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+What a function written in .NET gives without a Task is any value of its type. A rule that rests on it is refused with the function, its arguments and a value that breaks the rule, and proved once the program tests the value.
+<!-- SECTION:FINAL_SUMMARY:END -->
 
 ## Questions & answers
 
