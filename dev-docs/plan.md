@@ -70,6 +70,8 @@ text can still be a wrong program.
 - *A full check of this repository under 5 minutes, and an everyday one under 1.*
 - *Mistakes agents make:* a table "write this, not that" in the instructions of a new project, from what the evaluation
   shows. A message or guide is changed only after comparing agents with the old and the new text.
+- *A compact layout* for `dotelm format`, which a project can choose in place of that of elm-format. It is
+  [agreed](formatting.md).
 - *Packages* beyond the vendored ones.
 - *Readings kept on disk* until they are sent. A `Jobs.Queue` is only in memory.
 - *Changing the interval or the connection* of a control loop while it runs.
