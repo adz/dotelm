@@ -1,14 +1,14 @@
 ---
 id: TASK-15
 title: A direct .NET result is untrusted input
-status: In Progress
+status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:24Z'
-updated_date: '2026-12-29T13:22:06Z'
+updated_date: '2026-12-29T13:23:47Z'
 field_updated_at:
+  status: '2026-12-29T13:23:47.671Z'
   labels: '2026-12-29T12:54:47.685Z'
-  content: '2026-12-29T12:54:47.685Z'
-  status: '2026-12-29T13:22:06.638Z'
+  content: '2026-12-29T13:23:47.671Z'
 labels:
   - native
   - compiler
@@ -24,6 +24,9 @@ workflow_history:
   - at: '2026-12-29T13:22:06Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-29T13:23:47Z'
+    from: In Progress
+    status: To Do
 ---
 
 ## Description
@@ -39,6 +42,12 @@ A direct (non-Task) .NET function result is marked NOT CHECKED and still accepte
 - [ ] #3 A rule that depends on such a result is refused, with a value that breaks it, and passes after the value is tested
 - [ ] #4 docs/dotnet.md says so, and NOT CHECKED is gone for this case
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Nothing is built. Plan: a function from .NET gives any value of its type (evaluateExternal in Proof/Translate.elm); where Reaching.reached stops at one, prove without running; refuse with the name of the function. A proof does not cover an exception that .NET throws.
+<!-- SECTION:NOTES:END -->
 
 ## Questions & answers
 
