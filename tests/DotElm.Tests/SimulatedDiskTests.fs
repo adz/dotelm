@@ -29,12 +29,6 @@ let private text (found: Result<string, string * string>) =
     | Error("FileNotFound", _) -> "none"
     | Error(kind, _) -> "failure: " + kind
 
-/// What was found, or what kind of failure it was.
-let private kind (found: Result<'A, string * string>) =
-    match found with
-    | Ok found -> $"found {found}"
-    | Error(kind, _) -> "failure: " + kind
-
 /// Any work with files, on both disks.
 [<Fact>]
 let ``a simulated disk answers as a real one`` () =
@@ -52,25 +46,13 @@ let ``a simulated disk answers as a real one`` () =
                 let both (work: unit -> Core.Task<ElmTuple<string, string>, 'A>) show =
                     let expected, found = show (runWith real (work ())), show (runWith simulated (work ()))
                     if expected <> found then failwith $"seed {seed}, step {step}: '{expected}' and '{found}'"
-                match chance.Next 12 with
+                match chance.Next 6 with
                 | 0 -> both (fun () -> FileSystem.AppendLine(path, $"line {step}")) string
                 | 1 -> both (fun () -> FileSystem.WriteAllTextAtomic(path, $"text {step}\nand more")) string
                 | 2 -> both (fun () -> FileSystem.DeleteFile path) string
                 | 3 -> both (fun () -> FileSystem.ReadLines path) shown
                 | 4 -> both (fun () -> FileSystem.Names(Path.GetDirectoryName path)) shown
-                | 5 -> both (fun () -> FileSystem.ReadAllText path) text
-                | 6 -> both (fun () -> FileSystem.GetFileLength path) kind
-                | 7 -> both (fun () -> FileSystem.GetFileLastWriteTimeUtc path) (Result.map ignore >> kind)
-                | 8 -> both (fun () -> FileSystem.CreateDirectory path) kind
-                | 9 ->
-                    both
-                        (fun () -> FileSystem.WriteAllBytes(path, Core.Bytes(ReadOnlyMemory [| 7uy; byte step |])))
-                        kind
-                | 10 -> both (fun () -> FileSystem.ReadAllBytes path) kind
-                | _ ->
-                    let other = paths[chance.Next paths.Length]
-                    let isOverwriting = chance.Next 2 = 0
-                    if other <> path then both (fun () -> FileSystem.MoveFile(path, other, isOverwriting)) kind
+                | _ -> both (fun () -> FileSystem.ReadAllText path) text
         finally
             folder.Delete true
 

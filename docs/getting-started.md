@@ -340,5 +340,6 @@ calls ([dotnet.md](dotnet.md)). Its options change that:
 
 - [programs.md](programs.md): a whole program with input, files and tests. New projects have it too.
 - [language.md](language.md): what Elm source is accepted, and what conditions may say.
+- [deriving.md](deriving.md): code written for your types, such as reading and writing them as JSON.
 - [editor.md](editor.md): answers while you type, in an editor or a coding agent.
 - [boundary.md](boundary.md): calling .NET libraries from Elm.

@@ -246,55 +246,6 @@ static int remove_file(wchar_t* name) {
   return removed || is_missing(why) ? 0 : -1;
 }
 
-static int write_over(wchar_t* name, const unsigned char* bytes, size_t size) {
-  wchar_t* path = for_open(name);
-  if (!path) return -1;
-  HANDLE file = open_path(path, GENERIC_WRITE, 0, CREATE_ALWAYS);
-  DWORD why = GetLastError();
-  free(path);
-  if (file == INVALID_HANDLE_VALUE) return SetLastError(why), -1;
-  return close_file(file, write_all(file, bytes, size));
-}
-
-static int facts_of(wchar_t* name, Facts* facts) {
-  wchar_t* path = for_open(name);
-  WIN32_FILE_ATTRIBUTE_DATA info;
-  int is_found = path && GetFileAttributesExW(path, GetFileExInfoStandard, &info);
-  DWORD why = GetLastError();
-  free(path);
-  if (!is_found) return SetLastError(why), -1;
-  facts->length = (V)info.nFileSizeHigh << 32 | info.nFileSizeLow;
-  // Windows counts tenths of a microsecond since 1601.
-  V ticks = (V)info.ftLastWriteTime.dwHighDateTime << 32 | info.ftLastWriteTime.dwLowDateTime;
-  facts->written = ticks / 10000 - 11644473600000;
-  return 0;
-}
-
-static int move_to(wchar_t* from, wchar_t* to, int overwrites) {
-  wchar_t *source = for_open(from), *target = for_open(to);
-  int is_done = source && target &&
-    MoveFileExW(source, target, MOVEFILE_COPY_ALLOWED | (overwrites ? MOVEFILE_REPLACE_EXISTING : 0));
-  DWORD why = GetLastError();
-  free(source);
-  free(target);
-  return SetLastError(why), is_done ? 0 : -1;
-}
-
-static int make_folder(wchar_t* name) {
-  wchar_t* path = for_open(name);
-  if (!path) return -1;
-  size_t size = wcslen(path);
-  wchar_t* whole = malloc((size + 2) * sizeof *whole);
-  if (!whole) fault("out of memory");
-  wcscpy(whole, path);
-  if (whole[size - 1] != L'\\') wcscpy(whole + size, L"\\");
-  int result = make_folders(whole);
-  DWORD why = GetLastError();
-  free(whole);
-  free(path);
-  return SetLastError(why), result;
-}
-
 static V names_now(V* given) {
   wchar_t* name = path_of(given[0]);
   wchar_t* path = join_windows_path(name, L"*");

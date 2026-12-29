@@ -22,7 +22,7 @@ main =
                 (\arguments ->
                     case arguments of
                         [ helper, folder ] ->
-                            Task.sequence (List.map told (all helper folder)) |> Task.map (\_ -> 0)
+                            Task.sequence (List.map told (cases helper folder)) |> Task.map (\_ -> 0)
 
                         _ ->
                             Task.fail "the helper and a folder"
@@ -146,120 +146,6 @@ sizes =
 
 {-| The case, since two could have the same words.
 -}
-all : String -> String -> List ( String, Task String String )
-all helper folder =
-    cases helper folder ++ together helper folder
-
-
-{-| What needs more than one start. `gone` waits until a file is there, or gives up.
--}
-together : String -> String -> List ( String, Task String String )
-together helper folder =
-    let
-        start words =
-            ChildProcess.commandArgs helper words
-
-        file name =
-            folder ++ "/" ++ name
-
-        there name =
-            FileSystem.exists (file name) |> Task.mapError FileSystem.describe
-
-        during command work =
-            ChildProcess.whileRunning ChildProcess.describe command work
-
-        read name =
-            FileSystem.readAllText (file name) |> Task.mapError FileSystem.describe
-
-        -- Whether the file is there after longer than the program needs to make it.
-        later name said =
-            Process.sleep 700
-                |> Task.andThen (\_ -> there name)
-                |> Task.map (\found -> said ++ ", " ++ isThere found)
-
-        isThere found =
-            if found then
-                "there"
-
-            else
-                "not there"
-    in
-    [ ( "launched"
-      , ChildProcess.launch (start [ "later", "50", file "launched" ])
-            |> Task.mapError ChildProcess.describe
-            |> Task.andThen (\_ -> until 100 (there "launched"))
-            |> Task.map isThere
-      )
-    , ( "launched without a program"
-      , ChildProcess.launch (ChildProcess.commandArgs "no-such-program-here" [])
-            |> Task.mapError ChildProcess.describe
-            |> Task.map (\_ -> "started")
-      )
-    , ( "while running"
-      , during
-            (start [ "flood", "3" ]
-                |> ChildProcess.stdoutToFile (file "flood.out")
-                |> ChildProcess.stderrToFile (file "flood.err")
-            )
-            (until 100 (read "flood.err" |> Task.map (String.contains "2\n"))
-                |> Task.andThen (\_ -> Task.map2 (++) (read "flood.out") (read "flood.err"))
-                |> Task.map (String.replace "\n" "|")
-            )
-      )
-    , ( "stopped after the work"
-      , during (start [ "with", "later", "400", file "stopped" ]) (Process.sleep 50 |> Task.map (\_ -> "worked"))
-            |> Task.andThen (later "stopped")
-      )
-    , ( "stopped after a failure"
-      , during (start [ "later", "400", file "failed" ]) (Task.fail "the work failed")
-            |> Task.onError (later "failed")
-      )
-    , ( "one within another"
-      , during (start [ "sleep", "5000" ]) (during (start [ "sleep", "5000" ]) (output (start [ "words", "inside" ])))
-      )
-    , ( "ends before the work"
-      , during (start [ "exit", "3", "" ]) (Process.sleep 100 |> Task.map (\_ -> "worked"))
-      )
-    , ( "no program to work with", during (ChildProcess.commandArgs "./no/such/program" []) (Task.succeed "worked") )
-    , ( "no folder for its output"
-      , during (start [ "words" ] |> ChildProcess.stdoutToFile (file "no/such/file")) (Task.succeed "worked")
-            |> Task.onError
-                (\why ->
-                    Task.succeed
-                        (if String.contains "could not be started" why then
-                            "refused"
-
-                         else
-                            why
-                        )
-                )
-      )
-    , ( "a file with run", start [ "words" ] |> ChildProcess.stdoutToFile (file "x") |> output )
-    , ( "this program"
-      , ChildProcess.thisProgram
-            |> Task.mapError ChildProcess.describe
-            |> Task.andThen (\path -> FileSystem.exists path |> Task.mapError FileSystem.describe)
-            |> Task.map isThere
-      )
-    ]
-
-
-{-| Asks again and again, so many times at most.
--}
-until : Int -> Task String Bool -> Task String Bool
-until times ask =
-    ask
-        |> Task.onError (\_ -> Task.succeed False)
-        |> Task.andThen
-            (\isSo ->
-                if isSo || times <= 0 then
-                    Task.succeed isSo
-
-                else
-                    Process.sleep 50 |> Task.andThen (\_ -> until (times - 1) ask)
-            )
-
-
 kind : Error -> String
 kind error =
     case error of

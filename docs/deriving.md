@@ -21,7 +21,8 @@ exposes these functions too.
 
 ## JSON
 
-`dotelm install dotelm/json` adds the library. For `Line` it writes:
+`dotelm install dotelm/json` adds the library, and `dotelm install elm/json` what its code is made of. The module needs
+`import Json`. For `Line` it writes:
 
 | Function | Type | Remark |
 | --- | --- | --- |

@@ -75,15 +75,24 @@ rename request id =
 
 ## JSON
 
-`Web.json` reads what another program sent, and `Web.encode` answers with JSON. Text that doesn't fit the decoder gives
-status 400, with what is wrong in words.
+`Web.json` reads what another program sent, and `Web.encode` answers with JSON. A line `deriving Json` in a type writes
+the decoder and the encoder for it ([deriving.md](deriving.md)):
 
 ```elm
-add : Web.Request -> Task Web.Answer Web.Answer
-add request =
-    Web.json (Json.Decode.list Json.Decode.int) request
-        |> Task.map (List.sum >> Json.Encode.int >> Web.encode)
+type alias Line =
+    deriving Json
+    { name : String, count : Int }
+
+
+double : Web.Request -> Task Web.Answer Web.Answer
+double request =
+    Web.json lineFromJson request
+        |> Task.map (\line -> { line | count = line.count * 2 } |> lineToJson |> Web.encode)
 ```
+
+- **Text that doesn't fit** gives status 400, with what is wrong in words.
+- **A decoder written by hand** works too, such as `Web.json (Json.Decode.list Json.Decode.int) request`.
+- **It takes** `dotelm install dotelm/json` and `dotelm install elm/json`, and `import Json` in the module.
 
 ## When something goes wrong
 

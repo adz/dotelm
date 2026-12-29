@@ -15,7 +15,29 @@ increment number =
 
 See [checks.md](checks.md) for proving it.
 
-A line `deriving` in a type lets a library write code for it: [deriving.md](deriving.md).
+Elm has none of these; each is explained in its own place:
+
+| Addition | For | More |
+| --- | --- | --- |
+| `requires`, `ensures`, `invariant` | conditions that are proved | [checks.md](checks.md) |
+| `deriving Json` | code that a library writes for a type, such as reading it from JSON and writing it | [deriving.md](deriving.md) |
+| `do` | steps one after another | below |
+| `$"Order {number}"` | a text with values in it | below |
+| `needs` | what a `Task` may reach outside | below |
+| `_` | a part that is still to be written | below |
+
+## Code written for a type
+
+```elm
+type alias Line =
+    deriving Json
+    invariant { count } -> count >= 1
+    { name : String, count : Int }
+```
+
+`deriving Json` gives this module `lineFromJson` and `lineToJson`, and `lineFrom` because the type has a rule. The
+library writes them as ordinary Elm while the project is compiled, and `dotelm derived Line` shows them. A library of
+your own can write code in the same way: [deriving.md](deriving.md).
 
 ## Accepted Elm
 

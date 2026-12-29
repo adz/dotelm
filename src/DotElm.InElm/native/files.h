@@ -1,8 +1,6 @@
 // What FileSystem.Raw asks of the system. A replacement is visible only after its new contents are complete.
 #include "tasks.h"
 
-typedef struct { V length, written; } Facts; // Bytes, and milliseconds since 1970.
-
 static V file_problem(const char* why) { return failure("Io", text_of_c(why)); }
 
 static V run_itself(V closure) { return P(closure)[0]; }
@@ -199,57 +197,6 @@ static int remove_file(char* path) {
   return unlink(path) && errno != ENOENT && errno != ENOTDIR ? -1 : 0;
 }
 
-static int write_over(char* path, const unsigned char* bytes, size_t size) {
-  int file = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
-  if (file < 0) return -1;
-  int is_wrong = write_all(file, bytes, size, 0), why = errno;
-  if (close(file) && !is_wrong) return -1;
-  errno = why;
-  return is_wrong;
-}
-
-static int facts_of(char* path, Facts* facts) {
-  struct stat info;
-  // A link has facts of its own, as on .NET.
-  if (lstat(path, &info)) return -1;
-  facts->length = info.st_size;
-  facts->written = (V)info.st_mtim.tv_sec * 1000 + info.st_mtim.tv_nsec / 1000000;
-  return 0;
-}
-
-// Between two disks there is no renaming, only a copy.
-static int copy_over(char* from, char* to) {
-  unsigned char* bytes;
-  size_t size;
-  struct stat info;
-  if (stat(from, &info) || bytes_of_file(from, &bytes, &size) != 1) return -1;
-  int is_wrong = replace_with(to, bytes, size) || chmod(to, info.st_mode & 07777) || unlink(from);
-  free(bytes);
-  return is_wrong ? -1 : 0;
-}
-
-static int move_to(char* from, char* to, int overwrites) {
-  if (!overwrites) {
-    // Unlike `rename` this refuses a name that is there, in the same step.
-    if (!link(from, to)) return unlink(from);
-    if (errno == EEXIST) return -1;
-    // Not every file system has a second name for a file.
-    if (is_there(to)) return errno = EEXIST, -1;
-  }
-  if (!rename(from, to)) return 0;
-  return errno == EXDEV ? copy_over(from, to) : -1;
-}
-
-static int make_folder(char* path) {
-  char* whole = malloc(strlen(path) + 2);
-  if (!whole) fault("out of memory");
-  sprintf(whole, "%s/", path);
-  int result = make_folders(whole), why = errno;
-  free(whole);
-  errno = why;
-  return result;
-}
-
 static V names_now(V* given) {
   char* path = path_of(given[0]);
   DIR* folder = opendir(path);
@@ -355,40 +302,6 @@ static V replace_now(V* given) {
   return answer;
 }
 
-static V folder_in_place(void) { return failure("Unauthorized", text_of_c("it is a folder")); }
-
-static V fact_now(V* given, int is_length) {
-  PathUnit* path = path_of(given[0]);
-  Facts facts;
-  V answer = is_folder(path) ? folder_in_place()
-    : !is_there(path) ? missing_file(path)
-    : facts_of(path, &facts) ? system_problem()
-    : succeed(is_length ? facts.length : facts.written, same);
-  free(path);
-  return answer;
-}
-
-static V length_now(V* given) { return fact_now(given, 1); }
-static V written_now(V* given) { return fact_now(given, 0); }
-
-static V move_now(V* given) {
-  PathUnit *from = path_of(given[0]), *to = path_of(given[1]);
-  V answer = is_folder(from) || is_folder(to) ? folder_in_place()
-    : !is_there(from) ? failure("FileNotFound", text_of_c("it is not there"))
-    : move_to(from, to, given[2]) ? system_problem() : succeed(0, same);
-  free(from);
-  free(to);
-  return answer;
-}
-
-static V folder_now(V* given) {
-  PathUnit* path = path_of(given[0]);
-  V answer = make_folder(path) ? system_problem()
-    : is_folder(path) ? succeed(0, same) : file_problem("there is a file with this name");
-  free(path);
-  return answer;
-}
-
 static V delete_now(V* given) {
   PathUnit* path = path_of(given[0]);
   V answer = remove_file(path) ? system_problem() : succeed(0, same);
@@ -441,16 +354,6 @@ static V FileSystem_Raw_names(V path) { return asked(names_now, 1, path, 0); }
 static V FileSystem_Raw_exists(V path) { return asked(exists_now, 1, path, 0); }
 static V FileSystem_Raw_getFullPath(V path) { return asked(full_path_now, 1, path, 0); }
 static V FileSystem_Raw_getParent(V path) { return asked(parent_now, 1, path, 0); }
-
-static V FileSystem_Raw_getFileLength(V path) { return asked(length_now, 1, path, 0); }
-static V FileSystem_Raw_getFileLastWriteTimeUtc(V path) { return asked(written_now, 1, path, 0); }
-static V FileSystem_Raw_createDirectory(V path) { return asked(folder_now, 1, path, 0); }
-
-static V FileSystem_Raw_moveFile(V path, V other, V overwrites) {
-  static const Copier copies[] = { copy_text, copy_text, 0 };
-  V given[] = { path, other, overwrites };
-  return asked_with(move_now, copies, 3, given);
-}
 
 static V FileSystem_Raw_whileLocked(V path, V body) {
   static const Copier arguments[] = { copy_text, copy_task };

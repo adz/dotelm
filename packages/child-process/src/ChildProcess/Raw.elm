@@ -1,4 +1,4 @@
-foreign module ChildProcess.Raw exposing (launch, run, textOf, thisProgram, whileRunning)
+foreign module ChildProcess.Raw exposing (run, textOf)
 
 {-| What the system does.
 -}
@@ -22,26 +22,6 @@ run :
     -> Bytes
     -> List Int
     -> Task ( String, String ) ( Int, ( Bytes, Bool ), ( Bytes, Bool ) )
-
-
-{-| The program and its arguments, its folder and its environment, as for `run`.
--}
-launch : List String -> Maybe String -> List String -> Task ( String, String ) ()
-
-
-thisProgram : Task ( String, String ) String
-
-
-{-| The same, the files for its output and for its errors, and the work to do meanwhile.
--}
-whileRunning :
-    List String
-    -> Maybe String
-    -> List String
-    -> Maybe String
-    -> Maybe String
-    -> Task ( String, String ) value
-    -> Task ( String, String ) value
 
 
 {-| What is no UTF-8 becomes the replacement character.

@@ -186,50 +186,12 @@ static void release_job(HANDLE job) {
   CloseHandle(job);
 }
 
-// A program as it was asked for, with what Windows wants to have of it. `problem` says why it can't be started.
-typedef struct { wchar_t *path, *folder, *line, *variables; V problem; } Wanted;
-
-static Wanted wanted_of(V program, V folder, V changes) {
-  Wanted wanted = { 0 };
-  wchar_t* name = path_of(P(program)[0]);
-  int is_path = !!wcspbrk(name, L"/\\:");
-  wanted.path = is_path ? with_ending(name) : on_path(name);
-  free(name);
-  if (!wanted.path) wanted.problem = not_started(text_of_c(is_path ? no_program : not_on_path));
-  else if (is_script(wanted.path))
-    wanted.problem =
-      not_started(append(text_of_wide(wanted.path), text_of_c(" is a script. Name the program that it starts.")));
-  if (wanted.problem) return wanted;
-  if (folder != NOTHING) {
-    wchar_t* given = path_of(P(folder)[1]);
-    if (is_folder(given)) wanted.folder = absolute_path(given);
-    free(given);
-    if (!wanted.folder) wanted.problem = no_folder(P(folder)[1]);
-  }
-  Wide line = { 0 };
-  add_words(&line, L"\"");
-  add_words(&line, wanted.path);
-  add_words(&line, L"\"");
-  for (V rest = P(program)[1]; rest; rest = P(rest)[1]) {
-    wchar_t* word = path_of(P(rest)[0]);
-    add_argument(&line, word);
-    free(word);
-  }
-  wanted.line = line.d;
-  wanted.variables = variables_with(changes);
-  return wanted;
-}
-
-static void forget(Wanted* wanted) {
-  free(wanted->path);
-  free(wanted->folder);
-  free(wanted->line);
-  free(wanted->variables);
-}
-
-// Starts it with three handles as its input, output and errors, and closes those. Of all handles that can be passed on,
-// the program gets only these. Gives 0, or the number of what went wrong.
-static DWORD spawn(const Wanted* wanted, HANDLE theirs[3], int is_apart, HANDLE* program, HANDLE* job) {
+// Gives 0, or the number of what went wrong.
+static DWORD start_child(Child* child, const wchar_t* path, wchar_t* line, wchar_t* variables, const wchar_t* folder) {
+  HANDLE theirs[3] = { 0 };
+  int has_pipes = make_pipe(&child->input, &theirs[0], 1) && make_pipe(&child->output, &theirs[1], 0)
+    && make_pipe(&child->errors, &theirs[2], 0);
+  // Of all handles that can be passed on, the program gets only these.
   STARTUPINFOEXW how = { 0 };
   SIZE_T size = 0;
   InitializeProcThreadAttributeList(0, 1, 0, &size);
@@ -242,34 +204,22 @@ static DWORD spawn(const Wanted* wanted, HANDLE theirs[3], int is_apart, HANDLE*
   how.StartupInfo.hStdError = theirs[2];
   PROCESS_INFORMATION made = { 0 };
   int has_list = InitializeProcThreadAttributeList(how.lpAttributeList, 1, 0, &size);
-  int is_started = has_list
-    && UpdateProcThreadAttribute(how.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, theirs,
-                                 3 * sizeof *theirs, 0, 0)
-    && CreateProcessW(wanted->path, wanted->line, 0, 0, TRUE,
+  int is_started = has_pipes && has_list
+    && UpdateProcThreadAttribute(how.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, theirs, sizeof theirs, 0, 0)
+    && CreateProcessW(path, line, 0, 0, TRUE,
                       CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT,
-                      wanted->variables, wanted->folder, &how.StartupInfo, &made);
+                      variables, folder, &how.StartupInfo, &made);
   DWORD why = is_started ? 0 : GetLastError();
   if (has_list) DeleteProcThreadAttributeList(how.lpAttributeList);
   free(how.lpAttributeList);
-  for (int i = 0; i < 3; i++) CloseHandle(theirs[i]);
+  for (int i = 0; i < 3; i++)
+    if (theirs[i]) CloseHandle(theirs[i]);
   if (!is_started) return why ? why : ERROR_GEN_FAILURE;
-  *program = made.hProcess;
-  *job = is_apart ? 0 : job_of(made.hProcess);
+  child->program = made.hProcess;
+  child->job = job_of(made.hProcess);
   ResumeThread(made.hThread);
   CloseHandle(made.hThread);
   return 0;
-}
-
-// Gives 0, or the number of what went wrong.
-static DWORD start_child(Child* child, const Wanted* wanted) {
-  HANDLE theirs[3] = { 0 };
-  if (make_pipe(&child->input, &theirs[0], 1) && make_pipe(&child->output, &theirs[1], 0)
-      && make_pipe(&child->errors, &theirs[2], 0))
-    return spawn(wanted, theirs, 0, &child->program, &child->job);
-  DWORD why = GetLastError();
-  for (int i = 0; i < 3; i++)
-    if (theirs[i]) CloseHandle(theirs[i]);
-  return why;
 }
 
 static HANDLE thread_for(LPTHREAD_START_ROUTINE work, void* given) {
@@ -323,79 +273,45 @@ static V run_started(Child* child, ChildRun* run, const B* input) {
 }
 
 static V run_child(ChildRun* run, V program, V folder, V variables, const B* input) {
-  Wanted wanted = wanted_of(program, folder, variables);
+  wchar_t *name = path_of(P(program)[0]), *place = 0;
+  int is_path = !!wcspbrk(name, L"/\\:");
+  wchar_t* path = is_path ? with_ending(name) : on_path(name);
+  free(name);
+  if (!path) return not_started(text_of_c(is_path ? no_program : not_on_path));
+  if (is_script(path)) {
+    V answer = not_started(append(text_of_wide(path), text_of_c(" is a script. Name the program that it starts.")));
+    free(path);
+    return answer;
+  }
+  if (folder != NOTHING) {
+    wchar_t* given = path_of(P(folder)[1]);
+    if (is_folder(given)) place = absolute_path(given);
+    free(given);
+    if (!place) {
+      free(path);
+      return no_folder(P(folder)[1]);
+    }
+  }
+  Wide line = { 0 };
+  add_words(&line, L"\"");
+  add_words(&line, path);
+  add_words(&line, L"\"");
+  for (V rest = P(program)[1]; rest; rest = P(rest)[1]) {
+    wchar_t* word = path_of(P(rest)[0]);
+    add_argument(&line, word);
+    free(word);
+  }
+  wchar_t* all = variables_with(variables);
   Child child = { 0 };
-  V answer = wanted.problem;
-  DWORD why = answer ? 0 : start_child(&child, &wanted);
-  forget(&wanted);
-  if (answer) return answer;
+  DWORD why = start_child(&child, path, line.d, all, place);
+  free(line.d);
+  free(all);
+  free(place);
+  free(path);
   if (!why) return run_started(&child, run, input);
   if (child.input) CloseHandle(child.input);
   if (child.output) CloseHandle(child.output);
   if (child.errors) CloseHandle(child.errors);
   SetLastError(why);
   return not_started(system_words());
-}
-
-// A file that the program gets. Without one its output goes nowhere.
-static HANDLE file_for(V file, DWORD access, DWORD mode) {
-  SECURITY_ATTRIBUTES shared = { sizeof shared, 0, TRUE };
-  wchar_t *name = file == NOTHING ? 0 : path_of(P(file)[1]), *path = name ? for_open(name) : 0;
-  HANDLE made = CreateFileW(name ? path : L"NUL", access, FILE_SHARE_READ | FILE_SHARE_WRITE, &shared,
-                            name ? mode : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
-  DWORD why = GetLastError();
-  free(name);
-  free(path);
-  SetLastError(why);
-  return made;
-}
-
-typedef struct { HANDLE program, job; } Beside;
-
-static V start_beside(V program, V folder, V variables, V output, V errors, int is_apart, V* beside) {
-  Wanted wanted = wanted_of(program, folder, variables);
-  V answer = wanted.problem;
-  if (!answer) {
-    HANDLE files[3];
-    DWORD why = 0;
-    int opened = 0;
-    for (; opened < 3 && !why; opened++) {
-      V file = opened == 1 ? output : opened == 2 ? errors : NOTHING;
-      files[opened] = file_for(file, opened ? GENERIC_WRITE : GENERIC_READ, CREATE_ALWAYS);
-      if (files[opened] == INVALID_HANDLE_VALUE) why = GetLastError();
-    }
-    Beside made = { 0 };
-    if (why)
-      for (int i = 0; i < opened - 1; i++) CloseHandle(files[i]);
-    else why = spawn(&wanted, files, is_apart, &made.program, &made.job);
-    if (why) {
-      SetLastError(why);
-      answer = not_started(system_words());
-    } else if (is_apart) CloseHandle(made.program);
-    else {
-      Beside* kept = malloc(sizeof *kept);
-      if (!kept) fault("out of memory");
-      *kept = made;
-      *beside = (V)kept;
-    }
-  }
-  forget(&wanted);
-  return answer;
-}
-
-static void stop_beside(V beside) {
-  Beside* kept = (Beside*)beside;
-  if (kept->job) TerminateJobObject(kept->job, 1);
-  else TerminateProcess(kept->program, 1);
-  WaitForSingleObject(kept->program, INFINITE);
-  if (kept->job) CloseHandle(kept->job);
-  CloseHandle(kept->program);
-  free(kept);
-}
-
-static V this_program_now(V* given) {
-  static wchar_t path[1 << 15];
-  DWORD size = GetModuleFileNameW(0, path, 1 << 15);
-  if (!size || size == 1 << 15) return failure("IoFailed", system_words());
-  return succeed(path_text(path), copy_text);
 }

@@ -2451,7 +2451,7 @@ empty =
 
 textOf : List Int -> List ( String, String ) -> AllWritten -> String
 textOf values names done =
-    [ [ "runtime", "files", "shown", "bytes", "file_bytes", "child_process", "terminal", "connection" ]
+    [ [ "runtime", "files", "shown", "bytes", "child_process", "terminal", "connection" ]
         |> List.map (\name -> "#include \"" ++ name ++ ".h\"\n")
     , values |> List.map (\id -> "static V " ++ global id ++ ";\n")
     , List.reverse done.rows

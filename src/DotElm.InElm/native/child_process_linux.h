@@ -114,60 +114,26 @@ static void shut(int* file) {
   *file = -1;
 }
 
-// A program as it was asked for, with what Linux wants to have of it. `problem` says why it can't be started.
-typedef struct { char *path, *folder, **words, **changes, **variables; V problem; } Wanted;
-
-static Wanted wanted_of(V program, V folder, V changes) {
-  const char* why = 0;
-  Wanted wanted = { .folder = folder == NOTHING ? 0 : path_of(P(folder)[1]), .words = words_of(program) };
-  wanted.path = program_at(wanted.words[0], &why);
-  wanted.changes = words_of(changes);
-  wanted.variables = variables_with(wanted.changes);
-  if (!wanted.path) wanted.problem = not_started(text_of_c(why));
-  else if (wanted.folder && !is_folder(wanted.folder)) wanted.problem = no_folder(P(folder)[1]);
-  else {
-    // As on .NET, the program sees its whole path as its name.
-    free(wanted.words[0]);
-    wanted.words[0] = strdup(wanted.path);
-  }
-  return wanted;
-}
-
-static void forget(Wanted* wanted) {
-  free(wanted->variables);
-  free_words(wanted->changes);
-  free_words(wanted->words);
-  free(wanted->path);
-  free(wanted->folder);
-}
-
-// Starts it with three files as its input, output and errors. Gives 0, or the number of what went wrong.
-static int spawn(const Wanted* wanted, const int files[3], int is_apart, pid_t* program) {
-  posix_spawn_file_actions_t actions;
+// Gives 0, or the number of what went wrong.
+static int start_child(Child* child, const char* path, char** words, char** variables, const char* folder) {
+  int input[2] = { -1, -1 }, output[2] = { -1, -1 }, errors[2] = { -1, -1 }, why = 0;
+  if (pipe2(input, O_CLOEXEC) || pipe2(output, O_CLOEXEC) || pipe2(errors, O_CLOEXEC)) why = errno;
+  posix_spawn_file_actions_t files;
   posix_spawnattr_t how;
   sigset_t usual;
-  int why = 0;
-  posix_spawn_file_actions_init(&actions);
+  posix_spawn_file_actions_init(&files);
   posix_spawnattr_init(&how);
   sigemptyset(&usual);
   sigaddset(&usual, SIGPIPE);
   posix_spawnattr_setsigdefault(&how, &usual);
-  // In a session of its own it does not end with the terminal.
-  posix_spawnattr_setflags(&how, POSIX_SPAWN_SETSIGDEF | (is_apart ? POSIX_SPAWN_SETSID : 0));
-  if (wanted->folder) why = posix_spawn_file_actions_addchdir_np(&actions, wanted->folder);
-  for (int i = 0; i < 3 && !why; i++) why = posix_spawn_file_actions_adddup2(&actions, files[i], i);
-  if (!why) why = posix_spawn(program, wanted->path, &actions, &how, wanted->words, wanted->variables);
-  posix_spawn_file_actions_destroy(&actions);
+  posix_spawnattr_setflags(&how, POSIX_SPAWN_SETSIGDEF);
+  if (!why && folder) why = posix_spawn_file_actions_addchdir_np(&files, folder);
+  if (!why) why = posix_spawn_file_actions_adddup2(&files, input[0], 0);
+  if (!why) why = posix_spawn_file_actions_adddup2(&files, output[1], 1);
+  if (!why) why = posix_spawn_file_actions_adddup2(&files, errors[1], 2);
+  if (!why) why = posix_spawn(&child->program, path, &files, &how, words, variables);
+  posix_spawn_file_actions_destroy(&files);
   posix_spawnattr_destroy(&how);
-  return why;
-}
-
-// Gives 0, or the number of what went wrong.
-static int start_child(Child* child, const Wanted* wanted) {
-  int input[2] = { -1, -1 }, output[2] = { -1, -1 }, errors[2] = { -1, -1 }, why = 0;
-  if (pipe2(input, O_CLOEXEC) || pipe2(output, O_CLOEXEC) || pipe2(errors, O_CLOEXEC)) why = errno;
-  int theirs[] = { input[0], output[1], errors[1] };
-  if (!why) why = spawn(wanted, theirs, 0, &child->program);
   shut(&input[0]);
   shut(&output[1]);
   shut(&errors[1]);
@@ -243,68 +209,39 @@ static V follow(Child* child, ChildRun* run, const B* input) {
 }
 
 static V run_child(ChildRun* run, V program, V folder, V variables, const B* input) {
-  Wanted wanted = wanted_of(program, folder, variables);
+  const char* why = 0;
+  char *place = folder == NOTHING ? 0 : path_of(P(folder)[1]), **words = words_of(program);
+  char *path = program_at(words[0], &why), **changes = words_of(variables), **all = variables_with(changes);
   Child child = { -1, -1, -1, -1 };
-  V answer = wanted.problem;
+  V answer = !path ? not_started(text_of_c(why)) : place && !is_folder(place) ? no_folder(P(folder)[1]) : 0;
   if (!answer) {
-    int problem = start_child(&child, &wanted);
+    // As on .NET, the program sees its whole path as its name.
+    free(words[0]);
+    words[0] = strdup(path);
+    int problem = start_child(&child, path, words, all, place);
     if (problem) answer = not_started(text_of_c(strerror(problem)));
   }
-  forget(&wanted);
-  if (answer) return answer;
-  // Writing to a program that no longer reads would end this one.
-  struct sigaction before, ignored = { .sa_handler = SIG_IGN };
-  sigaction(SIGPIPE, &ignored, &before);
-  answer = follow(&child, run, input);
-  if (!child.has_ended) {
-    stop_tree(child.program);
-    look_for_end(&child, 0);
-  }
-  int by_signal = WIFSIGNALED(child.status);
-  if (!answer) answer = ended_with(run, by_signal ? 128 + WTERMSIG(child.status) : WEXITSTATUS(child.status));
-  shut(&child.input);
-  shut(&child.output);
-  shut(&child.errors);
-  shut(&child.ending);
-  sigaction(SIGPIPE, &before, 0);
-  return answer;
-}
-
-// The file for what a program writes. Without one it goes nowhere.
-static int output_to(V file) {
-  char* path = file == NOTHING ? strdup("/dev/null") : path_of(P(file)[1]);
-  int made = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666), why = errno;
-  free(path);
-  errno = why;
-  return made;
-}
-
-static V start_beside(V program, V folder, V variables, V output, V errors, int is_apart, V* beside) {
-  Wanted wanted = wanted_of(program, folder, variables);
-  V answer = wanted.problem;
   if (!answer) {
-    int files[] = { open("/dev/null", O_RDONLY | O_CLOEXEC), output_to(output), -1 }, why = 0;
-    if (files[0] < 0 || files[1] < 0 || (files[2] = output_to(errors)) < 0) why = errno;
-    pid_t started = 0;
-    if (!why) why = spawn(&wanted, files, is_apart, &started);
-    for (int i = 0; i < 3; i++) shut(&files[i]);
-    if (why) answer = not_started(text_of_c(strerror(why)));
-    *beside = started;
+    // Writing to a program that no longer reads would end this one.
+    struct sigaction before, ignored = { .sa_handler = SIG_IGN };
+    sigaction(SIGPIPE, &ignored, &before);
+    answer = follow(&child, run, input);
+    if (!child.has_ended) {
+      stop_tree(child.program);
+      look_for_end(&child, 0);
+    }
+    int by_signal = WIFSIGNALED(child.status);
+    if (!answer) answer = ended_with(run, by_signal ? 128 + WTERMSIG(child.status) : WEXITSTATUS(child.status));
+    shut(&child.input);
+    shut(&child.output);
+    shut(&child.errors);
+    shut(&child.ending);
+    sigaction(SIGPIPE, &before, 0);
   }
-  forget(&wanted);
+  free(all);
+  free_words(changes);
+  free_words(words);
+  free(path);
+  free(place);
   return answer;
-}
-
-// It may have ended before. Its number stays its own until `waitpid`.
-static void stop_beside(V beside) {
-  stop_tree(beside);
-  while (waitpid(beside, 0, 0) < 0 && errno == EINTR) {}
-}
-
-static V this_program_now(V* given) {
-  char path[4096];
-  ssize_t size = readlink("/proc/self/exe", path, sizeof path - 1);
-  if (size < 0) return failure("IoFailed", text_of_c(strerror(errno)));
-  path[size] = 0;
-  return succeed(path_text(path), copy_text);
 }

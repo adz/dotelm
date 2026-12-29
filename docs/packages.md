@@ -18,6 +18,8 @@ Elm's own packages are unchanged. The rest of this page says where they do not b
 
 ## elm/json
 
+`dotelm/json` writes decoders and encoders from a line `deriving Json` in the type: [deriving.md](deriving.md).
+
 - An `Int` keeps all its digits, where JavaScript rounds beyond 2^53. A number that does not fit an `Int` is not decoded
   as one.
 - Fields keep the order they were written in. JavaScript puts names that look like numbers first.

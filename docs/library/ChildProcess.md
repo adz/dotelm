@@ -195,55 +195,6 @@ text : Capture -> String
 
 What was kept, as a text. What is no UTF-8 becomes `�`.
 
-## whileRunning
-
-```elm
-whileRunning : (Error -> problem) -> Command -> Task problem value -> Task problem value
-```
-
-Does work while another program runs, such as a server that the work asks. When the work is done or has failed, the
-program is stopped, with all that it started. When the program ends by itself the work goes on.
-
-    ChildProcess.commandArgs "server" [ "--port", "8000" ]
-        |> ChildProcess.stdoutToFile "server.log"
-        |> (\server -> ChildProcess.whileRunning ChildProcess.describe server photographs)
-
-The first argument makes a failure to start it into one of the work. Its input is empty, its output goes to a file or
-nowhere, and limits and what to keep mean nothing here.
-
-## stdoutToFile
-
-```elm
-stdoutToFile : String -> Command -> Command
-```
-
-With `whileRunning`: the file that gets what the program writes. What was in it goes.
-
-## stderrToFile
-
-```elm
-stderrToFile : String -> Command -> Command
-```
-
-With `whileRunning`: the file that gets what the program writes as errors. It is another one than for the output.
-
-## launch
-
-```elm
-launch : Command -> Task Error ()
-```
-
-Starts a program that goes on by itself, also when this one has ended. Nothing is known about it afterwards. In a
-program through C its input is empty and its output goes nowhere, and on .NET it has those of this program.
-
-## thisProgram
-
-```elm
-thisProgram : Task Error String
-```
-
-The path of the program that asks, so that it can start itself again. Under `dotelm run` that is dotelm's own.
-
 ## Error
 
 ```elm

@@ -33,14 +33,3 @@ one that is left has the output: code 0
 one that is left has it too long: OverallTimedOut HELPER and its output did not end within 300 ms
 all that it started stops: TimedOut HELPER did not end within 200 ms and was stoppedFalse
 twenty at once are twenty in a row: [1][2][3][4][5][6][7][8][9][10][11][12][13][14][15][16][17][18][19][20]
-launched: there
-launched without a program: failed: no-such-program-here could not be started: there is no such program in the folders of PATH
-while running: out 0000000|out 0000001|out 0000002|err 0000000|err 0000001|err 0000002|
-stopped after the work: worked, not there
-stopped after a failure: the work failed, not there
-one within another: [inside]
-ends before the work: worked
-no program to work with: failed: ./no/such/program could not be started: there is no such program
-no folder for its output: refused
-a file with run: failed: StartFailed HELPER could not be started: only whileRunning can put its output into a file
-this program: there

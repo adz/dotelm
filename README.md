@@ -60,14 +60,26 @@ code, and never change what a program does.
 
 ## Language additions
 
-Besides contracts there are four ([language.md](docs/language.md)):
+Besides contracts there are five ([language.md](docs/language.md)):
 
 | Addition | For |
 | --- | --- |
+| `deriving Json` | code that a library writes for a type, such as reading it from JSON and writing it ([deriving.md](docs/deriving.md)) |
 | `do` | steps one after another |
 | `$"Order {number}"` | a text with values in it |
 | `needs` | what a `Task` may reach outside ([below](#effects-task-and-needs)) |
 | `_` | a part that is still to be written |
+
+```elm
+type alias Line =
+    deriving Json
+    { name : String, count : Int }
+
+
+read : String -> Result String Line
+read text =
+    text |> Json.read lineFromJson
+```
 
 ## Effects: `Task` and `needs`
 
@@ -103,7 +115,8 @@ src/Orders.elm:15:5: error E001
     Add Terminal to this line, or do without Terminal.writeLine.
 ```
 
-A function may leave `needs` out, and then nothing is compared. The `Task` in its type is always there.
+`dotelm check` asks for `needs` on what a module exposes and on `main`, and `dotelm check --fix` writes it. Of other
+functions it works them out. The `Task` in the type is always there.
 
 ## Status
 
