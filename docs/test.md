@@ -102,6 +102,9 @@ save name =
     Orders.add name |> Task.map (\_ -> name)
 ```
 
+These are the seeds from 1 to 200, so two runs give the same answer. `--seed 1000` takes those from 1000 to 1199
+instead, to look at other moments.
+
 The test fails when the task fails for one seed. Of all the seeds that fail, it tells the one with the shortest story.
 Here `Orders.add` wrote only the new order and forgot the others:
 

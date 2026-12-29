@@ -14,6 +14,9 @@ public static class Testing
     /// The program whose tests run, for what needs to know its libraries.
     public static System.Reflection.Assembly Program { get; set; }
 
+    /// The seed that was asked for, for tests that make more than values from it.
+    public static long Seed { get; set; }
+
     /// Gives a snapshot to the program that runs the tests, or says that none is listening.
     [Elm("Elm.Kernel.Test.record")]
     public static bool Record(string name, string content)

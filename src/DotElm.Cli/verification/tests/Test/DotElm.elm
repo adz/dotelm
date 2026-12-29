@@ -181,7 +181,7 @@ ask root words =
         [ 0 ] ->
             discover root
 
-        [ 1, index, seed, count, _ ] ->
+        [ 1, index, seed, count, _, _ ] ->
             case List.head (List.drop index (leaves False [] root)) of
                 Just leaf ->
                     execute leaf seed count

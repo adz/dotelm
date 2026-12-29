@@ -49,7 +49,7 @@ let private survives =
         Simulate.check \"nothing confirmed is lost\"
             (List.all (\\name -> List.member name saved) confirmed)"
 
-let private tested add body code (expected: string list) =
+let private testedWith options add body code (expected: string list) =
     inFolder (fun folder ->
         dotelm folder [ "new"; "shop" ] |> expect 0 "Made shop"
         let shop = Path.Combine(folder, "shop")
@@ -57,9 +57,11 @@ let private tested add body code (expected: string list) =
         dotelm shop [ "install"; "dotelm/simulate" ] |> expect 0 ""
         File.WriteAllText(Path.Combine(shop, "src", "Orders.elm"), orders add)
         File.WriteAllText(Path.Combine(shop, "tests", "OrdersTest.elm"), suite body)
-        let answer = dotelm shop [ "test"; "--project"; "." ]
+        let answer = dotelm shop ([ "test"; "--project"; "." ] @ options)
         for text in expected do
             expect code text answer)
+
+let private tested add body code expected = testedWith [] add body code expected
 
 [<Fact>]
 let ``a confirmed line survives a power cut`` () =
@@ -75,6 +77,14 @@ let ``a confirmed order that gets lost is found, with the seed and what happened
         "flush the folder of the program"
         "the power goes off"
         "the computer starts again"
+    ]
+
+/// Seed 1 runs first then too, but only to count the changes, and it isn't what is told.
+[<Fact>]
+let ``a number to begin with gives other moments for the power cut`` () =
+    testedWith [ "--seed"; "1000" ] "FileSystem.write \"orders\" (name ++ \"\\n\")" survives 1 [
+        "Seed 10"
+        "the power goes off"
     ]
 
 /// This goes wrong as soon as one order is confirmed, so nothing of the second belongs in the story.

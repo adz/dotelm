@@ -68,8 +68,14 @@ type Simulation =
     [<Elm("Simulate.Run.run")>]
     static member Run(work: Task<string, Unit>) : string =
         let counts = List<int>()
-        let problems =
-            [ 1L .. int64 Simulation.Seeds ] |> List.choose (fun number -> Simulation.Once(work, counts, number))
+        // The power stays on for seed 1, whatever is asked for: it counts the changes. So the others don't depend on
+        // where this begins.
+        let first = Simulation.Once(work, counts, 1L)
+        let from = max 1L Testing.Seed
+        let others =
+            [ max 2L from .. from + int64 Simulation.Seeds - 1L ]
+            |> List.choose (fun number -> Simulation.Once(work, counts, number))
+        let problems = if from = 1L then Option.toList first @ others else others
         match problems with
         | [] when counts.Contains 0 -> "The power could not go off in the middle: nothing was changed there."
         | [] -> ""

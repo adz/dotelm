@@ -112,12 +112,15 @@ type private Trace(limits: Verification.Limits, fuzz: bool) =
 
 let private evaluate limits (values: ElmList<int64>) run =
     let words = values.ToArray()
-    // The last of the words that run a test says whether it is a fuzz test. Those that ask what there is are fewer.
-    use trace = new Trace(limits, words.Length >= 5 && Array.last words = 1L)
+    // The last two of the words that run a test are the seed that was asked for, and whether it is a fuzz test. Those
+    // that ask what there is are fewer.
+    let runs = words.Length >= 6
+    use trace = new Trace(limits, runs && Array.last words = 1L)
     let log = DotElm.Core.Debugging.Log
     use budget = new OutputBudget(limits.OutputBytes)
     use _ = Printed.into budget
     try
+        DotElm.Core.Testing.Seed <- if runs then words[words.Length - 2] else 0L
         DotElm.Core.Debugging.Log <- Action<string>(budget.WriteLine)
         DotElm.Core.Testing.Faulted <- Action<ElmFault>(trace.Fault)
         DotElm.Core.Testing.Recorded <- Action<string, string>(fun name content -> trace.Record name content)

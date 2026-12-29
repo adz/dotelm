@@ -370,6 +370,7 @@ let private execute project (settings: Options) (discovery: Discovery) (leaf: Le
         int64 leaf.Index
         int64 seed
         int64 settings.Count
+        int64 settings.Seed
         if leaf.Fuzz then 1L else 0L
     ]
     let attempt () =
