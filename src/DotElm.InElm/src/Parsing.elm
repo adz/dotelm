@@ -1065,12 +1065,13 @@ doStep place state =
                 operated place state |> map PlainStep |> andThen (located state)
 
 
-{-| Only a pattern with an arrow after it names what a step gives.
+{-| Only a pattern with an arrow after it names what a step gives. The next step begins in the same column, and is no
+part of the pattern: `Shop.open 5` with `total <- Shop.total` below it is a call.
 -}
 namedStep : Place -> State -> Maybe (Parsed DoStep)
 namedStep place state =
     if startsPattern state then
-        case pattern (place |> orUntil "<-" |> orUntil "=") state of
+        case pattern ({ place | baseline = place.steps } |> orUntil "<-" |> orUntil "=") state of
             Done name after ->
                 if is "=" after then
                     fail "step of the do" letOrArrow after

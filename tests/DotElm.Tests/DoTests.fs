@@ -63,6 +63,22 @@ let ``steps give what andThen written out gives`` () =
     let expected = [ "[Just 3,Nothing,Nothing]"; "[Ok 5,Err \"odd\",Err \"nothing\",Err \"x\"]"; "Just (3,\"a\")" ]
     Assert.Equal<string list>(expected, shown body [ "sums"; "numbers"; "read" ])
 
+/// They could be patterns, if the next line went on with them.
+[<Fact>]
+let ``a step with a value for a function of a module is a step of its own`` () =
+    let body =
+        lines [
+            "called = do"
+            "    Maybe.withDefault Nothing (Just (Just ()))"
+            "    first <- Just 1"
+            "    Maybe.Just ()"
+            "    second <- Just 2"
+            "    Just ()"
+            "    ( third, _ ) <- Just ( 3, 4 )"
+            "    Just [ first, second, third ]"
+        ]
+    Assert.Equal<string list>([ "Just [1,2,3]" ], shown body [ "called" ])
+
 [<Fact>]
 let ``a type of the module itself can have steps`` () =
     let body =
