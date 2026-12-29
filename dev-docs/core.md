@@ -143,6 +143,11 @@ An image is one .NET assembly, written by `src/DotElm.Assembler`. It holds a cla
 type and set of record fields, and `Image`, which works out the program's values and lists the services it needs. It has what the
 roots reach, and nothing else. Every image a test makes passes .NET's own verifier with no error let through.
 
+An image names version 8 of .NET's own assemblies, whatever .NET the tool runs on, and `DotElm.Core`, `DotElm.Runtime`,
+`DotElm.Tasks` and the packages are built for `net8.0`. Any later .NET takes the place of 8. So a program on .NET 8 can call
+Elm, and an image does not depend on the .NET that it was made with. The tool itself is for .NET 10. `ExeTests.fs` runs a
+caller with .NET 8 inside.
+
 Equal programs give equal bytes: the order of everything comes from the program, and the one random number .NET puts in, the
 module's id, is replaced by a digest of the rest.
 

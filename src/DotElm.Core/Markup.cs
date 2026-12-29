@@ -374,12 +374,10 @@ public static partial class Markup
         };
 
     /// <summary>The attributes and the styles that these come to.</summary>
-    static (OrderedDictionary<string, string> Said, OrderedDictionary<string, string> Styles) Facts<M>(
-        MarkupAttribute<M>[] attributes
-    )
+    static (InOrder<string> Said, InOrder<string> Styles) Facts<M>(MarkupAttribute<M>[] attributes)
     {
-        var said = new OrderedDictionary<string, string>(StringComparer.Ordinal);
-        var styles = new OrderedDictionary<string, string>(StringComparer.Ordinal);
+        var said = new InOrder<string>();
+        var styles = new InOrder<string>();
         foreach (var one in attributes)
             switch (one.Kind)
             {
@@ -394,7 +392,7 @@ public static partial class Markup
                     var name = NoHandler(AttributeOf(one.Name));
                     var text = Said(one.Name, (Json)one.Value);
                     if (text is null)
-                        said.Remove(name);
+                        said.Remove(name, out _);
                     // Elm joins the classes, and of everything else the last one counts.
                     else if (name == "class" && said.TryGetValue(name, out var before))
                         said[name] = before + " " + text;
@@ -405,12 +403,7 @@ public static partial class Markup
         return (said, styles);
     }
 
-    static void Start(
-        StringBuilder to,
-        string tag,
-        OrderedDictionary<string, string> said,
-        OrderedDictionary<string, string> styles
-    )
+    static void Start(StringBuilder to, string tag, InOrder<string> said, InOrder<string> styles)
     {
         to.Append('<').Append(tag);
         foreach (var (name, value) in said)
@@ -452,7 +445,7 @@ public static partial class Markup
                 content = chosen;
         if (isTag("option") && selection is not null)
         {
-            said.Remove("selected");
+            said.Remove("selected", out _);
             if ((said.TryGetValue("value", out var own) ? own : Words(children)) == selection.Value)
                 said["selected"] = "";
         }

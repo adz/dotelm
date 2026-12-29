@@ -798,3 +798,24 @@ main =
 note text = Task.perform (always Noted) (Things.note text)
 """
     Assert.Equal<string list>([ "end" ], notes text (fun services -> services.With<IHttp>(LateHttp())))
+
+/// With few names it looks through them, and with more it has a table. .NET's own has the same meaning.
+[<Fact>]
+let ``values by name keep their order through any changes`` () =
+    for seed in 1..200 do
+        let random = Random seed
+        let own, known = InOrder<int>(), OrderedDictionary<string, int>()
+        for step in 1..60 do
+            let name = $"name {random.Next 16}"
+            let mutable was, before = 0, 0
+            let one, other =
+                match random.Next 4 with
+                | 0 -> own.Remove(name, &was), known.Remove(name, &before)
+                | 1 -> own.TryGetValue(name, &was), known.TryGetValue(name, &before)
+                | _ ->
+                    own[name] <- step
+                    known[name] <- step
+                    true, true
+            Assert.Equal<struct (bool * int)>(struct (other, before), struct (one, was))
+            Assert.Equal<KeyValuePair<string, int>>(known, own)
+            Assert.Equal(known.Count, own.Count)

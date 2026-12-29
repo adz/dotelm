@@ -72,7 +72,16 @@ down number =
         7
 
     else
+        further number
+
+
+further : Int -> Int
+further number =
+    if number < -3 then
         Debug.todo "another number"
+
+    else
+        1 + down (number - 1)
 """
 
 /// With settings, arguments, an exit code and a fault.
@@ -97,7 +106,8 @@ let ``a program for the terminal does the same as with run`` (isAot: bool) =
         Assert.Equal((7, "é bé b\n", ""), given "2")
         let code, output, errors = given "1"
         Assert.Equal((3, "é b\n"), (code, output))
-        Assert.Contains("Main.elm:26:9: F006: expected finished code; found Debug.todo: another number.", errors)
+        Assert.Contains("Main.elm:32:9: F006: expected finished code; found Debug.todo: another number.", errors)
+        Assert.Contains("(in Main.further, from Main.down, from Main.further, from Main.down", errors)
         File.WriteAllText(Path.Combine(folder, "out", "settings.json"), """{ "times": 2 }""")
         Assert.Equal((7, "é bé b\n", ""), run folder shop [] [ "é "; "b" ]))
 
@@ -121,3 +131,71 @@ let ``a control program with .NET code of its own runs until it is stopped`` (is
             Assert.Equal(143, running.ExitCode)
         finally
             if not running.HasExited then running.Kill())
+
+/// A C# program with .NET 8 inside, that calls `Shop.dll` with the libraries of the tool.
+let private caller =
+    let references =
+        [ "DotElm.Core"; "DotElm.Runtime"; "DotElm.Tasks"; "Axial"; "FSharp.Core" ]
+        |> List.map (fun name ->
+            let path = Path.Combine(AppContext.BaseDirectory, name + ".dll")
+            $"""<Reference Include="{name}" HintPath="{path}" />""")
+        |> String.concat "\n    "
+    $"""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RuntimeIdentifier>{Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier}</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Shop" HintPath="Shop.dll" />
+    {references}
+  </ItemGroup>
+</Project>
+"""
+
+/// A caller can be on an older .NET than the tool. This one has .NET 8 inside, so it runs on nothing newer.
+[<Fact>]
+let ``C# on NET 8 calls Elm, with the libraries of the tool`` () =
+    inFolder (fun folder ->
+        let write (name: string) (text: string) =
+            let path = Path.Combine(folder, name)
+            Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+            File.WriteAllText(path, text)
+        dotelm folder [ "new"; "shop" ] |> succeeds
+        dotelm folder [ "install"; "elm/json"; "--project"; "shop" ] |> succeeds
+        // It uses the terminal, which this caller has not.
+        File.Delete(Path.Combine(folder, "shop", "src", "Main.elm"))
+        write
+            "shop/src/Told.elm"
+            """module Told exposing (said, waited)
+
+import Dict
+import Json.Encode as Encode
+import Task exposing (Task)
+
+
+said : Int -> String
+said number =
+    Encode.object [ ( "z", Encode.int number ), ( "a", Encode.dict identity Encode.float (Dict.singleton "half" 0.5) ) ]
+        |> Encode.encode 0
+
+
+waited : Int -> Task String Int
+waited number =
+    Task.succeed (number * 2)
+"""
+        dotelm folder [ "build"; "--project"; "shop"; "--out"; "caller/Shop.dll"; "--name"; "Shop" ] |> succeeds
+        write "caller/Caller.csproj" caller
+        write
+            "caller/Program.cs"
+            """System.Console.WriteLine($"{System.Environment.Version.Major} {Told.said(3)}");
+var waited = await DotElm.Core.Work.Run(Told.waited(21), DotElm.Services.None);
+System.Console.WriteLine(((DotElm.Core.Result<string, long>.Ok)waited).Item0);
+"""
+        run folder Environment.ProcessPath [] [ "build"; "caller"; "-o"; "out"; "-nologo"; "-v"; "q" ] |> succeeds
+        let code, output, errors = run folder (Path.Combine(folder, "out", "Caller")) [] []
+        succeeds (code, output, errors)
+        Assert.Equal("8 {\"z\":3,\"a\":{\"half\":0.5}}\n42\n", output))

@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- Programs get this library, and those of others can be on an older .NET than the tool. -->
+    <TargetFramework>net8.0</TargetFramework>
     <Nullable>disable</Nullable>
     <RootNamespace>DotElm</RootNamespace>
     <!-- Programs spend their time in here, so it is optimised in every configuration. -->

@@ -9,6 +9,9 @@ sealed class Outside(MetadataBuilder rows, IReadOnlyList<Assembly> libraries)
 {
     const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
 
+    /// <summary>The same as the libraries of the tool are built for.</summary>
+    static readonly Version OldestDotnet = new(8, 0, 0, 0);
+
     readonly Dictionary<Assembly, AssemblyReferenceHandle> assemblies = [];
     readonly Dictionary<Type, EntityHandle> types = [];
     readonly Dictionary<(string, int), Type> found = [];
@@ -56,6 +59,10 @@ sealed class Outside(MetadataBuilder rows, IReadOnlyList<Assembly> libraries)
             return known;
         // The basic types are really in an assembly that no project refers to. This one names them all.
         var name = assembly == typeof(object).Assembly ? Assembly.Load("System.Runtime").GetName() : assembly.GetName();
+        // What a program uses of .NET is there since this version, and any later one takes its place. So a program does
+        // not depend on the .NET that it was made with.
+        if (Path.GetDirectoryName(assembly.Location) == Path.GetDirectoryName(typeof(object).Assembly.Location))
+            name.Version = OldestDotnet;
         var token = name.GetPublicKeyToken() is { Length: > 0 } key ? rows.GetOrAddBlob(key) : default;
         return assemblies[assembly] = rows.AddAssemblyReference(
             rows.GetOrAddString(name.Name!),

@@ -7,14 +7,15 @@
 
 This library adds lines to a log file, each with the time. It has five files: `elm.json` as for
 [any library](boundary.md#an-example-a-nuget-package), and these. The project file needs no reference to dotelm, which
-adds its own when it builds the library.
+adds its own when it builds the library. With `net8.0` the library works in programs on .NET 8 and on any later one. With
+`net10.0` it can use more of .NET, and programs that use it need .NET 10.
 
 `Log.csproj`:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
