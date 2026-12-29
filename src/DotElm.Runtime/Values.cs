@@ -398,6 +398,8 @@ public sealed class MissingServiceException(Type service)
 public static class Host
 {
     static readonly object starting = new();
+
+    // Without the version and the rest: a program that is compiled ahead of time tells less of that.
     static readonly HashSet<string> imageAssemblies = new();
 
     /// <summary>Why a program could not start. Its first value that failed looks half done after that, so trying again
@@ -409,7 +411,8 @@ public static class Host
     {
         // Incremental module images are called directly, without their own Start.
         lock (starting)
-            return imageAssemblies.Contains(name) || name.StartsWith("Elm.Module.", StringComparison.Ordinal);
+            return imageAssemblies.Contains(name.Split(',')[0])
+                || name.StartsWith("Elm.Module.", StringComparison.Ordinal);
     }
 
     /// <summary>Starts a program once, whoever asks and from whichever thread. Compiled code calls this.</summary>
@@ -422,7 +425,7 @@ public static class Host
             var program = image.GetType().Assembly;
             if (failures.TryGetValue(program, out var failure))
                 failure.Throw();
-            imageAssemblies.Add(program.FullName);
+            imageAssemblies.Add(program.GetName().Name);
             try
             {
                 image.Fill();

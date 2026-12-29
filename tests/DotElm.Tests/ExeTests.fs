@@ -72,7 +72,16 @@ down number =
         7
 
     else
+        further number
+
+
+further : Int -> Int
+further number =
+    if number < -3 then
         Debug.todo "another number"
+
+    else
+        1 + down (number - 1)
 """
 
 /// With settings, arguments, an exit code and a fault.
@@ -97,7 +106,8 @@ let ``a program for the terminal does the same as with run`` (isAot: bool) =
         Assert.Equal((7, "é bé b\n", ""), given "2")
         let code, output, errors = given "1"
         Assert.Equal((3, "é b\n"), (code, output))
-        Assert.Contains("Main.elm:26:9: F006: expected finished code; found Debug.todo: another number.", errors)
+        Assert.Contains("Main.elm:32:9: F006: expected finished code; found Debug.todo: another number.", errors)
+        Assert.Contains("(in Main.further, from Main.down, from Main.further, from Main.down", errors)
         File.WriteAllText(Path.Combine(folder, "out", "settings.json"), """{ "times": 2 }""")
         Assert.Equal((7, "é bé b\n", ""), run folder shop [] [ "é "; "b" ]))
 
