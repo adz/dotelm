@@ -503,5 +503,6 @@ let ``a file that cannot be read or written is a message`` () =
 [<Fact>]
 let ``a library with .NET code is checked and described as a project of its own`` () =
     let library = Path.Combine(DotElm.Tests.Libraries.root, "packages", "control")
-    dotelm library [ "check"; "--project"; "."; "--alone" ] |> expect 0 "the types fit"
+    // With the full stop: a rule that is only tested would be told after a comma.
+    dotelm library [ "check"; "--project"; "."; "--alone" ] |> expect 0 "rules proved."
     dotelm library [ "docs"; "Control"; "--project"; "." ] |> expect 0 "Control"

@@ -265,6 +265,23 @@ let ``what goes wrong in one answer stays there`` () =
     })
 
 [<Fact>]
+let ``whoever still waits when the program is stopped is told that it is not there any more`` () : Tasks.Task = task {
+    let port = freePort ()
+    use stop = new CancellationTokenSource(TimeSpan.FromSeconds 60.)
+    let running = start port stop.Token
+    use client = new HttpClient(BaseAddress = Uri $"http://127.0.0.1:{port}")
+    do! ready client running
+    let waiting = [ for _ in 1..5 -> client.GetAsync "/slow" ]
+    // Long enough for all of them to arrive.
+    do! Tasks.Task.Delay 500
+    stop.Cancel()
+    let! answers = Tasks.Task.WhenAll waiting
+    Assert.Equal<int list>([ 503; 503; 503; 503; 503 ], [ for answer in answers -> int answer.StatusCode ])
+    let! _ = Tasks.Task.WhenAny(running, Tasks.Task.Delay 20_000)
+    Assert.True running.IsCompleted
+}
+
+[<Fact>]
 let ``a port that is taken is a failure that says so`` () =
     use listener = new TcpListener(IPAddress.Loopback, 0)
     listener.Start()

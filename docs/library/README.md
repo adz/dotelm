@@ -18,6 +18,7 @@ A project can use the packages that its `elm.json` lists. `dotelm install PACKAG
 | [Connection](Connection.md) | dotelm/connection | Sends and receives bytes over TCP, for protocols of your own. |
 | [Connection.Kept](Connection.Kept.md) | dotelm/connection | Asks a device or server one thing at a time, over a kept TCP connection. |
 | [Control](Control.md) | dotelm/control | Runs control logic as a PLC does |
+| [Control.Logic](Control.Logic.md) | dotelm/control | The building blocks that a PLC has for its logic, as ordinary functions. |
 | [Debug](Debug.md) | elm/core | Shows values while you write a program, and `todo` for what is not written yet. |
 | [Dict](Dict.md) | elm/core | A dictionary mapping unique keys to values. |
 | [File](File.md) | elm/file | Files that a host lets someone choose. A program's own files are in FileSystem. |

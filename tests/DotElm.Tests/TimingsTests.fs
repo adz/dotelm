@@ -77,5 +77,7 @@ let ``a check tells how long proofs and tests took`` () =
         let names = [ for _, name, _ in stepsIn told -> name ]
         for step in [ "the tests"; "running them"; "their program" ] do
             Assert.Contains(step, names)
+        // This project has no rules. Those of a library that it does not use must not cost it a second program.
+        Assert.DoesNotContain("the rules", names)
     finally
         folder.Delete true
