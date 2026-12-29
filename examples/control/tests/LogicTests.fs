@@ -151,7 +151,20 @@ speed : Int -> Int -> Int
 speed step before =
     Logic.ramp step 100 before
 """
-    let code, output, errors = checkedWith [ "src/Wrong.elm", wrong ]
+    // The project has no rule of its own, and its test passes.
+    let spec =
+        """module Spec exposing (suite)
+
+import Expect
+import Test exposing (Test, test)
+import Wrong
+
+
+suite : Test
+suite =
+    test "slowly" (\_ -> Wrong.speed 5 0 |> Expect.equal 5)
+"""
+    let code, output, errors = checkedWith [ "src/Wrong.elm", wrong; "tests/Spec.elm", spec ]
     Assert.Equal(1, code)
     Assert.Contains("range.low < range.high", output + errors)
     Assert.Contains("step >= 0", output + errors)
