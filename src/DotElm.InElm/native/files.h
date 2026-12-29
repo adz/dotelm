@@ -1,5 +1,6 @@
 // The module FileSystem. What is written is on the disk when the task is done, and nothing is left half written.
 #include "tasks.h"
+#ifndef _WIN32
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/file.h>
@@ -224,3 +225,4 @@ static V FileSystem_read(V path) { return asked(read_now, 1, path, 0); }
 static V FileSystem_write(V path, V all) { return asked(replace_now, 2, path, all); }
 static V FileSystem_delete(V path) { return asked(delete_now, 1, path, 0); }
 static V FileSystem_names(V path) { return asked(names_now, 1, path, 0); }
+#endif

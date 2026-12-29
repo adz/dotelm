@@ -1,4 +1,5 @@
 // The module Terminal: what the program was started with, its input and its output.
+#ifndef _WIN32
 #include <signal.h>
 #include <unistd.h>
 
@@ -117,3 +118,4 @@ static int run_command(V command, int count, char** arguments) {
   written(2, result[1], "\n");
   return 1;
 }
+#endif

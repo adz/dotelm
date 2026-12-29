@@ -1,3 +1,48 @@
+// RUNNING OUT OF STACK
+// Calls that go too deep reach the page after the stack, which nobody may use. The system tells so, and no call has to
+// check for room.
+
+static __attribute__((noreturn)) void too_deep(const char* place) {
+  fault_at(place, "F007", "calls that end",
+           "calls nested beyond the limit. "
+           "Check that the recursion stops, or make the recursive call the last thing the function does.");
+}
+
+#ifdef _WIN32
+// Windows tells with an exception, for which hardly any stack may be left. So another thread waits from the start and says
+// it. A program there has no list of its names that could be read, so this cannot tell where.
+static HANDLE is_full;
+// The item that the thread was at. Of several threads the first item counts, as with any other fault.
+static _Atomic V full_at = INT64_MAX;
+
+static DWORD WINAPI tell_full(void* unused) {
+  WaitForSingleObject(is_full, INFINITE);
+  for (int i = 0; i < threads; i++)
+    while (atomic_load(&places[i]) < atomic_load(&full_at)) usleep(20);
+  too_deep(0);
+}
+
+static LONG CALLBACK ran_out(EXCEPTION_POINTERS* what) {
+  if (what->ExceptionRecord->ExceptionCode != EXCEPTION_STACK_OVERFLOW) return EXCEPTION_CONTINUE_SEARCH;
+  for (V before = atomic_load(&full_at); place < before;)
+    if (atomic_compare_exchange_weak(&full_at, &before, place)) break;
+  SetEvent(is_full);
+  Sleep(INFINITE);
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static void watch_stack(void) {
+  static atomic_int is_watched;
+  ULONG room = 1 << 16;
+  SetThreadStackGuarantee(&room);
+  // Some C compilers make a variable of a thread when it is first used, and `ran_out` has no room for that.
+  *(volatile V*)&place;
+  if (atomic_exchange(&is_watched, 1)) return;
+  is_full = CreateEventA(0, 0, 0, 0);
+  CloseHandle(CreateThread(0, 1 << 16, tell_full, 0, 0, 0));
+  AddVectoredExceptionHandler(1, ran_out);
+}
+#else
 #include <elf.h>
 #include <fcntl.h>
 #include <link.h>
@@ -5,10 +50,8 @@
 #include <sys/stat.h>
 #include <ucontext.h>
 
-// RUNNING OUT OF STACK
-// Calls that go too deep reach the page after the stack, which nobody may use. The system tells so with a signal, so no
-// call has to check for room. What went wrong is then found in what is still there: the return addresses on the stack,
-// the names in the file of the program, and the list that `Native.elm` writes of functions that can get to themselves.
+// Linux tells with a signal. What went wrong is then found in what is still there: the return addresses on the stack, the
+// names in the file of the program, and the list that `Native.elm` writes of functions that can get to themselves.
 
 // Lines with the name in C, a tab, and the place.
 static const char* circular_functions(void);
@@ -123,9 +166,7 @@ static void ran_out(int signal, siginfo_t* why, void* context) {
   char* at = why->si_addr;
   if (stack_end && at >= stack_end - NEAR_THE_END && at < stack_end + NEAR_THE_END) {
     uintptr_t from = stack_at(context), can_be_read = ((uintptr_t)at | 4095) + 1;
-    fault_at(deepest(from > can_be_read ? from : can_be_read), "F007", "calls that end",
-             "calls nested beyond the limit. "
-             "Check that the recursion stops, or make the recursive call the last thing the function does.");
+    too_deep(deepest(from > can_be_read ? from : can_be_read));
   }
   // Anything else is a mistake in this compiler, and ends as it does without this.
   sigaction(signal, &(struct sigaction){ .sa_handler = SIG_DFL }, 0);
@@ -145,3 +186,4 @@ static void watch_stack(void) {
   sigemptyset(&use.sa_mask);
   sigaction(SIGSEGV, &use, 0);
 }
+#endif

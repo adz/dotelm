@@ -1,5 +1,6 @@
 // The module Connection.Raw: TCP, with a time limit on everything that can wait. Its words for failures are those on
 // .NET.
+#ifndef _WIN32
 #include <arpa/inet.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -150,3 +151,4 @@ static V Connection_Raw_send(V limit, V bytes, V connection) {
 }
 static V Connection_Raw_close(V connection) { return asked_with(close_now, only_words, 1, (V[]){ connection }); }
 static V Connection_Raw_passed(void) { return asked_with(passed_now, only_words, 0, (V[]){ 0 }); }
+#endif

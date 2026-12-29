@@ -8,8 +8,12 @@ static void write_text(V t, FILE* to) {
   free(bytes);
 }
 
+#ifndef _WIN32
+static FILE* file_to_read(const char* path) { return fopen(path, "rb"); }
+#endif
+
 static V text_of_file(const char* path) {
-  FILE* file = fopen(path, "rb");
+  FILE* file = file_to_read(path);
   if (!file) fault(path);
   fseek(file, 0, SEEK_END);
   size_t size = ftell(file);
@@ -86,8 +90,8 @@ static void* watch_memory(void* unused) {
 }
 
 static void limit_memory(void) {
-  pthread_t made;
-  if (!pthread_create(&made, 0, watch_memory, 0)) pthread_detach(made);
+  Thread made;
+  if (start_thread(&made, watch_memory, 0)) let_go(made);
 }
 
 // The cases of `Compiler.Reply`, in its order.
@@ -100,12 +104,12 @@ static V copy_reply(V a) {
   return three_words(P(a)[0], asks ? copy_text(P(a)[1]) : P(a)[1], asks ? copy_function(P(a)[2]) : copy_text(P(a)[2]));
 }
 
-#include <sys/wait.h>
-
 // STAYING
-// After its first check the compiler waits for questions, each about the same project with some files changed. A copy of
-// the program answers one and ends, with all that it made. So nothing has to be kept or given back between questions,
-// and an answer can't depend on the questions before it.
+// After its first check the compiler waits for questions, each about the same project with some files changed. Nothing of
+// one question stays for the next, so an answer can't depend on the questions before it. On Linux a copy of the program
+// answers and ends, with all that it made. Windows has no such copies. There the same program answers, and then goes on
+// from where its memory was: no value ever changes, so what was there before the question is as it was. A fault in one
+// answer ends it, and whoever asked starts another.
 
 // A question is a number of lines, then those lines: the words, and NAME=PATH for each file that is new or changed.
 static V question(char** lines, long count) {
@@ -119,6 +123,9 @@ static V question(char** lines, long count) {
   return cons(text_of_c(lines[0]), all);
 }
 
+#ifndef _WIN32
+#include <sys/wait.h>
+
 // The threads of a program are not copied with it.
 static void without_threads(void) {
   threads = busy = 0;
@@ -126,10 +133,11 @@ static void without_threads(void) {
   job_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
   job_is_there = job_is_done = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
 }
+#endif
 
 // Whoever asks a compiler that stays gets one line each time: `?` with questions that have to be answered first, or
 // whether the answer is good and the answer. The text has no line ends of its own.
-static void tell(char mark, V text) {
+static void say(char mark, V text) {
   size_t size;
   unsigned char* bytes = bytes_of_text(text, &size, 0);
   putchar(mark);
@@ -144,6 +152,46 @@ static void tell(char mark, V text) {
   free(bytes);
 }
 
+static void answer_question(V answer, char** lines, long count) {
+  V given = question(lines, count), reply = ap(answer, 1, &given);
+  while (P(reply)[0] == ASKS) {
+    say('?', P(reply)[1]);
+    V told = answers();
+    reply = ap(P(reply)[2], 1, &told);
+  }
+  say(P(reply)[1] ? '1' : '0', P(reply)[2]);
+}
+
+#ifdef _WIN32
+static void answer_apart(V answer, char** lines, long count) {
+  V* before = next_free;
+  answer_question(answer, lines, count);
+  if ((next_free - before) * 8 > LARGE) {
+    give_memory_back(before, next_free);
+    free_end = ready(before, area_end);
+  }
+  next_free = before;
+}
+#else
+static void answer_apart(V answer, char** lines, long count) {
+  pid_t copy = fork();
+  if (copy < 0) fault("no room for a copy");
+  if (!copy) {
+    without_threads();
+    limit_memory();
+    answer_question(answer, lines, count);
+    _exit(0);
+  }
+  int end = 0;
+  while (waitpid(copy, &end, 0) < 0) {}
+  // It has said why on the error output.
+  if (end) {
+    puts("0 ");
+    fflush(stdout);
+  }
+}
+#endif
+
 static int stay(V answer) {
   for (;;) {
     char* line = 0;
@@ -157,27 +205,7 @@ static int stay(V answer) {
       lines[i] = strdup(line_of_input(&size));
       if (strlen(lines[i]) && lines[i][strlen(lines[i]) - 1] == '\n') lines[i][strlen(lines[i]) - 1] = 0;
     }
-    pid_t copy = fork();
-    if (copy < 0) fault("no room for a copy");
-    if (!copy) {
-      without_threads();
-      limit_memory();
-      V given = question(lines, count), reply = ap(answer, 1, &given);
-      while (P(reply)[0] == ASKS) {
-        tell('?', P(reply)[1]);
-        V told = answers();
-        reply = ap(P(reply)[2], 1, &told);
-      }
-      tell(P(reply)[1] ? '1' : '0', P(reply)[2]);
-      _exit(0);
-    }
-    int end = 0;
-    while (waitpid(copy, &end, 0) < 0) {}
-    // It has said why on the error output.
-    if (end) {
-      puts("0 ");
-      fflush(stdout);
-    }
+    answer_apart(answer, lines, count);
     for (long i = 0; i < count; i++) free(lines[i]);
     free(lines);
     free(line);
@@ -202,7 +230,7 @@ static int main_program(int count, char** given) {
   // An empty line ends the questions.
   while (P(reply)[0] == ASKS) {
     if (stays) {
-      tell('?', P(reply)[1]);
+      say('?', P(reply)[1]);
     } else {
       write_text(P(reply)[1], stdout);
       fputs("\n", stdout);
@@ -217,7 +245,7 @@ static int main_program(int count, char** given) {
     }
   }
   if (P(reply)[0] == STAYS) {
-    tell('1', P(reply)[1]);
+    say('1', P(reply)[1]);
     return stay(P(reply)[2]);
   }
   write_text(P(reply)[2], P(reply)[1] ? stdout : stderr);
@@ -225,5 +253,8 @@ static int main_program(int count, char** given) {
 }
 
 int main(int count, char** given) {
+#ifdef _WIN32
+  given = own_words(&count);
+#endif
   return deeply(main_program, count, given);
 }

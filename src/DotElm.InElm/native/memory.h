@@ -1,6 +1,25 @@
 // How much memory is free for this program: what the computer has left, or less when it runs in a group with a limit of
 // its own, as in a container. Beyond that limit the system ends a program without a word.
 
+#ifdef _WIN32
+static size_t free_memory(const char* system) {
+  MEMORYSTATUSEX has = { .dwLength = sizeof has };
+  GlobalMemoryStatusEx(&has);
+  size_t least = has.ullAvailPhys < has.ullAvailPageFile ? has.ullAvailPhys : has.ullAvailPageFile;
+  // A container is a job there.
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION job;
+  if (QueryInformationJobObject(0, JobObjectExtendedLimitInformation, &job, sizeof job, 0) &&
+      job.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_JOB_MEMORY && job.JobMemoryLimit < least)
+    least = job.JobMemoryLimit;
+  return least;
+}
+
+static size_t used_memory(void) {
+  PROCESS_MEMORY_COUNTERS_EX used = { .cb = sizeof used };
+  K32GetProcessMemoryInfo(GetCurrentProcess(), (void*)&used, sizeof used);
+  return used.PrivateUsage;
+}
+#else
 // The number at the start of this file, or after `word` in it. None when the file is not there or says `max`.
 static int number_in(const char* folder, const char* name, const char* word, size_t* found) {
   char path[4096], line[256];
@@ -65,3 +84,4 @@ static size_t used_memory(void) {
   return pages * sysconf(_SC_PAGESIZE);
 #endif
 }
+#endif
