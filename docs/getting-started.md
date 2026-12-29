@@ -17,7 +17,8 @@ building it for .NET.
 
 ## Set up
 
-You need 64-bit Linux and .NET 10 or 11: the SDK, or at least its ASP.NET Core runtime. Other systems are not tested,
+You need 64-bit Linux and .NET 10 or 11: the SDK, or at least its ASP.NET Core runtime. A package for
+[Windows](#on-windows) can be made too. Other systems are not tested,
 and there is no release to download yet, so you make the package from this repository. That needs:
 
 - the .NET SDK that `global.json` names
@@ -51,6 +52,17 @@ ln -s ~/.local/share/dotelm/dotelm ~/.local/bin/dotelm
 ```
 
 Its C library (glibc) has to be at least as new as where the package was made, so an old system may refuse it.
+
+### On Windows
+
+`scripts/package-windows.sh` makes `artifacts/dotelm-win-x64.zip` on Linux, with [zig](https://ziglang.org/download). Unpack
+it anywhere on 64-bit Windows, put its folder on the PATH, and use `dotelm` as on Linux. It needs .NET 10 or 11 and no C
+compiler. So far it is only tested under Wine, with Microsoft's own .NET for Windows, and not on a real one.
+
+What is different there:
+
+- No checker stays in the background, so `dotelm check` begins anew each time.
+- `dotelm upgrade` and `dotelm build --target c` are for Linux.
 
 ### What else you need
 
@@ -235,6 +247,22 @@ These are times of 29 December 2026 on an Intel i5-10310U.
 - **It takes about 350 MB,** and up to 2.6 GB for a moment while it looks for missing rules in 100,000 lines.
 - **With `--alone`** one command does everything and nothing stays, as you may want on a build server.
 - **On Windows** no checker stays yet.
+
+### How much of the computer it takes
+
+Nothing has to be set. Two environment variables change what `dotelm` takes:
+
+| Variable | Without it | With it |
+| --- | --- | --- |
+| `DOTELM_THREADS=4` | The compiler has a thread on each core, and one test program runs for each two processors | At most this many work at the same time |
+| `DOTELM_MEMORY=4000` | The compiler may use three quarters of the memory that is free, or that the container has left | It may use this many MB, which can be more or less |
+
+- **More memory makes nothing faster.** The compiler takes only what the program needs. Set it higher for a very large
+  program that was stopped, and lower to keep a shared computer free.
+- **When the compiler needs more than it may use,** it stops and says so. Other programs are never stopped for it.
+- **The rest of `dotelm`** is a .NET program and is not in this number. Each program that runs tests has a limit of its
+  own.
+- **A checker that stays** keeps what was set when it started.
 
 ### Its parts
 

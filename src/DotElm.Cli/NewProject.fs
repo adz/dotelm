@@ -6,6 +6,7 @@ open System.IO
 open Axial
 open Axial.FileSystem
 open DotElm.Cli.Host
+open DotElm.Programs
 
 let private templates = Path.Combine(AppContext.BaseDirectory, "libraries", "new")
 
@@ -13,7 +14,7 @@ let rec private copy (source: string) (target: string) : Flow<Host, FileSystemEr
     do! FileSystem.createDirectory target
     let! files = FileSystem.getFiles source "*" SearchOption.TopDirectoryOnly
     for file in files do
-        do! FileSystem.copyFile file (Path.Combine(target, Path.GetFileName file)) false
+        do! Files.copyContent file (Path.Combine(target, Path.GetFileName file))
     let! folders = FileSystem.getDirectories source "*" SearchOption.TopDirectoryOnly
     for folder in folders do
         do! copy folder (Path.Combine(target, Path.GetFileName folder))

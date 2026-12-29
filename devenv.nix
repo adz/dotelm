@@ -43,6 +43,7 @@ in
     pkgs.python3
     pkgs.shfmt
     pkgs.unzip
+    pkgs.zig
     ruff
   ];
 
@@ -80,6 +81,7 @@ in
     restored() { sed -n 's/^version="\(.*\)"$/\1/p' "scripts/restore-$1.sh"; }
     same ruff "$(ruff --version | cut -d' ' -f2)" "$(pinned ruff)"
     same shfmt "$(shfmt --version | tr -d v)" "$(pinned shfmt)"
+    same zig "$(zig version)" "$(pinned zig)"
     same z3 "$(tools/z3/z3 --version | cut -d' ' -f3)" "$(restored z3)"
     same elm-format "$(tools/elm-format/elm-format --help | sed -n 's/^elm-format \([0-9.]*\).*/\1/p')" "$(restored elm-format)"
     same dotnet "$(dotnet --version)" "$(pinned dotnet)"

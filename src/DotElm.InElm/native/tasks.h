@@ -69,11 +69,16 @@ static V copy_task(V a) {
 static V *areas[2], enough = FEW;
 static int current;
 
+static void use_area(void) {
+  next_free = areas[current];
+  area_end = next_free + AREA / 8;
+  free_end = ready(next_free, area_end);
+}
+
 static void begin(void) {
   areas[0] = reserve(AREA);
   areas[1] = reserve(AREA);
-  next_free = areas[0];
-  free_end = areas[0] + AREA / 8;
+  use_area();
   is_limited = 1;
 }
 
@@ -81,8 +86,7 @@ static void begin(void) {
 static V* change_area(void) {
   V *old = areas[current], *end = next_free;
   current = !current;
-  next_free = areas[current];
-  free_end = next_free + AREA / 8;
+  use_area();
   leaving(old, end);
   return end;
 }
@@ -95,7 +99,7 @@ static void left_behind(V* end) {
   // For tests: whatever was forgotten to copy is then wrong at once.
   memset(old, 0x7B, (end - old) * 8);
 #endif
-  if (end - old > 1 << 21) madvise(old, (end - old) * 8, MADV_DONTNEED);
+  if (end - old > 1 << 21) give_memory_back(old, end);
 }
 
 static void tidy(V* task, V* waiting) {

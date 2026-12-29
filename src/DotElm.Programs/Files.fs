@@ -22,6 +22,13 @@ let now (work: Flow<Disk, FileSystemError, 'value>) : 'value =
 
 let exists path = now (FileSystem.fileExists path)
 
+/// Copies what is in a file, and not that nobody may change it: dotelm can be in a folder that is only for reading, and
+/// Windows does not delete such a file.
+let copyContent (source: string) (target: string) : Flow<#IHasFileSystem, FileSystemError, unit> = flow {
+    let! content = FileSystem.readAllBytes source
+    do! FileSystem.writeAllBytes target content
+}
+
 /// A new folder for temporary files. Whoever asks for it deletes it.
 let newFolder (prefix: string) : Flow<#IHasFileSystem, FileSystemError, string> = flow {
     let! files = FileSystem.service

@@ -5,11 +5,11 @@
 
 #include "cores.h"
 
-#define NOWHERE LONG_MAX
+#define NOWHERE INT64_MAX
 typedef struct {
   V function, count, grain, *items, *results;
   Copier copies;
-  atomic_long next;
+  _Atomic V next;
 } Job;
 
 static Job job;
@@ -63,6 +63,31 @@ static void* help(void* thread) {
 // taken when it is used.
 #define STACK ((size_t)1 << 30)
 
+#ifdef _WIN32
+typedef HANDLE Thread;
+
+// `pthread_create` takes all the memory for the stack at once there.
+static int start_thread(Thread* made, void* (*work)(void*), void* given) {
+  *made = CreateThread(0, STACK, (LPTHREAD_START_ROUTINE)(void*)work, given, STACK_SIZE_PARAM_IS_A_RESERVATION, 0);
+  return *made != 0;
+}
+
+static void wait_for_end(Thread made) { WaitForSingleObject(made, INFINITE); }
+static void let_go(Thread made) { CloseHandle(made); }
+#else
+typedef pthread_t Thread;
+
+static int start_thread(Thread* made, void* (*work)(void*), void* given) {
+  pthread_attr_t with;
+  pthread_attr_init(&with);
+  pthread_attr_setstacksize(&with, STACK);
+  return !pthread_create(made, &with, work, given);
+}
+
+static void wait_for_end(Thread made) { pthread_join(made, 0); }
+static void let_go(Thread made) { pthread_detach(made); }
+#endif
+
 typedef struct { int (*program)(int, char**); int count; char** given; int code; } Beginning;
 
 static void* on_deep_stack(void* given) {
@@ -75,28 +100,24 @@ static void* on_deep_stack(void* given) {
 // Runs the whole program on a thread with that much stack, whatever the shell gives a program.
 static int deeply(int (*program)(int, char**), int count, char** given) {
   Beginning it = { program, count, given, 0 };
-  pthread_attr_t with;
-  pthread_attr_init(&with);
-  pthread_attr_setstacksize(&with, STACK);
-  pthread_t made;
-  if (pthread_create(&made, &with, on_deep_stack, &it)) return program(count, given);
-  pthread_join(made, 0);
+  Thread made;
+  if (!start_thread(&made, on_deep_stack, &it)) return program(count, given);
+  wait_for_end(made);
   return it.code;
 }
 
+// How many the user of the compiler asked for, or 0 for one on each core.
+static size_t asked_threads;
+
 // One that can't be made is done without.
 static void start_threads(void) {
-  cpu_set_t cores;
-  int wanted = sched_getaffinity(0, sizeof cores, &cores) ? 1 : cores_in("", &cores);
+  size_t wanted = asked_threads ? asked_threads : (size_t)cores();
   if (wanted > MOST_THREADS) wanted = MOST_THREADS;
-  pthread_attr_t with;
-  pthread_attr_init(&with);
-  pthread_attr_setstacksize(&with, STACK);
-  pthread_attr_setdetachstate(&with, PTHREAD_CREATE_DETACHED);
   for (int i = 0; i < MOST_THREADS; i++) places[i] = NOWHERE;
-  for (threads = 1; threads < wanted; threads++) {
-    pthread_t made;
-    if (pthread_create(&made, &with, help, (void*)(intptr_t)threads)) break;
+  for (threads = 1; threads < (int)wanted; threads++) {
+    Thread made;
+    if (!start_thread(&made, help, (void*)(intptr_t)threads)) break;
+    let_go(made);
   }
 }
 

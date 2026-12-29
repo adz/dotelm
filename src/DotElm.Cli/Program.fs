@@ -880,6 +880,13 @@ let private incomplete (command: string) (options: Options option) =
         $"dotelm {command} still needs {names}.\n\n{usage}"
     | _ -> usage
 
+let private prepare work =
+    match Host.run work with
+    | Ok() -> 0
+    | Error(reason: string) ->
+        Say.asideLine (reason.TrimEnd())
+        1
+
 let rec private answer (surroundings: Surroundings) (arguments: string list) : int =
     match arguments with
     | [ "--internal-check-replay"; image; home ] -> RuleRuns.worker Host.live.Console image home
@@ -903,16 +910,9 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
     | command :: rest when rest |> List.takeWhile ((<>) "--") |> List.contains "--timings" ->
         let index = rest |> List.findIndex ((=) "--timings")
         Timings.told command (fun () -> answer surroundings (command :: List.removeAt index rest))
-    | "prepare" :: rest when rest.IsEmpty || (rest.Length = 2 && rest.Head = "--keep") ->
-        let work =
-            match rest with
-            | [ _; path ] -> Native.keep path
-            | _ -> Native.prepared |> Flow.map ignore
-        match work |> Host.run with
-        | Ok() -> 0
-        | Error reason ->
-            Say.asideLine (reason.TrimEnd())
-            1
+    | [ "prepare" ] -> prepare (Native.prepared |> Flow.map ignore)
+    | [ "prepare"; "--for"; "windows" ] -> prepare (Native.preparedForWindows |> Flow.map ignore)
+    | [ "prepare"; "--keep"; path ] -> prepare (Native.keep path)
     | "new" :: rest -> NewProject.run rest
     | "install" :: rest -> Install.run rest
     | "upgrade" :: rest -> Upgrade.run rest
@@ -1002,7 +1002,9 @@ let main arguments =
     | ("serve" | "language-server" | "mcp") :: _ -> Collector.ensure variables
     | _ -> ()
     try
-        answer surroundings (List.ofArray arguments)
+        match Surroundings.mistake variables with
+        | Some mistake -> problem mistake
+        | None -> answer surroundings (List.ofArray arguments)
     with
     | Host.GivenUp reason -> problem reason
     | Host.Mistaken reason ->

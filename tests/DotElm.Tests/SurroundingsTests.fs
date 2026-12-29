@@ -35,6 +35,21 @@ let ``the surroundings record keeps only allowed child variables and treats empt
     Assert.Contains("DOTELM_VERIFY_SENTINEL", surroundings.Names)
     Assert.Contains("SECRET", surroundings.Names)
 
+[<Theory>]
+[<InlineData("DOTELM_THREADS", "0")>]
+[<InlineData("DOTELM_THREADS", "-2")>]
+[<InlineData("DOTELM_THREADS", "all")>]
+[<InlineData("DOTELM_MEMORY", "4GB")>]
+let ``a limit that is no whole number of 1 or more is told`` (name: string) (value: string) =
+    let mistake = Surroundings.mistake [ name, value ] |> Option.defaultValue "nothing"
+    Assert.StartsWith($"{name} is \"{value}\". Expected a whole number of 1 or more: how many", mistake)
+
+[<Fact>]
+let ``as many work at the same time as DOTELM_THREADS allows, and never more than help`` () =
+    let atOnce value = OwnThreads.perProcessor (Surroundings.ofPairs [ "DOTELM_THREADS", value ]) (fun _ -> 8)
+    Assert.Equal(None, Surroundings.mistake [ "DOTELM_THREADS", "3"; "DOTELM_MEMORY", "4000"; "PATH", "x" ])
+    Assert.Equal<int list>([ 3; 8; 8 ], List.map atOnce [ "3"; "100"; "" ])
+
 [<Fact>]
 let ``a proof uses the z3 path it is given instead of the bundled one`` () =
     let surroundings = { current () with Z3 = Some "/nowhere/z3" }

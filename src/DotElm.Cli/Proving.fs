@@ -299,7 +299,8 @@ let private answered
                 answering <- Some made
                 made
         if go () then
-            return questions |> List.toArray |> OwnThreads.map (OwnThreads.perProcessor id) asked.Answer |> List.ofArray
+            let atOnce = OwnThreads.perProcessor surroundings id
+            return questions |> List.toArray |> OwnThreads.map atOnce asked.Answer |> List.ofArray
         else
             return! Flow.fail "It was stopped."
     }

@@ -3,17 +3,21 @@
 #define _GNU_SOURCE
 #include <limits.h>
 #include <math.h>
-#include <pthread.h>
-#include <sched.h>
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#ifdef _WIN32
+#include "on_windows.h"
+#else
+#include <pthread.h>
+#include <sched.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
-#include <unistd.h>
+#endif
 
 typedef int64_t V;
 typedef struct { V n; uint16_t d[]; } S; // A text: its length and its UTF-16 units.
@@ -29,9 +33,9 @@ typedef struct { V n; uint16_t d[]; } S; // A text: its length and its UTF-16 un
 // The items of one list may be done by several threads. `places` has the item that each of them is at, and `place` the
 // one of this thread, or -1.
 #define MOST_THREADS 64
-static atomic_long places[MOST_THREADS];
+static _Atomic V places[MOST_THREADS];
 static int threads;
-static __thread long place = -1;
+static __thread V place = -1;
 
 // Waits until all items before this one are done. What can be seen from outside comes in the order of the items.
 static __attribute__((noinline, cold)) void wait_for_turn(void) {
@@ -64,15 +68,17 @@ static __attribute__((noreturn, cold, format(printf, 4, 5))) void fault_at(
 #define INT_LIMITS "an Int between -9223372036854775808 and 9223372036854775807"
 
 static __attribute__((noreturn, cold, noinline)) void overflow(V a, const char* sign, V b, const char* at) {
-  fault_at(at, "F001", INT_LIMITS, "%ld %s %ld. Use smaller numbers, or a Float.", (long)a, sign, (long)b);
+  fault_at(at, "F001", INT_LIMITS, "%lld %s %lld. Use smaller numbers, or a Float.", (long long)a, sign,
+           (long long)b);
 }
 
 static __attribute__((noreturn, cold, noinline)) void divided_by_zero(const char* name, V n, const char* at) {
-  fault_at(at, "F002", "a divisor other than 0", "%s 0 %ld. Check for 0 first.", name, (long)n);
+  fault_at(at, "F002", "a divisor other than 0", "%s 0 %lld. Check for 0 first.", name, (long long)n);
 }
 
 static __attribute__((noreturn, cold, noinline)) void negative_exponent(V x, V n, const char* at) {
-  fault_at(at, "F003", "an Int to a power of 0 or more", "%ld ^ %ld. Use Floats: toFloat n ^ -1.", (long)x, (long)n);
+  fault_at(at, "F003", "an Int to a power of 0 or more", "%lld ^ %lld. Use Floats: toFloat n ^ -1.",
+           (long long)x, (long long)n);
 }
 
 // MEMORY
@@ -87,6 +93,8 @@ static __attribute__((noreturn, cold, noinline)) void negative_exponent(V x, V n
 #define AREA ((size_t)1 << 36)
 #endif
 static __thread V *next_free, *free_end, *kept_free, *kept_end, *work;
+// Where the area ends that this thread works in, and how far its work area can be used.
+static __thread V *area_end, *kept_area_end, *work_ready;
 static __thread int working, is_spread;
 static int is_limited;
 
@@ -96,10 +104,13 @@ static int is_limited;
 static V *shared, *shared_end;
 static atomic_size_t shared_taken;
 
+#include "areas.h"
+
 static V* piece(size_t n) {
   size_t size = n > PIECE ? n : PIECE;
   V* made = shared + atomic_fetch_add(&shared_taken, size);
   if (made + size > shared_end) fault("out of memory");
+  get_ready(made, made + size);
   if (size == n) return made;
   next_free = made + n;
   free_end = made + size;
@@ -108,21 +119,31 @@ static V* piece(size_t n) {
 
 static void share_area(void) {
   shared = next_free;
-  shared_end = free_end;
+  shared_end = area_end;
   atomic_store(&shared_taken, 0);
   next_free = free_end = 0;
 }
 
 static void end_sharing(void) {
   next_free = shared + atomic_load(&shared_taken);
-  free_end = shared_end;
+  free_end = ready(next_free, shared_end);
   shared = 0;
 }
 
+static V* grow_in_area(size_t n) {
+  size_t room = area_end - next_free;
+  if (free_end == area_end || room < n) fault(working ? "the work area is full" : "out of memory");
+  V *made = next_free, *until = room - n < STEP ? area_end : made + n + STEP;
+  get_ready(made, until);
+  free_end = until;
+  if (working) work_ready = until;
+  next_free = made + n;
+  return made;
+}
+
 static __attribute__((noinline)) V* grow(size_t n) {
-  if (working) fault("the work area is full");
-  if (shared) return piece(n);
-  if (is_limited) fault("out of memory");
+  if (!working && shared) return piece(n);
+  if (working || is_limited) return grow_in_area(n);
   size_t size = n > CHUNK / 8 ? n : CHUNK;
   V* made = malloc(size * 8);
   if (!made) fault("out of memory");
@@ -139,24 +160,24 @@ static inline V* al(size_t n) {
   return made;
 }
 
-// An area is one row of addresses, so an address says by itself whether it is in there. The computer only gives memory
-// for the addresses that are used.
-static void* reserve(size_t size) {
-  void* made = mmap(0, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-  if (made == MAP_FAILED) fault("no room for a memory area");
-  return made;
-}
-
 // When an area is left, what is still needed is copied out of it. A value that is used in several places is copied
 // once: the first word of the old one then has the address of the new one, and it has a mark, one bit for each word.
 static __thread V* left;
-static __thread uint64_t* marks;
+static __thread uint64_t *marks, *marks_ready;
 #define LEFT(v) ((uint64_t)((v) - (V)left) < AREA)
 
 static void leaving(V* area, V* end) {
-  if (!marks) marks = reserve(AREA / 64);
+  if (!marks) {
+    marks = reserve(AREA / 64);
+    marks_ready = (uint64_t*)ready((V*)marks, (V*)marks + AREA / 512);
+  }
+  uint64_t* until = marks + (end - area) / 64 + 1;
+  if (until > marks_ready) {
+    get_ready((V*)marks, (V*)until);
+    marks_ready = until;
+  }
   left = area;
-  memset(marks, 0, ((end - area) / 64 + 1) * 8);
+  memset(marks, 0, (until - marks) * 8);
 }
 
 static inline int moved(V v) {
@@ -174,11 +195,16 @@ static inline V move(V v, V* to) {
 static V same(V a) { return a; }
 
 static void enter(void) {
-  if (!work) work = reserve(AREA);
+  if (!work) {
+    work = reserve(AREA);
+    work_ready = ready(work, work + AREA / 8);
+  }
   kept_free = next_free;
   kept_end = free_end;
+  kept_area_end = area_end;
   next_free = work;
-  free_end = work + AREA / 8;
+  free_end = work_ready;
+  area_end = work + AREA / 8;
   working = 1;
 }
 
@@ -190,12 +216,15 @@ static void leave(void) {
   worked = (next_free - work) * 8;
   next_free = kept_free;
   free_end = kept_end;
+  area_end = kept_area_end;
   working = 0;
 }
 
 // After the copying. Each thread has an area, and one that once was large would keep its memory from all others.
 static void give_back(void) {
-  if (worked > LARGE) madvise(work, worked, MADV_DONTNEED);
+  if (worked <= LARGE) return;
+  give_memory_back(work, work + worked / 8);
+  work_ready = ready(work, work + AREA / 8);
 }
 
 // NUMBERS
@@ -217,7 +246,7 @@ static ALWAYS V sub(V a, V b, const char* at) {
 
 static ALWAYS V negated(V a, const char* at) {
   if (unlikely(a == INT64_MIN))
-    fault_at(at, "F001", INT_LIMITS, "-(%ld). Use smaller numbers, or a Float.", (long)a);
+    fault_at(at, "F001", INT_LIMITS, "-(%lld). Use smaller numbers, or a Float.", (long long)a);
   return -a;
 }
 

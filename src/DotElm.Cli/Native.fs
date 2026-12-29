@@ -98,6 +98,15 @@ let private noCompiler =
     "A native program is made with gcc or clang, and neither could be started. Install one, as with "
     + "`sudo dnf install gcc` or `sudo apt install gcc`."
 
+let internal noZig =
+    "A program for Windows is made with zig, which could not be started. Install it, as with `mise use zig`, or from "
+    + "https://ziglang.org/download."
+
+/// The compiler for Windows is made elsewhere, so that nobody needs a C compiler there.
+let private noneForWindows (program: string) =
+    $"This dotelm lacks its compiler for Windows, {program}. Install a package that was made for Windows, or run "
+    + "`dotelm prepare --for windows` on Linux and copy the file."
+
 /// A C compiler. What a new one refuses goes to the next, and what gcc or clang refuses is a mistake of ours.
 type internal CCompiler = { Command: string; Options: string list; IsNew: bool }
 
@@ -107,17 +116,22 @@ let private usual = [ for name in [ "gcc"; "clang" ] -> { Command = name; Option
 /// functions, which `deep.h` looks for.
 let private forItself = { Command = "ftlc"; Options = [ "-g" ]; IsNew = true } :: usual
 
-/// Runs the first of these C compilers that is installed.
-let rec internal runFirst (compilers: CCompiler list) (arguments: string list) : Flow<Host, string, unit> =
+/// Clang with all that a program for Windows needs, on any system. With `-s` it writes no file for a debugger.
+let private forWindows = [
+    { Command = "zig"; Options = [ "cc"; "-target"; "x86_64-windows-gnu"; "-s" ]; IsNew = false }
+]
+
+/// Runs the first of these C compilers that is installed. When none is, `missing` is told.
+let rec internal runFirst missing (compilers: CCompiler list) (arguments: string list) : Flow<Host, string, unit> =
     match compilers with
-    | [] -> Flow.fail noCompiler
+    | [] -> Flow.fail missing
     | first :: others ->
         Tools.run first.Command (first.Options @ arguments) code ""
         |> Flow.map ignore
         |> Flow.recover (fun problem ->
             match problem with
-            | Tools.Problem.NotStarted _ -> runFirst others arguments
-            | Tools.Problem.Refused _ when first.IsNew -> runFirst others arguments
+            | Tools.Problem.NotStarted _ -> runFirst missing others arguments
+            | Tools.Problem.Refused _ when first.IsNew -> runFirst missing others arguments
             | Tools.Problem.Refused _
             | Tools.Problem.Interrupted _ -> Flow.fail (refused first.Command problem))
 
@@ -138,7 +152,9 @@ let private compileC compilers effort (made: string) rest (out: string) : Flow<H
     do!
         flow {
             do! FileSystem.writeAllText source (made + "\n" + rest) |> Flow.mapError string
-            do! runFirst compilers arguments |> step "the C compiler"
+            do!
+                runFirst (if compilers = forWindows then noZig else noCompiler) compilers arguments
+                |> step "the C compiler"
             // It gets its name when all of it is there, so a program that runs keeps its old file.
             do! FileSystem.moveFile program out true |> Flow.mapError string
         }
@@ -167,7 +183,8 @@ let private once (work: Flow<Host, string, 'found>) : Flow<Host, string, 'found>
                 before.Value <- Some found
                 found))
 
-/// Where this version of the compiler is, or will be. Its name takes some 15 ms, and every question needs it.
+/// Where this version of the compiler is, or will be, without the ending that Windows wants. Its name takes some 15 ms,
+/// and every question needs it.
 let private place: Flow<Host, string, Given list * string> =
     once
     <| flow {
@@ -177,13 +194,37 @@ let private place: Flow<Host, string, Given list * string> =
         return own, Path.Combine(home, "made", $"compiler-{versionOf texts}")
     }
 
+/// Gives these words to a program. Windows allows 32,767 characters, and the files of one project can take more. So
+/// there all but the first are in a file, which `native/on_windows.h` reads.
+let private withWords
+    (failed: string -> 'problem)
+    (words: string list)
+    (work: string list -> Flow<Host, 'problem, 'result>)
+    =
+    let failed (problem: FileSystemError) = failed (string problem)
+    if not (OperatingSystem.IsWindows()) then
+        work words
+    else
+        flow {
+            let! list = FileSystem.getTempFileName |> Flow.mapError failed
+            return!
+                flow {
+                    do! FileSystem.writeAllText list (String.concat "\n" words.Tail) |> Flow.mapError failed
+                    return! work [ words.Head; "@" + list ]
+                }
+                |> Flow.ensuring (FileSystem.deleteFile list |> Flow.recover (fun _ -> Flow.succeed ()))
+        }
+
 let private written
     compiler
     (wanted: string)
     (given: Given list)
     (own: Given list)
     : Flow<Host, Tools.Problem, string> =
-    Tools.run compiler (wanted :: List.map argument given @ "--" :: List.map argument own) home ""
+    withWords
+        Tools.Problem.Interrupted
+        (wanted :: List.map argument given @ "--" :: List.map argument own)
+        (fun words -> Tools.run compiler words home "")
     |> Flow.map Encoding.UTF8.GetString
     |> Activity.traceOn Timing.source "the compiler in Elm"
 
@@ -251,17 +292,34 @@ let private ownC (own: Given list) : Flow<Host, string, string> = flow {
 /// compiler is told: with less, the program is there sooner and runs slower.
 let compilerWith (effort: string) : Flow<Host, string, string> = flow {
     let! own, program = place
-    let make = flow {
-        let! made = ownC own |> step "the compiler in Elm, for the first time"
-        do! compileC forItself effort made (Some "compiler.c") program
-    }
-    return! madeOnce program make
+    if OperatingSystem.IsWindows() then
+        let program = program + ".exe"
+        let! there = FileSystem.fileExists program |> Flow.mapError string
+        return! if there then Flow.succeed program else Flow.fail (noneForWindows program)
+    else
+        let make = flow {
+            let! made = ownC own |> step "the compiler in Elm, for the first time"
+            do! compileC forItself effort made (Some "compiler.c") program
+        }
+        return! madeOnce program make
 }
 
 let compiler = compilerWith "-O1"
 
 /// Makes everything that this tool puts into its own folder, which can be one that nobody may write to later.
 let prepared: Flow<Host, string, string> = builtIn |> Flow.bind (fun _ -> compiler)
+
+/// Makes the compiler for Windows too, and says where it is.
+let preparedForWindows: Flow<Host, string, string> = flow {
+    let! _ = prepared
+    let! own, program = place
+    let make program = flow {
+        let! made = ownC own
+        do! compileC forWindows "-O1" made (Some "compiler.c") program
+    }
+    let program = program + ".exe"
+    return! madeOnce program (make program)
+}
 
 /// Writes the present compiler to a file as the last one that was good.
 let keep (path: string) : Flow<Host, string, unit> =
@@ -448,13 +506,13 @@ let staying
             return!
                 withProvided library (fun assemblies provided ->
                     withTexts texts (fun own ->
-                        [
+                        let words = [
                             withRules library wish
                             yield! List.map argument (provided @ lastCounts (given @ tests))
                             "--"
                             yield! List.map argument own
                         ]
-                        |> start assemblies program))
+                        withWords id words (start assemblies program)))
     }
 
 /// Every error in this part of the project.
@@ -529,7 +587,8 @@ let talk
                             "--"
                             yield! List.map argument own
                         ]
-                        Talk.run program arguments (answer assemblies)
+                        withWords Tools.Problem.Interrupted arguments (fun words ->
+                            Talk.run program words (answer assemblies))
                         |> Flow.mapError (refused "The compiler in Elm")))
     }
 

@@ -107,7 +107,7 @@ A function may leave `needs` out, and then nothing is compared. The `Task` in it
 ## Status
 
 - **Elm's own packages work unchanged:** core, json, bytes, url, parser, regex, html, random, time, file and http.
-- **It runs on Linux** with .NET 10 or 11. Other systems are not tested.
+- **It runs on Linux** with .NET 10 or 11. On Windows it is only tested under Wine, and macOS is not tested.
 - **There is no package to download yet.** `scripts/install.sh` makes it from this repository and installs it.
 - **The compiler is written in Elm,** and made into a program through C by itself.
 
