@@ -23,7 +23,15 @@ and to get an answer matters most, then the speed of programs.
    - *NuGet packages,* with a version that a project pins: `dotelm` as a .NET tool for who writes Elm
      (`scripts/nuget.sh`), and `DotElm.Build` for who only builds a C# or F# solution with Elm in it. They are made and
      installed on the same computer for now. **Open:** where they are published later.
-   - *Packages of operating systems:* `.deb` and `.rpm` for Linux, and an installer for Windows. **Open:** which first.
+   - *NixOS:* a flake in this repository, so that `nix run`, `nix profile`, a system's configuration and devenv all take
+     the same `dotelm`, made from its source. The program of a release does not start there, as it looks for the C
+     library where NixOS has none.
+   - *Gentoo:* an ebuild that makes it from source, with the C compiler and the settings of that system, and a `-bin` one
+     that takes a release. **Open:** the overlay needs a repository of its own.
+   - *An installer for Windows,* an MSI for one user without an administrator, signed. Then `.deb` and `.rpm`.
+   - *One command, the version of the project:* an installed `dotelm` runs the version that `dotnet-tools.json` names,
+     straight from where NuGet keeps it.
+   Each of these systems is tried before a release, as Ubuntu, Debian and Windows are.
 2. **A first release to download,** so that `dotelm upgrade` finds one. The packages, the version and the upgrade are
    built and tested, and a tag publishes them ([acceptance.md](acceptance.md#a-release)). The owner decides when.
 3. **Records with names in C#:** `new Inputs { now = 5 }` for a type alias that a module exposes, and names for the
