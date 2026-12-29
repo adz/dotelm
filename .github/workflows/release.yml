@@ -28,6 +28,11 @@ jobs:
             echo "The tag is $GITHUB_REF_NAME, and Directory.Build.props has the version $version" >&2
             exit 1
           }
+      - name: The very SDK of global.json
+        # The computers of GitHub have newer ones, whose packages are not those of the lock files.
+        run: |
+          sed -i 's/"rollForward": "latestFeature"/"rollForward": "disable"/' global.json
+          grep -q '"rollForward": "disable"' global.json
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
