@@ -225,6 +225,41 @@ before it answers, so that nothing that was answered is forgotten:
                 |> Task.andThen (\_ -> Terminal.writeLine (String.fromInt (Visitors.inside next) ++ " inside"))
 ```
 
+Does it really keep its word when the power goes off? `dotelm install dotelm/simulate` gives a simulated computer to try
+that in. `tests/KeptTests.elm`:
+
+```elm
+module KeptTests exposing (suite)
+
+import Kept
+import Simulate
+import Task exposing (Task)
+import Test exposing (Test)
+import Visitors
+
+
+suite : Test
+suite =
+    Simulate.test "whoever was let in is still known after a power cut" <|
+        do
+            letIn <- Simulate.powerCutDuring [ enter 3, enter 4, enter 5 ]
+            visitors <- Kept.start
+            Simulate.check "somebody was forgotten"
+                (Visitors.inside visitors >= List.sum letIn)
+
+
+enter : Int -> Task String Int
+enter count =
+    Kept.keep $"enter {count}" |> Task.map (\_ -> count)
+```
+
+- **`powerCutDuring`** does these one after another, until the power goes off somewhere in between. It gives what was
+  finished before that.
+- **The test runs 200 times,** each time with another moment for the power cut.
+- **`>=` and not `==`:** the last command may be on the disk although nobody was told so yet.
+
+What the parts of `FileSystem` promise:
+
 - **`FileSystem.appendLine`** is done when the line is on the disk. A line that was cut off, because the program was
   stopped halfway, is left out by `readLines` and replaced by the next `appendLine`.
 - **`FileSystem.write`** replaces a whole file. Whoever reads it gets the old text or the new, never half of it.

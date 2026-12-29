@@ -138,9 +138,10 @@ route method path handler =
 At `127.0.0.1` only this computer can ask, and at `0.0.0.0` others can too. It speaks HTTP: put a server that speaks
 HTTPS, such as Caddy or nginx, before it when others can reach it.
 
-A request that another website made a browser send is refused when it could change something, so a form needs no token
-against that. A request with more than a million bytes is refused too. A fault in a handler gives status 500 and is
-written to the error output, and the other requests go on.
+  - A request that another website made a browser send is refused when it could change something. So a form needs no
+    token against that.
+  - A request with more than a million bytes is refused too.
+  - A fault in a handler gives status 500 and is written to the error output, and the other requests go on.
 
 -}
 serve : String -> Int -> List Route -> Task String ()

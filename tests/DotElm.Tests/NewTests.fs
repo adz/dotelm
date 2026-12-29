@@ -225,11 +225,12 @@ let ``the program in the guide of a new project is right, and can keep what happ
         let door = Path.Combine(folder, "door")
         Assert.Contains("docs/programs.md", File.ReadAllText(Path.Combine(door, "AGENTS.md")))
         dotelm door [ "install"; "dotelm/filesystem" ] |> expect 0 ""
+        dotelm door [ "install"; "dotelm/simulate" ] |> expect 0 ""
         let guide = File.ReadAllText(Path.Combine(door, "docs", "programs.md"))
         let modules = @"`((?:src|tests)/\w+\.elm)`[^`]*```elm\n(.*?)```"
         for shown in Regex.Matches(guide, modules, RegexOptions.Singleline) do
             File.WriteAllText(Path.Combine(door, shown.Groups[1].Value), shown.Groups[2].Value)
-        dotelm door [ "test"; "--project"; "." ] |> expect 0 "4 tests: 4 passed"
+        dotelm door [ "test"; "--project"; "." ] |> expect 0 "5 tests: 5 passed"
         dotelm door [ "format"; "--project"; "."; "--check" ] |> expect 0 ""
         let say (lines: string) =
             use running = start door [ "run"; "--project"; "." ]
