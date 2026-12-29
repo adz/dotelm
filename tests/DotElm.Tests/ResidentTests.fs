@@ -181,6 +181,43 @@ let ``another takes its place when obj is deleted`` () =
         Assert.Equal(Some 0, answered)
         Assert.Equal(second, File.ReadAllText(Resident.noteOf folder)))
 
+[<Fact>]
+let ``the first answer is given again at once while the checker that stays is only beginning`` () =
+    inProject (fun folder write ->
+        leaveOne folder
+        let stop () =
+            let note = Resident.noteOf folder
+            let id = Diagnostics.Process.GetProcessById(int ((File.ReadAllText note).Split(' ')[1]))
+            File.Delete note
+            Assert.True(id.WaitForExit 20000)
+        stop ()
+        // Only the first answer is left, as when nobody listens yet.
+        let kept name = Path.Combine(folder, "obj", "dotelm", name + ".program")
+        File.Delete(kept "check")
+        let origin: KeptProgram.Origin = {
+            Project = folder
+            Main = "first-check"
+            Root = ""
+            Libraries = []
+            Assemblies = []
+        }
+        let key = (File.ReadAllBytes(kept "first-check"))[..31]
+        // Other words, to see that nothing is worked out again.
+        KeptProgram.keep origin key { Notices = []; Image = Text.Encoding.UTF8.GetBytes "What was kept.\n" }
+        |> Host.get
+        Assert.Equal((0, "What was kept.\n" + Resident.Searching), tool [ "check"; "--project"; folder ])
+        waitUntil "a checker that stays" (fun () -> File.Exists(Resident.noteOf folder))
+        // The one that stays begins with that answer too.
+        let said = ResizeArray()
+        let name = nameIn (File.ReadAllText(Resident.noteOf folder))
+        Assert.Equal(Some 0, Resident.ask folder name false said.Add |> Host.get)
+        Assert.Equal(Resident.Text "What was kept.\n", said[0])
+        stop ()
+        write (code "result <= 5" "wanted")
+        let exit, said = tool [ "check"; "--project"; folder ]
+        Assert.Equal(1, exit)
+        Assert.DoesNotContain("What was kept.", said))
+
 /// Two commands right after each other each start one. If the second drove out the first, every next command would find
 /// one that is only beginning.
 [<Fact>]
@@ -226,7 +263,8 @@ let private withSearch (first: TimeSpan) (work: string -> ManualResetEventSlim -
         let staying =
             Tasks.Task.Run(fun () -> Resident.stay folder "searching" (fun _ -> true) check |> Host.run |> ignore)
         waitUntil "one that stays" (fun () -> File.Exists(Resident.noteOf folder))
-        try work folder ends
+        try
+            work folder ends
         finally
             ends.Set()
             File.Delete(Resident.noteOf folder)

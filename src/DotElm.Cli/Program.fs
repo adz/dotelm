@@ -477,10 +477,10 @@ let private memoryOf (options: Options) : Remembered.Place option =
     |> Result.toOption
     |> Option.map (fun key -> { Project = options["--project"]; Path = KeptProgram.fileOf origin "checked"; Key = key })
 
-/// The last good answer of `check` in words, which is given again while nothing that it depends on changed.
-type private LastAnswer(options: Options, sources: SourceFile list) =
+/// A good answer of `check` in words, which is given again while nothing that it depends on changed.
+type private KeptAnswer(name: string, options: Options, sources: SourceFile list) =
     // Beside the programs that `run` keeps, which have the names of modules.
-    let origin = originOf options "check"
+    let origin = originOf options name
     let key () =
         // Recordings can hold more than the sources say, and what they need is read when they are tried.
         let recordings = Path.Combine(options["--project"], "tests", "recordings")
@@ -502,6 +502,12 @@ type private LastAnswer(options: Options, sources: SourceFile list) =
             KeptProgram.keep origin made { Notices = notices; Image = Text.Encoding.UTF8.GetBytes words } |> Host.get
         | _ -> ()
 
+/// Everything that a check said, with what the search found.
+let private lastAnswer options sources = KeptAnswer("check", options, sources)
+
+/// What a check said before the search. A checker that stays needs seconds to begin, and until then this answers.
+let private firstAnswer options sources = KeptAnswer("first-check", options, sources)
+
 /// One check: its answer, and then the rules that are missing.
 let private checkOnce (checker: Everything.Checker) (sources: SourceFile list) everywhere : Resident.Check =
     let mutable isRight = false
@@ -518,8 +524,9 @@ let private checkOnce (checker: Everything.Checker) (sources: SourceFile list) e
         | Error reason -> Some [ Resident.Aside reason; Resident.Code 2 ]
     { First = first; More = more; Found = fun () -> None }
 
-/// Passes on what a check says. `keep` is given the notices and the words of a good one.
-let private told (keep: string list * string -> unit) (toOutput: string -> unit) (toErrors: string -> unit) =
+/// Passes on what a check says. `keep` is given the notices and the words of a good one, and `keepFirst` those of one
+/// whose search goes on.
+let private told keepFirst (keep: string list * string -> unit) (toOutput: string -> unit) (toErrors: string -> unit) =
     let notices, words = ResizeArray<string>(), Text.StringBuilder()
     let say said =
         match said with
@@ -530,11 +537,13 @@ let private told (keep: string list * string -> unit) (toOutput: string -> unit)
             notices.Add(part.TrimEnd())
             toErrors (part.TrimEnd())
         | Resident.Code 0 -> keep (List.ofSeq notices, words.ToString())
-        | Resident.Later -> toOutput Resident.Searching
+        | Resident.Later ->
+            toOutput Resident.Searching
+            keepFirst (List.ofSeq notices, words.ToString())
         | Resident.Code _ -> ()
     say
 
-let private tell keep = told keep Say.text Say.asideLine
+let private tell keepFirst keep = told keepFirst keep Say.text Say.asideLine
 
 let private makeChecker (options: Options) (surroundings: Surroundings) library isAskedAgain =
     let project, assemblies = options["--project"], assemblies options
@@ -587,23 +596,41 @@ let private stay (options: Options) surroundings (place: Remembered.Place) =
             | None ->
                 let check = checkOnce checker sources everywhere
                 let mutable first = []
-                let answer () =
+                let answerNow () =
                     first <- check.First()
                     first
+                // What the command before this said about the same files. It is found again before the search.
+                let isRefuted =
+                    match searched with
+                    | Some(those, found) ->
+                        those = sources
+                        && found
+                           |> List.exists (function
+                               | Resident.Code code -> code <> 0
+                               | _ -> false)
+                    | None -> false
+                let before = if everywhere || isRefuted then None else (firstAnswer options sources).Find()
+                let answer () =
+                    match before with
+                    | Some(notices, words) -> List.map Resident.Aside notices @ [ Resident.Text words ]
+                    | None -> answerNow ()
                 let more go =
                     // Made here, as it takes a moment and by now the first answer has been given.
-                    let last = LastAnswer(options, sources)
+                    let last = lastAnswer options sources
                     let isSameTool = memoryOf options |> Option.exists (fun now -> now.Key = place.Key)
                     let keep = if isSameTool then last.Keep else ignore
-                    let found = check.More go
+                    if before.IsSome then answerNow () |> ignore
+                    let isWrong = first |> List.exists _.IsCode
+                    // What is not right after all is told to whoever asks next.
+                    let found = if isWrong then Some first else check.More go
                     found
                     |> Option.iter (fun found ->
                         searched <- Some(sources, found)
                         // Whoever asked has left by now. This is for a check after this process has ended.
-                        List.iter (told keep ignore ignore) (first @ found))
+                        List.iter (told ignore keep ignore ignore) (first @ found))
                     found
-                let before () = searched |> Option.filter (fst >> (=) sources) |> Option.map snd
-                { First = answer; More = more; Found = before }, (fun () -> read () = Ok sources)
+                let foundBefore () = searched |> Option.filter (fst >> (=) sources) |> Option.map snd
+                { First = answer; More = more; Found = foundBefore }, (fun () -> read () = Ok sources)
     /// Whether `dotelm check --project` with nothing else would ask this one.
     let isFor tool =
         let plain = Map.ofList [ "--project", project ] |> withLibraries |> Result.toOption
@@ -642,21 +669,28 @@ let private checkHere (options: Options) (surroundings: Surroundings) (place: Re
     | Some reason -> problem reason
     | None ->
         let everywhere = has "--all"
-        let last = LastAnswer(options, sources)
-        match (if everywhere || has "--watch" then None else last.Find()) with
-        | Some(notices, words) ->
+        let last, first = lastAnswer options sources, firstAnswer options sources
+        let again (notices, words) =
             List.iter Say.asideLine notices
             Say.text words
+        let stays () = place.IsSome && Resident.start () |> Host.get
+        match (if everywhere || has "--watch" then None, None else last.Find(), first.Find()) with
+        | Some whole, _ ->
+            again whole
             0
-        | None ->
+        // The checker that was started with this answer may have ended since. When it is there, a second one leaves.
+        | None, Some beforeSearch when stays () ->
+            again beforeSearch
+            Say.text Resident.Searching
+            0
+        | _ ->
             let library = libraryOf options
             use checker = makeChecker options surroundings library (has "--watch")
             if has "--watch" then
                 noticed library sources |> ignore
                 watchEverything checker project everywhere
             else
-                let stays () = place.IsSome && Resident.start () |> Host.get
-                sayCheck (checkOnce checker sources everywhere) (tell last.Keep) everywhere stays
+                sayCheck (checkOnce checker sources everywhere) (tell first.Keep last.Keep) everywhere stays
 
 let private checkEverything (options: Options) (surroundings: Surroundings) =
     let project, has = options["--project"], options.ContainsKey
@@ -667,7 +701,7 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
         // Whoever stays reads the files itself, so it is asked before anything is read here. It keeps what it finds.
         place
         |> Option.bind (fun place ->
-            Resident.ask project (Resident.nameOf place.Key) (has "--all") (tell ignore) |> Host.get)
+            Resident.ask project (Resident.nameOf place.Key) (has "--all") (tell ignore ignore) |> Host.get)
         |> Option.defaultWith (fun () -> checkHere options surroundings place)
 
 /// The services of this machine and those that libraries add.
