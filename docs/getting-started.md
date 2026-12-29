@@ -248,6 +248,22 @@ These are times of 29 December 2026 on an Intel i5-10310U.
 - **With `--alone`** one command does everything and nothing stays, as you may want on a build server.
 - **On Windows** no checker stays yet.
 
+### How much of the computer it takes
+
+Nothing has to be set. Two environment variables change what `dotelm` takes:
+
+| Variable | Without it | With it |
+| --- | --- | --- |
+| `DOTELM_THREADS=4` | The compiler has a thread on each core, and one test program runs for each two processors | At most this many work at the same time |
+| `DOTELM_MEMORY=4000` | The compiler may use three quarters of the memory that is free, or that the container has left | It may use this many MB, which can be more or less |
+
+- **More memory makes nothing faster.** The compiler takes only what the program needs. Set it higher for a very large
+  program that was stopped, and lower to keep a shared computer free.
+- **When the compiler needs more than it may use,** it stops and says so. Other programs are never stopped for it.
+- **The rest of `dotelm`** is a .NET program and is not in this number. Each program that runs tests has a limit of its
+  own.
+- **A checker that stays** keeps what was set when it started.
+
 ### Its parts
 
 | Command | For | Read |

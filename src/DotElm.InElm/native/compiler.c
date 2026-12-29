@@ -67,29 +67,40 @@ static V answers(void) {
 
 #include "memory.h"
 
-// What it may use at most, in bytes: three quarters of what is free when it starts. A fault of ours, or a very large
-// project, ends the compiler then and not whatever else the computer is doing.
+// A whole number that the user chose, or 0. The tool has refused all others by now.
+static size_t chosen(const char* name) {
+  char* text = getenv(name);
+  return text ? strtoull(text, 0, 10) : 0;
+}
+
+// What it may use at most, in bytes: what the user chose, or three quarters of what is free when it starts. A fault of
+// ours, or a very large project, ends the compiler then and not whatever else the computer is doing.
 static size_t most_memory(void) {
 #ifdef MOST_MEMORY
   return MOST_MEMORY;
 #else
-  return free_memory("") / 4 * 3;
+  size_t megabytes = chosen("DOTELM_MEMORY");
+  return megabytes ? megabytes << 20 : free_memory("") / 4 * 3;
 #endif
 }
 
 static void* watch_memory(void* unused) {
   size_t most = most_memory();
+  const char* reason = chosen("DOTELM_MEMORY")
+                           ? "DOTELM_MEMORY allows no more. Set it higher"
+                           : "That is three quarters of what was free. Close other programs, set DOTELM_MEMORY higher";
   for (;;) {
     if (used_memory() > most) {
-      fprintf(stderr, "The compiler was stopped, because it needed more than %zu MB of memory. That is three quarters of "
-                      "what was free. Close other programs, or give it a smaller part of the project.\n", most >> 20);
+      fprintf(stderr, "The compiler was stopped, because it needed more than %zu MB of memory. %s, or give it a smaller "
+                      "part of the project.\n", most >> 20, reason);
       _exit(3);
     }
     usleep(20000);
   }
 }
 
-static void limit_memory(void) {
+static void set_limits(void) {
+  asked_threads = chosen("DOTELM_THREADS");
   Thread made;
   if (start_thread(&made, watch_memory, 0)) let_go(made);
 }
@@ -178,7 +189,7 @@ static void answer_apart(V answer, char** lines, long count) {
   if (copy < 0) fault("no room for a copy");
   if (!copy) {
     without_threads();
-    limit_memory();
+    set_limits();
     answer_question(answer, lines, count);
     _exit(0);
   }
@@ -219,7 +230,7 @@ static int main_program(int count, char** given) {
     fputs("usage: compiler WANTED LIBRARY-FILES -- FILES\n", stderr);
     return 2;
   }
-  limit_memory();
+  set_limits();
   start();
   V wanted = text_of_c(given[1]);
   V reply = MAIN(wanted, files(given + 2, given + split), files(given + split + 1, given + count));

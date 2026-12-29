@@ -106,12 +106,15 @@ static int deeply(int (*program)(int, char**), int count, char** given) {
   return it.code;
 }
 
+// How many the user of the compiler asked for, or 0 for one on each core.
+static size_t asked_threads;
+
 // One that can't be made is done without.
 static void start_threads(void) {
-  int wanted = cores();
+  size_t wanted = asked_threads ? asked_threads : (size_t)cores();
   if (wanted > MOST_THREADS) wanted = MOST_THREADS;
   for (int i = 0; i < MOST_THREADS; i++) places[i] = NOWHERE;
-  for (threads = 1; threads < wanted; threads++) {
+  for (threads = 1; threads < (int)wanted; threads++) {
     Thread made;
     if (!start_thread(&made, help, (void*)(intptr_t)threads)) break;
     let_go(made);

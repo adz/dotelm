@@ -168,6 +168,8 @@ type private Sessions(settings: Options, surroundings: Surroundings, ?spare: Spa
         | None ->
             let ready = Threading.Interlocked.Exchange(&early, None)
             new TestWorker.Session(prepared.Image, prepared.References, settings.Limits, surroundings, ?early = ready)
+    /// How many work at the same time.
+    member _.AtOnce = OwnThreads.perProcessor surroundings (fun processors -> processors / 2)
     /// Starts a process while the program is still being made.
     member _.StartEarly() =
         if not (spare |> Option.exists _.IsThere) then early <- Some(TestWorker.startEarly settings.Limits surroundings)
@@ -498,12 +500,11 @@ let private runOrReuse last project (prepared: Prepared) (settings: Options) ses
         suite
 
 /// All roots, several at a time, in their order. When one has a `Test.only`, only those with one count.
-let private runRoots project prepared (settings: Options) sessions selection (roots: Assembled.Test list) =
-    let atOnce = OwnThreads.perProcessor (fun processors -> processors / 2)
+let private runRoots project prepared (settings: Options) (sessions: Sessions) selection (roots: Assembled.Test list) =
     let never _ = false
     let suites =
         Array.ofList roots
-        |> OwnThreads.map atOnce (runOrReuse never project prepared settings sessions selection)
+        |> OwnThreads.map sessions.AtOnce (runOrReuse never project prepared settings sessions selection)
         |> List.ofArray
     let isFocused = suites |> List.exists (fun suite -> suite |> Result.exists (fun suite -> suite.Mode = "only"))
     let outside (executed: Executed) =

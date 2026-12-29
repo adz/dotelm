@@ -126,7 +126,7 @@ What can be seen from outside keeps its order: an item that fails, or logs somet
 first item that fails is the one that is told, on any number of cores.
 
 There is one thread for each core that the program may use (`native/cores.h`), and not one for each processor that the
-system counts. On a Ryzen AI 9 HX PRO 370, with 12 cores of two threads, 100,000 lines are done as fast with 12 threads as
+system counts. `DOTELM_THREADS` asks for another number. On a Ryzen AI 9 HX PRO 370, with 12 cores of two threads, 100,000 lines are done as fast with 12 threads as
 with 24, in 490 MB in place of 650. Only an edit to a module that 100 others use takes 7% longer. A thread keeps up to 32 MB of
 its area for the next item. With 8 MB the same work takes a tenth longer, and more than 32 MB makes nothing faster.
 

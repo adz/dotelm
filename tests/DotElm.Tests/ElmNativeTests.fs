@@ -468,18 +468,28 @@ let ``the compiler ends itself when it needs too much memory`` () =
     let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "static int main_program")
     // Takes and uses 1 MB again and again, up to 4 GB, so that it ends without a limit too.
     let main =
-        "int main(void) { limit_memory(); for (int i = 0; i < 4096; i++) { memset(malloc(1 << 20), 1, 1 << 20); "
+        "int main(void) { set_limits(); for (int i = 0; i < 4096; i++) { memset(malloc(1 << 20), 1, 1 << 20); "
         + "usleep(200); } return 0; }\n"
     let text =
         compiled "Spread.made" [ "tests/DotElm.Tests/fixtures/in-elm/src/Spread.elm"; $"{folder}/src/NativeText.elm" ]
     inFolder (fun place ->
-        let info = ProcessStartInfo(builtWith [ "-DMOST_MEMORY=200000000" ] place text ("\n" + writing + main))
-        info.RedirectStandardError <- true
-        use started = Process.Start info
-        let problem = started.StandardError.ReadToEnd()
-        started.WaitForExit()
-        Assert.Equal(3, started.ExitCode)
-        Assert.StartsWith("The compiler was stopped, because it needed more than 190 MB of memory.", problem))
+        let problem options megabytes =
+            let info = ProcessStartInfo(builtWith options place text ("\n" + writing + main))
+            info.RedirectStandardError <- true
+            info.Environment["DOTELM_MEMORY"] <- megabytes
+            use started = Process.Start info
+            let problem = started.StandardError.ReadToEnd()
+            started.WaitForExit()
+            Assert.Equal(3, started.ExitCode)
+            problem
+        Assert.StartsWith(
+            "The compiler was stopped, because it needed more than 190 MB of memory. That is three quarters of",
+            problem [ "-DMOST_MEMORY=200000000" ] ""
+        )
+        Assert.StartsWith(
+            "The compiler was stopped, because it needed more than 150 MB of memory. DOTELM_MEMORY allows no more.",
+            problem [] "150"
+        ))
 
 /// How many cores this computer has. It is counted in another way than the program in C does: processors that share a
 /// core tell the same about it.
@@ -491,8 +501,9 @@ let private allCores =
          |> List.distinct
          |> List.length)
 
-/// What a function of `Spread.elm` gives, writes to the error output, and ends with, on one core and then on all.
-let private onCores name =
+/// What a function of `Spread.elm` gives, writes to the error output, and ends with, on these processors and with this
+/// for DOTELM_THREADS.
+let private onEach name (places: (string * string) list) =
     let text =
         compiled $"Spread.{name}" [
             "tests/DotElm.Tests/fixtures/in-elm/src/Spread.elm"
@@ -500,12 +511,15 @@ let private onCores name =
         ]
     let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "static int main_program")
     // Threads are used from the first item on, and the program says whether there were any.
-    let main = "int main(void) { start(); write_text(MAIN(0), stdout); printf(\"\\n%d\", threads); return 0; }\n"
+    let main =
+        "int main(void) { set_limits(); start(); write_text(MAIN(0), stdout); "
+        + "printf(\"\\n%d\", threads); return 0; }\n"
     inFolder (fun place ->
         let program = builtWith [ "-DMUCH=64" ] place text ("\n" + writing + main)
         [
-            for cores in [ "0"; $"0-{Environment.ProcessorCount - 1}" ] do
+            for cores, threads in places do
                 let info = ProcessStartInfo("taskset", [ "-c"; cores; program ])
+                info.Environment["DOTELM_THREADS"] <- threads
                 info.RedirectStandardOutput <- true
                 info.RedirectStandardError <- true
                 use started = Process.Start info
@@ -514,6 +528,11 @@ let private onCores name =
                 started.WaitForExit()
                 output.Split '\n' |> List.ofArray, problems.Result, started.ExitCode
         ])
+
+let private everywhere = $"0-{Environment.ProcessorCount - 1}"
+
+/// The same on one core and then on all.
+let private onCores name = onEach name [ "0", ""; everywhere, "" ]
 
 [<Fact>]
 let ``a list is done by several cores without anyone seeing it`` () =
@@ -525,6 +544,11 @@ let ``a list is done by several cores without anyone seeing it`` () =
         // The first item: its sum, its word, and the last three numbers of each remainder by 7.
         Assert.StartsWith("500,1000,1500,2000,2500,3000,4501500,2996,2989,2982,", one.Head)
     | other -> failwith $"{other}"
+
+[<Fact>]
+let ``the compiler has as many threads as DOTELM_THREADS asks for`` () =
+    let threads = [ for output, _, _ in onEach "made" [ "0", "3"; everywhere, "2" ] -> List.last output ]
+    Assert.Equal<string list>([ "3"; "2" ], threads)
 
 [<Fact>]
 let ``the first item that fails is the one that is told, on any number of cores`` () =

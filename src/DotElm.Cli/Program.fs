@@ -1002,7 +1002,9 @@ let main arguments =
     | ("serve" | "language-server" | "mcp") :: _ -> Collector.ensure variables
     | _ -> ()
     try
-        answer surroundings (List.ofArray arguments)
+        match Surroundings.mistake variables with
+        | Some mistake -> problem mistake
+        | None -> answer surroundings (List.ofArray arguments)
     with
     | Host.GivenUp reason -> problem reason
     | Host.Mistaken reason ->

@@ -4,9 +4,12 @@ module internal DotElm.Cli.OwnThreads
 
 open System.Runtime.ExceptionServices
 open Axial
+open DotElm.Programs
 
-/// How many to run at once, from the number of processors of this computer.
-let perProcessor (size: int -> int) = Parallelism.ofProcessors size |> Parallelism.count
+/// How many to run at once, from the number of processors of this computer, and at most as many as the user allows.
+let perProcessor (surroundings: Surroundings) (size: int -> int) =
+    let usual = Parallelism.ofProcessors size |> Parallelism.count
+    surroundings.Threads |> Option.fold min usual
 
 /// The results are in the order of the items. After a failure nothing new starts, and what the first one threw is
 /// thrown again once the rest have stopped.
