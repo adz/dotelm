@@ -136,3 +136,98 @@ let ``a program that is wrong is not made`` exposed text isMade =
         Assert.Equal(isMade, isOk)
     finally
         folder.Delete true
+
+let private levels =
+    """module Tank.Types exposing (Level, Open, Unused)
+
+
+type alias Level =
+    { litres : Int, class : String }
+
+
+type alias Open rest =
+    { rest | litres : Int }
+
+
+type alias Unused =
+    { nobody : Int }
+"""
+
+let private tank =
+    """module Tank exposing (Kind(..), Pair, Plain, both, plain, swapped)
+
+import Tank.Types exposing (Level, Open)
+
+
+type Kind
+    = Full
+    | Empty Level
+
+
+type alias Plain =
+    { kind : Kind, change : Int -> Int }
+
+
+type alias Hidden =
+    { secret : Int }
+
+
+type alias Pair first second =
+    { second : second, first : List first }
+
+
+plain : Plain
+plain =
+    { kind = Full, change = (+) (hidden { secret = 1 }) }
+
+
+hidden : Hidden -> Int
+hidden { secret } =
+    secret
+
+
+both : Open { rest | class : String } -> Int
+both { litres } =
+    litres
+
+
+swapped : Pair first (List second) -> Pair second (List first)
+swapped { first, second } =
+    { first = second, second = first }
+"""
+
+/// A type alias of a record that .NET code can meet is a class with that name, and others are not in the program.
+[<Fact>]
+let ``records have the names of their type aliases`` () =
+    let folder = Directory.CreateTempSubdirectory "dotelm-assembled"
+    try
+        Directory.CreateDirectory(Path.Combine(folder.FullName, "src", "Tank")) |> ignore
+        let write (name: string) (text: string) = File.WriteAllText(Path.Combine(folder.FullName, "src", name), text)
+        write "Tank/Types.elm" levels
+        write "Tank.elm" tank
+        let _, made = quickly folder.FullName Libraries.own Assembled.Call
+        let image = made |> Result.defaultWith (Diagnostics.text >> failwith)
+        Assert.Empty(Generated.verify image)
+        let running = Generated.Running image
+        let named =
+            [
+                for kind in running.Assembly.GetTypes() do
+                    if not (isNull (kind.GetMethod("op_Implicit", [| kind |]))) then
+                        kind.FullName, [ for field in kind.GetProperties() -> field.Name ]
+            ]
+            |> List.sort
+        Assert.Equal<(string * string list) list>(
+            [
+                "Tank+Pair", [ "first"; "second" ]
+                "Tank+Plain", [ "change"; "kind" ]
+                "Tank.Types+Level", [ "class"; "litres" ]
+            ],
+            named
+        )
+        let record = running.Assembly.GetType "Record_class_litres"
+        Assert.Equal<string list>(
+            [ "class"; "litres" ],
+            [ for given in record.GetConstructors().[0].GetParameters() -> given.Name ]
+        )
+    finally
+        folder.Delete true

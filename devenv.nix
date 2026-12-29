@@ -25,6 +25,19 @@ let
     installPhase = "install -D ruff $out/bin/ruff";
   };
 
+  # Makes the compiler's own program, in a second where gcc takes most of a minute.
+  ftlc = pkgs.stdenvNoCC.mkDerivation rec {
+    pname = "ftlc";
+    version = "0.4.28";
+    src = pkgs.fetchurl {
+      url = "https://github.com/rysana-os/ftlc/releases/download/${version}/ftlc-x64-linux";
+      sha256 = "aa745a5c199ed656c109e4dc41fb6d251168a2a8b29cbc4eab0aae382271665c";
+    };
+    dontUnpack = true;
+    dontFixup = true;
+    installPhase = "install -D -m 755 $src $out/bin/ftlc";
+  };
+
   # The very SDK of global.json, as Microsoft built it. .NET takes capital and small letters from ICU, and
   # letters.h has those of Unicode 16. ICU 78 has Unicode 17, so a native program would answer differently.
   dotnet =
@@ -44,6 +57,7 @@ in
     pkgs.shfmt
     pkgs.unzip
     pkgs.zig
+    ftlc
     ruff
   ];
 

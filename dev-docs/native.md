@@ -24,8 +24,9 @@ the C of the present one from its Elm source. The result is kept in `libraries/n
 texts it consists of. When the language of the compiler's own source gets something new, that has to work in `last.c.gz` first:
 `dotelm prepare --keep` writes a new one.
 
-With [FTLC](https://rysana.com/ftlc) on the PATH as `ftlc`, that makes both of these compilers. On a Ryzen AI 9 HX PRO 370,
-version 0.4.28 takes 1.2 s where `gcc -O1` takes 48 s, and its compiler writes the same bytes in 3.7 s in place of 4.6 s.
+With [FTLC](https://rysana.com/ftlc) on the PATH as `ftlc`, that makes both of these compilers, and the one in the package
+for Linux on x64. On a Ryzen AI 9 HX PRO 370, version 0.4.28 takes 1 s where `gcc -O1` takes 48 s. The compiler that it
+makes writes the same bytes of its own program in 4.3 s, that of zig in 4.7 s and that of `gcc -O1` in 5.1 s.
 What it refuses goes to `gcc` or `clang`. It writes the names of functions, which the message about calls without end needs,
 only with `-g`. Programs of users are always made with `gcc` or `clang`.
 
@@ -80,7 +81,7 @@ The C is one file, and compiling it is the slow part.
 
 ### The compiler on Windows
 
-Nobody needs a C compiler on Windows: `dotelm prepare --for windows` makes `compiler-....exe` on Linux, with
+Nobody needs a C compiler on Windows: `dotelm prepare --for win-x64` makes `compiler-...-win-x64.exe` on Linux, with
 [Zig](https://ziglang.org), and `scripts/package-windows.sh` puts it in a package. Zig holds Clang and all that a program for
 Windows needs. MinGW's `gcc` makes one that is half as fast, as it reaches the variables of a thread through a call.
 

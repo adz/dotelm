@@ -911,7 +911,7 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
         let index = rest |> List.findIndex ((=) "--timings")
         Timings.told command (fun () -> answer surroundings (command :: List.removeAt index rest))
     | [ "prepare" ] -> prepare (Native.prepared |> Flow.map ignore)
-    | [ "prepare"; "--for"; "windows" ] -> prepare (Native.preparedForWindows |> Flow.map ignore)
+    | [ "prepare"; "--for"; system ] -> prepare (Native.preparedFor system |> Flow.map ignore)
     | [ "prepare"; "--keep"; path ] -> prepare (Native.keep path)
     | "new" :: rest -> NewProject.run rest
     | "install" :: rest -> Install.run rest

@@ -97,11 +97,15 @@ testsIn pathOf modules =
     { exposed = exposed, unused = List.filter isUnused written }
 
 
-{-| Whether anything has to be proved: a condition or an invariant anywhere, or an exposed property.
+{-| Whether anything has to be proved: a condition or an invariant of the project, one of a library whose functions the
+project uses, or an exposed property.
 -}
 hasRules : (ModuleId -> String) -> List Module -> Bool
 hasRules pathOf modules =
     let
+        ( own, libraries ) =
+            List.partition (\{ home } -> home.package == "app") modules
+
         isProperty { isExposed, definition } =
             isExposed && givesBool (typeOf definition.body)
 
@@ -110,9 +114,19 @@ hasRules pathOf modules =
 
         isRuled item =
             not (List.isEmpty item.conditions && List.isEmpty item.invariants)
-                || (item.home.package == "app" && isForRules item.home && List.any isProperty (definitionsOf item))
+
+        hasProperty item =
+            isForRules item.home && List.any isProperty (definitionsOf item)
+
+        ruled =
+            libraries |> List.filter isRuled |> List.map (.home >> .name) |> Set.fromList
+
+        isUsing item =
+            definitionsOf item
+                |> List.concatMap (.definition >> .body >> namesIn)
+                |> List.any (\( home, _ ) -> Set.member home ruled)
     in
-    List.any isRuled modules
+    List.any isRuled own || List.any hasProperty own || (not (Set.isEmpty ruled) && List.any isUsing own)
 
 
 givesBool : Type -> Bool

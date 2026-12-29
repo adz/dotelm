@@ -4,6 +4,7 @@ module DotElm.Tests.UpgradeTests
 open System
 open System.Diagnostics
 open System.IO
+open System.Runtime.InteropServices
 open DotElm.Cli
 open Xunit
 
@@ -22,7 +23,7 @@ let private told =
 
 [<Fact>]
 let ``the newest release is read from what GitHub says`` () =
-    match Upgrade.release told with
+    match Upgrade.release "dotelm-linux-x64.tar.gz" told with
     | Ok release ->
         Assert.Equal(Version(0, 2, 0), release.Version)
         Assert.Equal("https://example.org/dotelm.tar.gz", release.Address)
@@ -36,9 +37,42 @@ let ``the newest release is read from what GitHub says`` () =
 [<InlineData("tag_name", "name", "cannot be read")>]
 [<InlineData("{ \"tag_name\"", "<html>", "cannot be read")>]
 let ``a release that cannot be used is refused, with the reason`` (part: string) (instead: string) (reason: string) =
-    match Upgrade.release (told.Replace(part, instead)) with
+    match Upgrade.release "dotelm-linux-x64.tar.gz" (told.Replace(part, instead)) with
     | Ok _ -> failwith "It was taken."
     | Error problem -> Assert.Contains(reason, problem)
+
+/// A release that lacks the package for this computer must not give it that of another.
+[<Fact>]
+let ``each kind of computer takes its own package`` () =
+    let arm =
+        told.Replace("notes.txt\", \"digest\": \"sha256:00", "dotelm-linux-arm64.tar.gz\", \"digest\": \"sha256:cd34")
+    Assert.Equal(Ok "cd34", Upgrade.release "dotelm-linux-arm64.tar.gz" arm |> Result.map _.Checksum)
+    match Upgrade.release "dotelm-win-x64.zip" arm with
+    | Ok _ -> failwith "It took another one."
+    | Error problem -> Assert.Contains("has no dotelm-win-x64.zip", problem)
+
+/// Someone with a Mac can have Windows for ARM on it.
+[<Theory>]
+[<InlineData("win", Architecture.X64, "win-x64")>]
+[<InlineData("win", Architecture.Arm64, "win-x64")>]
+[<InlineData("linux", Architecture.X64, "linux-x64")>]
+[<InlineData("linux", Architecture.Arm64, "linux-arm64")>]
+[<InlineData("osx", Architecture.Arm64, "osx-arm64")>]
+let ``a computer takes the programs that it can run`` kind processor expected =
+    Assert.Equal(expected, DotElm.Programs.Bundled.systemOf kind processor)
+
+/// Windows wants it this way, and the workflow Release upgrades there. Here it shows that nothing is lost.
+[<Fact>]
+let ``a folder is moved file by file`` () =
+    inFolder (fun folder ->
+        let from, into = Path.Combine(folder, "from"), Path.Combine(folder, "into")
+        Directory.CreateDirectory(Path.Combine(from, "deep/deeper")) |> ignore
+        File.WriteAllText(Path.Combine(from, "one"), "1")
+        File.WriteAllText(Path.Combine(from, "deep/deeper/two"), "2")
+        Assert.Equal(Ok(), Upgrade.moveFiles from into |> Host.run)
+        Assert.Equal("1", File.ReadAllText(Path.Combine(into, "one")))
+        Assert.Equal("2", File.ReadAllText(Path.Combine(into, "deep/deeper/two")))
+        Assert.Empty(Directory.GetFiles(from, "*", SearchOption.AllDirectories)))
 
 /// The folder of a tool that was built here is not ours to replace.
 [<Fact>]

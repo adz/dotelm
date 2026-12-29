@@ -35,9 +35,18 @@ installing.
 ### A release
 
 Give `Directory.Build.props` the new version, and push a tag with the same one, such as `v0.1.0`.
-`.github/workflows/release.yml` then runs the tests, but for the one that needs the corpus, makes the packages for Linux
-and Windows, and asks both the same on their own systems (`scripts/answers.sh`). It publishes them when the tests pass and
-the answers are the same. Started by hand on GitHub, it does all that and publishes nothing.
+`.github/workflows/release.yml` then runs the tests, but for the one that needs the corpus. It makes the packages for
+Linux and Windows, unpacks each on its own system, asks all of them the same (`scripts/answers.sh`), and upgrades them.
+It wraps the same packages as a .NET tool (`scripts/wrap-nuget.sh`), and installs and runs that on each system too.
+It publishes them when the tests pass and the answers are the same. Started by hand on GitHub, or by
+`git push origin HEAD:try-release`, it does all that and publishes nothing.
+
+### Trying things on Windows
+
+`git push origin HEAD:try-windows` asks the questions of `scripts/windows/questions.sh` on real Windows, from Git Bash,
+PowerShell and cmd (`.github/workflows/windows.yml`). It goes on after a wrong answer, and each is told on the page of the
+run. A package whose sources did not change is used again. The same script asks a dotelm on Linux. What is found there
+gets a test, or a question in `scripts/answers.sh`, which a release has to pass.
 
 ### What each part has
 

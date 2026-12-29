@@ -205,6 +205,7 @@ moduleOf name definitions =
     , annotations = Dict.empty
     , conditions = []
     , invariants = []
+    , aliases = []
     , types =
         if name == "App" then
             [ { name = global "App" "Shelf", parameters = [], cases = [] } ]

@@ -23,9 +23,8 @@ type Release = {
 [<Literal>]
 let Newest = "https://api.github.com/repos/adz/dotelm/releases/latest"
 
-/// What scripts/package.sh makes.
-[<Literal>]
-let Package = "dotelm-linux-x64.tar.gz"
+/// What the package for this computer is called. The scripts that make them say the same.
+let package = $"dotelm-{Bundled.system}" + (if OperatingSystem.IsWindows() then ".zip" else ".tar.gz")
 
 /// The version of this tool, and the commit that a package was made from.
 let current, private commit =
@@ -39,18 +38,18 @@ let version =
     let from = commit |> Option.map (fun commit -> $" ({commit})") |> Option.defaultValue ""
     $"dotelm {current}{from} on .NET {Environment.Version}"
 
-/// Reads what GitHub says about a release.
-let release (told: string) : Result<Release, string> =
+/// Reads what GitHub says about a release, and where this package of it is.
+let release (package: string) (told: string) : Result<Release, string> =
     try
         use document = JsonDocument.Parse told
         let root = document.RootElement
         let tag = root.GetProperty("tag_name").GetString()
         let file =
             root.GetProperty("assets").EnumerateArray()
-            |> Seq.tryFind (fun asset -> asset.GetProperty("name").GetString() = Package)
+            |> Seq.tryFind (fun asset -> asset.GetProperty("name").GetString() = package)
         match Version.TryParse(tag.TrimStart 'v'), file with
         | (false, _), _ -> Error $"The newest release has the name {tag}, which is no version."
-        | _, None -> Error $"Release {tag} has no {Package}."
+        | _, None -> Error $"Release {tag} has no {package}."
         | (true, version), Some file ->
             match file.GetProperty("digest").GetString() with
             | null -> Error $"Release {tag} has no checksum, so its package is not used."
@@ -84,6 +83,24 @@ let private remove folder = flow {
     if there then do! FileSystem.deleteDirectory folder true
 }
 
+/// Moves a folder file by file. Windows does not rename a folder in which a program runs, but it does rename the files.
+let internal moveFiles (from: string) (into: string) : Flow<#IHasFileSystem, FileSystemError, unit> = flow {
+    let! files = FileSystem.getFiles from "*" SearchOption.AllDirectories
+    do!
+        files
+        |> List.ofSeq
+        |> Flow.traverse (fun file -> flow {
+            let target = Path.Combine(into, Path.GetRelativePath(from, file))
+            do! FileSystem.createDirectory (Path.GetDirectoryName target)
+            do! FileSystem.moveFile file target true
+        })
+        |> Flow.map ignore
+}
+
+let private isWindows = OperatingSystem.IsWindows()
+
+let private move from into = if isWindows then moveFiles from into else FileSystem.moveDirectory from into
+
 /// Unpacks a package beside this folder, tries it, and lets it take the folder's place. Gives what the new one says of
 /// itself. Until then the old one is whole, and when the last step fails it comes back.
 let place (folder: string) (package: string) : Flow<Host, string, string> =
@@ -97,20 +114,20 @@ let place (folder: string) (package: string) : Flow<Host, string, string> =
         do! remove fresh |> changing
         do! FileSystem.createDirectory fresh |> changing
         do!
-            Tools.run "tar" [ "-xzf"; Path.GetFullPath package; "-C"; fresh ] fresh ""
+            // That of Windows reads a zip file too.
+            Tools.run "tar" [ "-xf"; Path.GetFullPath package; "-C"; fresh ] fresh ""
             |> Flow.map ignore
             |> Flow.mapError (fun problem -> $"{package} cannot be unpacked: {reason problem}")
         let! said =
-            Tools.run (Path.Combine(unpacked, "dotelm")) [ "--version" ] fresh ""
+            Tools.run (Path.Combine(unpacked, (if isWindows then "dotelm.exe" else "dotelm"))) [ "--version" ] fresh ""
             |> Flow.mapError (fun problem -> $"The new dotelm does not run here: {reason problem}")
         do! remove old |> changing
-        do! FileSystem.moveDirectory folder old |> changing
-        do!
-            FileSystem.moveDirectory unpacked folder
-            |> Flow.recover (fun problem ->
-                FileSystem.moveDirectory old folder |> Flow.bind (fun () -> Flow.fail problem))
-            |> changing
-        do! remove old |> changing
+        let back problem = move old folder |> Flow.bind (fun () -> Flow.fail problem)
+        // File by file it can stop halfway.
+        do! (if isWindows then move folder old |> Flow.recover back else move folder old) |> changing
+        do! move unpacked folder |> Flow.recover back |> changing
+        // Windows keeps the files of this program until it ends. The next upgrade removes them.
+        do! (if isWindows then remove old |> Flow.recover (fun _ -> Flow.succeed ()) else remove old) |> changing
         do! remove fresh |> changing
         return (Text.Encoding.UTF8.GetString said).Trim()
     }
@@ -118,13 +135,13 @@ let place (folder: string) (package: string) : Flow<Host, string, string> =
 /// Downloads the newest release when it is newer than this tool.
 let private newest (folder: string) : Flow<Host, string, string> = flow {
     let! told = curl [ Newest ]
-    let! release = release told |> Flow.fromResult
+    let! release = release package told |> Flow.fromResult
     if release.Version <= current then
         return $"dotelm {current} is the newest."
     else
         Say.line $"Downloading dotelm {release.Version}."
         let! downloads = Files.temporaryDirectory "dotelm-upgrade-" |> Flow.mapError string
-        let file = Path.Combine(downloads, Package)
+        let file = Path.Combine(downloads, package)
         do! curl [ "--output"; file; release.Address ] |> Flow.map ignore
         let! bytes = FileSystem.readAllBytes file |> Flow.mapError string
         if Convert.ToHexStringLower(SHA256.HashData bytes) <> release.Checksum then
@@ -138,6 +155,9 @@ let run (arguments: string list) : int =
     let folder = Path.TrimEndingDirectorySeparator AppContext.BaseDirectory
     let work =
         match arguments with
+        // NuGet writes this file, and it alone may change what is there.
+        | _ when File.Exists(Path.Combine(folder, "DotnetToolSettings.xml")) ->
+            Flow.fail "This dotelm is a .NET tool. `dotnet tool update dotelm` puts a newer one in its place."
         // Only a package knows its commit. The folder of any other tool belongs to whoever builds it.
         | []
         | [ "--from"; _ ] when commit.IsNone ->

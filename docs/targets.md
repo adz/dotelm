@@ -38,7 +38,7 @@ Elm called from C# or F# can also be built with that project: see `ElmProject` i
 | Your own libraries with .NET code | yes | no |
 | `main` | a `Terminal.Command`, a `Task`, or what a library runs | a `Terminal.Command` |
 | Linux | tested | tested |
-| Windows | tested under Wine | no |
+| Windows | tested | no |
 | macOS | not tested | no |
 
 ## Using a library

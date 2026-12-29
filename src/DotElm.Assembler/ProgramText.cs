@@ -24,9 +24,12 @@ sealed class ClassText
     public List<Need> Needs = [];
     public List<FieldText> Fields = [];
     public List<MethodText> Methods = [];
-    public List<(string Name, MethodText Get)> Properties = [];
+    public List<PropertyText> Properties = [];
     public List<(MethodText Own, Piece Other)> Overrides = [];
 }
+
+/// <summary>One that can be set has to be, by whoever makes an object.</summary>
+readonly record struct PropertyText(string Name, MethodText Get, MethodText? Set);
 
 sealed class FieldText
 {
@@ -34,6 +37,7 @@ sealed class FieldText
     public required Piece Type;
     public required string Name;
     public string? Id;
+    public Own Own;
 }
 
 sealed class MethodText
@@ -120,6 +124,9 @@ sealed class ProgramText
             case ".field":
                 Field(rest);
                 break;
+            case ".required":
+                classes[^1].Properties[^1] = classes[^1].Properties[^1] with { Set = method };
+                break;
             case ".method":
                 Method(new Numbers(rest.Of(text)));
                 break;
@@ -148,19 +155,25 @@ sealed class ProgramText
                 method!.Names = rest;
                 break;
             case ".property":
-                classes[^1].Properties.Add((rest.Of(text).ToString(), method!));
+                classes[^1].Properties.Add(new PropertyText(rest.Of(text).ToString(), method!, null));
                 break;
             case ".overrides":
                 classes[^1].Overrides.Add((method!, rest));
                 break;
             case ".locals":
-                method!.Locals = rest;
-                method.Code = new Piece(end + 1, 0);
-                isCode = true;
+                Locals(rest, end);
                 break;
             default:
                 throw new InvalidDataException($"Unexpected in the text of a program: {line}");
         }
+    }
+
+    /// <summary>The instructions of the method follow.</summary>
+    void Locals(Piece rest, int end)
+    {
+        method!.Locals = rest;
+        method.Code = new Piece(end + 1, 0);
+        isCode = true;
     }
 
     void Need(Piece rest)

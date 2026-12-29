@@ -5,14 +5,16 @@ module Classes exposing (Request, write)
 Each class starts with `.class`, its attributes as .NET's number, how many types it is generic in, and its name. What
 follows belongs to it: `.extends`, `.implements`, `.needs` with what a type it is generic in has to be, `.field`, and
 `.method` with its attributes, how it is compiled, how many types it is generic in and its name. After a method come the
-types that it takes and returns, and its instructions, as `Instructions` has them. `.source` is the file that the lines
-of the methods after it are in.
+types that it takes and returns, and its instructions, as `Instructions` has them. `.property` makes the method before
+it the one that reads a property, and `.required` the one that sets the last property, which whoever makes an object
+has to do. Such a method returns `init`: nothing, and only a new object has it called. `.source` is the file that the
+lines of the methods after it are in.
 
 -}
 
 import Array exposing (Array)
 import Checked exposing (Constraint(..), GlobalName, ModuleId, Scheme, Type(..), TypeName, VariableInfo, typeName)
-import Core exposing (Parameter)
+import Core exposing (Parameter, RecordAlias)
 import Dict exposing (Dict)
 import Flat exposing (Method)
 import Flattening exposing (Layout)
@@ -24,10 +26,11 @@ import Set exposing (Set)
 import Syntax exposing (Range)
 
 
-{-| `roots` are what .NET code can use, and `main` is the program's value, with the type variables of its definition.
+{-| `roots` are what .NET code can use, and `aliases` the names that it may use for records. `main` is the program's
+value, with the type variables of its definition.
 -}
 type alias Request =
-    { roots : List GlobalName, main : Maybe ( GlobalName, List VariableInfo ) }
+    { roots : List GlobalName, aliases : List RecordAlias, main : Maybe ( GlobalName, List VariableInfo ) }
 
 
 type alias Env =
@@ -53,9 +56,12 @@ write :
     -> Result (List String) String
 write request outside schemes homes program =
     let
+        isOutside name =
+            Dict.member name outside.classes || isBasic name
+
         reached =
             Reached.inside
-                (\name -> Dict.member name outside.classes || isBasic name)
+                isOutside
                 (Naming.inClass outside.classes program.types Dict.empty [])
                 program.types
                 program.methods
@@ -74,26 +80,31 @@ write request outside schemes homes program =
         types =
             Set.toList reached.types |> List.filterMap (\name -> Dict.get name program.types)
 
+        -- One that the rest of the program has no classes for is in nothing that .NET code can call.
+        aliases =
+            request.aliases |> List.filter (\{ fields } -> Reached.has isOutside reached (Record fields Nothing))
+
         problems =
             Dict.keys reached.uses
                 |> List.filterMap (\view -> Dict.get view schemes |> Instructions.problem outside program.types view)
     in
     if List.isEmpty problems then
-        Ok (assembly request env reached types)
+        Ok (assembly request env reached types aliases)
 
     else
         Err problems
 
 
-assembly : Request -> Env -> Reached -> List Layout -> String
-assembly request env reached types =
+assembly : Request -> Env -> Reached -> List Layout -> List RecordAlias -> String
+assembly request env reached types aliases =
     [ Dict.toList reached.known
         |> List.map (\( text, number ) -> ".type " ++ number ++ " " ++ text)
     , Set.toList reached.labels |> List.concatMap label
     , Set.toList reached.records |> List.concatMap record
     , Instructions.write (methodText env) env.outside env.schemes env.homes env.known env.program
-        |> homeClasses env types
+        |> homeClasses env (List.map (.info >> .name) types ++ List.map .name aliases)
     , types |> List.concatMap (custom env)
+    , aliases |> List.concatMap (alias env)
     , Set.toList reached.closures
         |> List.filterMap (\id -> Dict.get id env.methods)
         |> List.concatMap (closure env 0)
@@ -328,6 +339,12 @@ record names =
     [ class 1048833 (List.length names) (recordName names), ".extends DotElm.ElmPart" ]
         ++ List.map (\one -> ".implements " ++ contract one) fields
         ++ fieldsOf 6 self fields [ "ldarg 0", "call DotElm.ElmPart::.ctor" ]
+        ++ (if List.isEmpty names then
+                []
+
+            else
+                [ ".names " ++ String.join " " names ]
+           )
         ++ same self fields
         ++ overriding "ShareParts" [] "void" (".locals " :: List.concatMap shared fields ++ [ "ret" ])
         ++ show
@@ -338,6 +355,69 @@ record names =
                 (List.indexedMap shown fields |> List.concat) ++ shownText " }"
             )
         ++ List.concatMap having fields
+
+
+{-| A type alias as .NET code sees it: a class whose properties are set by their names. It becomes the record where one
+is wanted, and is made of one, so equal records stay one class in the program.
+-}
+alias : Env -> RecordAlias -> List String
+alias env { name, parameters, fields } =
+    let
+        keys =
+            parameters |> List.map (.id >> Variable)
+
+        names =
+            inClass env keys
+
+        self =
+            Naming.className names name ++ generic (own keys)
+
+        whole =
+            recordName (Dict.keys fields) ++ generic (Dict.values fields |> List.map (typeText names))
+
+        kept fieldName =
+            self ++ "::" ++ fieldName ++ ".own"
+
+        part called takes returns =
+            method
+                { attributes = 2182, compiled = 0, count = 0, name = called, takes = takes, returns = returns }
+
+        property ( fieldName, fieldType ) =
+            let
+                kind =
+                    typeText names fieldType
+            in
+            field 1 kind (fieldName ++ ".own")
+                :: part ("get_" ++ fieldName) [] kind (".locals " :: read fieldName ++ [ "ret" ])
+                ++ (".property " ++ fieldName)
+                :: part ("set_" ++ fieldName)
+                    [ kind ]
+                    "init"
+                    [ ".names value", ".locals ", "ldarg 0", "ldarg 1", "stfld " ++ kept fieldName, "ret" ]
+                ++ [ ".required " ]
+
+        convert takes returns code =
+            method
+                { attributes = 2198
+                , compiled = 0
+                , count = 0
+                , name = "op_Implicit"
+                , takes = [ takes ]
+                , returns = returns
+                }
+                (".names record" :: ".locals " :: code ++ [ "ret" ])
+
+        read fieldName =
+            [ "ldarg 0", "ldfld " ++ kept fieldName ]
+
+        copied fieldName =
+            [ "dup", "ldarg 0", "ldfld " ++ whole ++ "::" ++ fieldName, "stfld " ++ kept fieldName ]
+    in
+    [ class 1048834 (List.length keys) (Naming.className names name) ]
+        ++ (Dict.toList fields |> List.concatMap property)
+        ++ constructor 6150 [] [ ".locals ", "ldarg 0", "call object::.ctor", "ret" ]
+        ++ convert self whole ((Dict.keys fields |> List.concatMap read) ++ [ "newobj " ++ whole ])
+        ++ convert whole self (("newobj " ++ self) :: (Dict.keys fields |> List.concatMap copied))
 
 
 
@@ -608,15 +688,15 @@ pointAt env called =
 -- MODULES
 
 
-{-| A class for each module, with its functions and values. The custom types are inside it, so a module of only types
-has one too.
+{-| A class for each module, with its functions and values. The types with a name are inside it, so a module of only
+types has one too.
 -}
-homeClasses : Env -> List Layout -> List ( ( String, String ), String ) -> List String
+homeClasses : Env -> List GlobalName -> List ( ( String, String ), String ) -> List String
 homeClasses env types written =
     let
         homes =
             types
-                |> List.map (\{ info } -> ( ( homeName info.name.home, pathOf env info.name.home ), [] ))
+                |> List.map (\{ home } -> ( ( homeName home, pathOf env home ), [] ))
                 |> Dict.fromList
     in
     written

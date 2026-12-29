@@ -982,7 +982,12 @@ exposed modules =
             in
             Set.toList exports |> List.filterMap (\name -> Dict.get name own)
     in
-    modules |> List.filter (\{ home } -> home.package == "app") |> List.concatMap published
+    modules |> List.filter isOwn |> List.concatMap published
+
+
+isOwn : Module -> Bool
+isOwn { home } =
+    home.package == "app"
 
 
 shorter : Set String -> List Module -> List Module
@@ -1042,7 +1047,15 @@ inDotNet isFinished roots main { outside } { catalog, paths, modules } =
     Flattening.flatten short catalog.contents (Dict.map arity externals) wanted
         |> finish
         |> Classes.write
-            { roots = roots, main = main |> Maybe.map (\{ name, quantified } -> ( name, quantified )) }
+            { roots = roots
+            , aliases =
+                if List.isEmpty roots then
+                    []
+
+                else
+                    modules |> List.filter isOwn |> List.concatMap .aliases
+            , main = main |> Maybe.map (\{ name, quantified } -> ( name, quantified ))
+            }
             outside
             externals
             (sourcesOf paths short)

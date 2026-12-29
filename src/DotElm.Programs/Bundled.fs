@@ -2,11 +2,24 @@ namespace DotElm.Programs
 
 open System
 open System.IO
+open System.Runtime.InteropServices
 
 /// Finds a program that ships beside the tool: the environment variable overrides; otherwise the one
 /// copy in the repository root's tools folder is used (walking up from the running assembly), then the
 /// copy a publish places beside the tool, then the bare name on PATH.
 module Bundled =
+    /// Which of the programs that a package brings a computer runs, as .NET names systems. Windows on ARM, as on a Mac
+    /// with an Apple chip, runs those for x64.
+    let systemOf (kind: string) (processor: Architecture) =
+        if kind = "win" then "win-x64" else $"{kind}-{(string processor).ToLowerInvariant()}"
+
+    let system =
+        let kind =
+            if OperatingSystem.IsWindows() then "win"
+            elif OperatingSystem.IsMacOS() then "osx"
+            else "linux"
+        systemOf kind RuntimeInformation.OSArchitecture
+
     let find (overridePath: string option) (folder: string) (file: string) =
         match overridePath with
         | None ->

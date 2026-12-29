@@ -17,17 +17,23 @@ building it for .NET.
 
 ## Set up
 
-You need 64-bit Linux and .NET 10 or 11: the SDK, or at least its ASP.NET Core runtime. A package for
-[Windows](#on-windows) can be made too. Other systems are not tested,
-and there is no release to download yet, so you make the package from this repository. That needs:
+dotelm runs on Linux and Windows. All it needs there is .NET 10 or 11: the SDK, or at least its ASP.NET Core runtime.
 
-- the .NET SDK that `global.json` names
-- gcc or clang
-- a few minutes, and a connection to download the pinned z3 prover, whose SHA-256 sum is checked
+| System | From | Package |
+| --- | --- | --- |
+| Linux on x64 | Debian 12, Ubuntu 22.04 | `dotelm-linux-x64.tar.gz` |
+| Linux on arm64 | the same; proving needs Debian 13 or Ubuntu 24.04 | `dotelm-linux-arm64.tar.gz` |
+| Windows on x64 | Windows 10 | `dotelm-win-x64.zip` |
 
-```bash
-scripts/install.sh
-```
+**There is no release to download yet.** Until there is, somebody makes the package from this repository, and the others
+[unpack it](#on-another-computer) or [use NuGet](#with-nuget-one-version-for-each-project). Later a package comes with
+its SHA-256 sum on the page of the release, and `dotelm upgrade` puts a newer one in its place.
+
+### Making it from this repository
+
+Whoever only uses dotelm can skip this. On Linux you need the .NET SDK that `global.json` names, gcc or clang, and a
+connection for the pinned z3 prover, whose SHA-256 sum is checked. With [zig](https://ziglang.org/download) the compiler
+gets a tenth faster. `scripts/install.sh` then makes dotelm and installs it for you alone, in a few minutes.
 
 | To do this | Run |
 | --- | --- |
@@ -41,6 +47,21 @@ scripts/install.sh
 
 `upgrade` unpacks the new one and tries it first, so the old one stays when something is wrong.
 
+### With NuGet, one version for each project
+
+`scripts/nuget.sh` makes dotelm as a .NET tool for this computer, in `artifacts/nuget`, and publishes nothing. It needs
+the .NET SDK 10 or later, also where the tool is used. What is in it is the same as in the package above.
+
+| To do this | Run |
+| --- | --- |
+| Make it, and name its version in the `dotnet-tools.json` of a project | `scripts/nuget.sh ../shop` |
+| Make it for Windows too, on Linux with zig | `scripts/nuget.sh --windows` |
+| Use that version, in the folder of the project | `dotnet dotelm check --project .` |
+| Have a command that starts sooner, in a folder of your choice | `dotnet tool install dotelm --tool-path DIR --version VERSION --add-source artifacts/nuget` |
+
+`dotnet dotelm` starts the .NET SDK first, which takes a tenth of a second longer each time. That does not matter in a
+build, and does while you work. NuGet puts a newer version in its place, not `dotelm upgrade`.
+
 ### On another computer
 
 The package holds one folder with the compiler, the prover and the libraries. Nothing is built there. Unpack it
@@ -51,18 +72,19 @@ tar -xzf dotelm-linux-x64.tar.gz -C ~/.local/share
 ln -s ~/.local/share/dotelm/dotelm ~/.local/bin/dotelm
 ```
 
-Its C library (glibc) has to be at least as new as where the package was made, so an old system may refuse it.
+A Linux package that you made yourself is for systems like yours: the C library (glibc) has to be at least as new, and one
+made on NixOS runs only there. Those that GitHub makes are for all systems in the table above.
 
 ### On Windows
 
 `scripts/package-windows.sh` makes `artifacts/dotelm-win-x64.zip` on Linux, with [zig](https://ziglang.org/download). Unpack
 it anywhere on 64-bit Windows, put its folder on the PATH, and use `dotelm` as on Linux. It needs .NET 10 or 11 and no C
-compiler. So far it is only tested under Wine, with Microsoft's own .NET for Windows, and not on a real one.
+compiler. Each release is tried on a real one.
 
 What is different there:
 
 - No checker stays in the background, so `dotelm check` begins anew each time.
-- `dotelm upgrade` and `dotelm build --target c` are for Linux.
+- `dotelm build --target c` is for Linux.
 
 ### What else you need
 
