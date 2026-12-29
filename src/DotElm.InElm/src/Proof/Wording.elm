@@ -146,7 +146,9 @@ untested owner definition function example =
     in
     { refuted
         | hint =
-            "Test the results from " ++ functions ++ " before this rule depends on them, and say what happens otherwise."
+            "Test the results from "
+                ++ functions
+                ++ " before this rule depends on them, and say what happens otherwise."
     }
 
 

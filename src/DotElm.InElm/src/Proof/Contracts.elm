@@ -1229,16 +1229,20 @@ givesItems { quantified, body } =
             Set.member id (Types.mentioned kind Set.empty)
     in
     case ( parameters, List.reverse parameters ) of
-        ( (Checked.Function (Checked.Variable id) made) :: rest, (Checked.Named list [ Checked.Variable item ]) :: _ ) ->
+        ( (Checked.Function (Checked.Variable id) made) :: rest, last :: _ ) ->
             let
                 between =
                     List.take (List.length rest - 1) rest
+
+                isListOfThose =
+                    case last of
+                        Checked.Named list [ Checked.Variable item ] ->
+                            list.name == "List" && list.home.name == [ "List" ] && item == id
+
+                        _ ->
+                            False
             in
-            let
-                isList =
-                    list.name == "List" && list.home.name == [ "List" ]
-            in
-            if isList && item == id && isFree id && not (List.any (mentions id) (made :: between)) then
+            if isListOfThose && isFree id && not (List.any (mentions id) (made :: between)) then
                 List.length parameters
 
             else

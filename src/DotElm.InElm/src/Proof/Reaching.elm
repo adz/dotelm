@@ -204,7 +204,9 @@ inExpression world inputs owner depth (Expr kind site form) walk =
                     Ok ( 1, walk )
 
                 else
-                    Unsupported ("a check does not run the foreign function " ++ view) |> Stop owner site (Just view) |> Err
+                    Unsupported ("a check does not run the foreign function " ++ view)
+                        |> Stop owner site (Just view)
+                        |> Err
 
             _ ->
                 Core.children form |> inAll world inputs owner depth ( 1, walk )
