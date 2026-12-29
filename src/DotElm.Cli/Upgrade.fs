@@ -156,7 +156,7 @@ let run (arguments: string list) : int =
     let work =
         match arguments with
         // NuGet writes this file, and it alone may change what is there.
-        | _ when File.Exists(Path.Combine(folder, "DotnetToolSettings.xml")) ->
+        | _ when Files.exists (Path.Combine(folder, "DotnetToolSettings.xml")) ->
             Flow.fail "This dotelm is a .NET tool. `dotnet tool update dotelm` puts a newer one in its place."
         // Only a package knows its commit. The folder of any other tool belongs to whoever builds it.
         | []
