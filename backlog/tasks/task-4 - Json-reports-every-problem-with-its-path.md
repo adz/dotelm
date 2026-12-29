@@ -1,13 +1,13 @@
 ---
 id: TASK-4
 title: Json reports every problem with its path
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-29T12:11:10Z'
+updated_date: '2026-12-29T12:17:22Z'
 field_updated_at:
-  status: '2026-12-29T12:11:03.092Z'
-  content: '2026-12-29T12:11:10.394Z'
+  status: '2026-12-29T12:17:22.404Z'
+  content: '2026-12-29T12:17:22.404Z'
 labels:
   - json
 milestone: m-0
@@ -23,6 +23,9 @@ workflow_history:
     checked: {ac: [1]}
   - at: '2026-12-29T12:11:10Z'
     checked: {ac: [2]}
+  - at: '2026-12-29T12:17:22Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -36,3 +39,9 @@ Json reports only the first problem. After a failure it should walk again and re
 - [x] #1 One failed decode lists every problem, not only the first
 - [x] #2 Each problem names its path in the JSON
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Json.readAll gives every problem with its path; docs/deriving.md describes it.
+<!-- SECTION:FINAL_SUMMARY:END -->
