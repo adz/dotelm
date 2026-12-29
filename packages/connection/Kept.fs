@@ -15,7 +15,7 @@ type IKept =
         patience: TimeSpan *
         request: byte array *
         meaning: (byte array -> Microsoft.FSharp.Core.Result<'A, string> option) ->
-            Flow<unit, string, 'A>
+            Flow<World, string, 'A>
 
 /// The work that belongs to one connection. It lives on its own, and not only as long as the task that first needed it.
 type private Life = { Stop: Deferred<Axial.Never, unit>; Over: Deferred<exn, Exit<unit, Axial.Never>> }
@@ -58,10 +58,13 @@ module private Living =
         let! stop = Deferred.make ()
         let! opened = Deferred.make ()
         let! bytes = Queue.unbounded ()
+        let! clock = Clock.service
         // It has a scope of its own: that of this task ends with the task, and would close the connection.
         let! over =
             living network host port bytes opened
             |> Flow.race (Deferred.await stop)
+            // Work that is started like this has the real clock, unless it gets the one of the program.
+            |> Flow.withClock clock
             |> Flow.startTask ()
             |> Deferred.fromTask
         let life = { Stop = stop; Over = over }
@@ -121,7 +124,8 @@ type private Way(network: INetwork, host: string, port: int, turn: FlowSemaphore
             | Exit.Success _ -> Flow.succeed ()
             // The rest of a late answer must not be taken for the next one.
             | Exit.Failure _ -> close ())
-        |> Semaphore.withPermit turn
+        |> Flow.localEnv ignore
+        |> fun asking -> Flows.InTurn(turn, asking)
 
     member _.Close() = close ()
 
@@ -173,6 +177,5 @@ type Keeper =
             | Some reason -> Flow.fail reason
             | None ->
                 Flow.envWith (fun (world: World) -> world.Get<IKept>())
-                |> Flow.bind (fun kept ->
-                    kept.Ask(host, int port, Limits.time limit, Array.map byte request, means) |> Flow.localEnv ignore)
+                |> Flow.bind (fun kept -> kept.Ask(host, int port, Limits.time limit, Array.map byte request, means))
         )

@@ -22,17 +22,22 @@ let ``conditions leave every instruction of what only Elm calls unchanged`` () =
                         metadata.GetString method.Name,
                         reader.GetMethodBody(method.RelativeVirtualAddress).GetILBytes() |> Array.toList
         ]
-    let plain =
-        image [
-            source
-                "M"
-                "module M exposing (Account, made)\ntype Account = Account Int\nkeep : Int -> Account\nkeep number = Account number\nmade : List Int -> Account\nmade numbers = keep (List.length numbers)"
-        ]
+    let head = "module M exposing (Account, made)\ntype Account = Account Int\n"
+    let keep = "keep : Int -> Account\nkeep number =\n"
+    let made = "    Account number\nmade : List Int -> Account\nmade numbers =\n"
+    let last = "    keep (List.length numbers)"
+    let plain = image [ source "M" (head + keep + made + last) ]
     let conditioned =
         image [
             source
                 "M"
-                "module M exposing (Account, made)\ntype Account = Account Int\ninvariant (Account number) -> number >= 0\nkeep : Int -> Account\nkeep number =\n    requires number >= 0\n    ensures result == Account number\n    Account number\nmade : List Int -> Account\nmade numbers =\n    ensures result == keep (List.length numbers)\n    keep (List.length numbers)"
+                (head
+                 + "invariant (Account number) -> number >= 0\n"
+                 + keep
+                 + "    requires number >= 0\n    ensures result == Account number\n"
+                 + made
+                 + "    ensures result == keep (List.length numbers)\n"
+                 + last)
         ]
     Assert.Equal<(string * byte list) list>(instructions plain, instructions conditioned)
 

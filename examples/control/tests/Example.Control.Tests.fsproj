@@ -11,6 +11,7 @@
     <Compile Include="AskingTests.fs" />
     <Compile Include="LogicTests.fs" />
     <Compile Include="JobsTests.fs" />
+    <Compile Include="JobsStormTests.fs" />
     <Compile Include="QueueStormTests.fs" />
     <Compile Include="ControlStormTests.fs" />
     <Compile Include="QuestionStormTests.fs" />
