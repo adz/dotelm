@@ -114,8 +114,8 @@ public sealed partial class SystemTerminal(string[] arguments) : ITerminal, IDis
     }
 }
 
-// The one who started the program may have opened the pipe for overlapped work, as Git Bash does. FileStream refuses that,
-// or ties the pipe to this process, and the next program with the same pipe could not write.
+// Whoever started the program may have opened the pipe for overlapped work, as Git Bash does. FileStream refuses that, or
+// ties the pipe to this process, and the next program with the same pipe could not write.
 sealed partial class WindowsOutput(int which) : Stream
 {
     readonly nint handle = GetStdHandle(which);
