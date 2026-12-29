@@ -20,7 +20,7 @@ static char* whole_path(const char* path) {
 
 static int can_run(const char* path) {
   struct stat about;
-  return !stat(path, &about) && S_ISREG(about.st_mode) && about.st_mode & 0111;
+  return !stat(path, &about) && S_ISREG(about.st_mode) && !access(path, X_OK);
 }
 
 // Gives 0 and why there is none.

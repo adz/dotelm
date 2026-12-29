@@ -3,14 +3,25 @@ namespace DotElm.ChildProcess
 
 open System
 open System.IO
+open System.Runtime.InteropServices
 open System.Text
 open Axial
+open Axial.FileSystem
 open Axial.Process
 open DotElm
 open DotElm.Core
 
 [<assembly: ElmPackage("dotelm/child-process@1.0.0")>]
 do ()
+
+/// What starts programs, and the files that they are looked for in.
+type Starter = {
+    Process: IProcess
+    FileSystem: IFileSystem
+} with
+
+    interface IHasProcess with
+        member starter.Process = starter.Process
 
 /// Where a program is. .NET also looks in the working folder, which anyone may have written to.
 module private Lookup =
@@ -25,50 +36,52 @@ module private Lookup =
     let private scripts = [ ".cmd"; ".bat" ]
     let private programs = [ ".exe"; ".com" ]
 
-    let private onWindows (name: string) =
+    let private onWindows (files: IFileSystem) (name: string) =
         let endings =
             (Environment.GetEnvironmentVariable "PATHEXT" |> Option.ofObj |> Option.defaultValue ".COM;.EXE;.BAT;.CMD")
                 .Split(';', StringSplitOptions.RemoveEmptyEntries)
             |> List.ofArray
             |> List.filter (fun ending -> hasEnding ending (programs @ scripts))
         let candidates (start: string) = [
-            if hasEnding start (programs @ scripts) then
-                yield start
+            if hasEnding start (programs @ scripts) then yield start
             for ending in endings do
                 yield start + ending
         ]
         let isPath = name.IndexOfAny [| '/'; '\\'; ':' |] >= 0
         let found =
             if isPath then
-                candidates (Path.GetFullPath name) |> List.tryFind File.Exists
+                candidates (Path.GetFullPath name) |> List.tryFind files.FileExists
             else
                 folders ()
                 |> Seq.collect (fun folder -> candidates (Path.GetFullPath(Path.Combine(folder, name))))
-                |> Seq.tryFind File.Exists
+                |> Seq.tryFind files.FileExists
         match found with
         | Some path when hasEnding path scripts -> Error $"{path} is a script. Name the program that it starts."
         | Some path -> Ok path
         | None when isPath -> Error "there is no such program"
         | None -> Error "there is no such program in the folders of PATH"
 
-    let private canRun (path: string) =
-        let anyone = UnixFileMode.UserExecute ||| UnixFileMode.GroupExecute ||| UnixFileMode.OtherExecute
-        File.Exists path && File.GetUnixFileMode path &&& anyone <> UnixFileMode.None
+    [<DllImport("libc", EntryPoint = "access")>]
+    extern int private access([<MarshalAs(UnmanagedType.LPUTF8Str)>] string path, int what)
 
-    let private onUnix (name: string) =
+    let private canRun (files: IFileSystem) (path: string) =
+        let toRun = 1
+        files.FileExists path && access (path, toRun) = 0
+
+    let private onUnix (files: IFileSystem) (name: string) =
         if name.Contains '/' then
             let path = Path.GetFullPath name
-            if canRun path then Ok path
-            elif File.Exists path then Error "it may not be run"
+            if canRun files path then Ok path
+            elif files.FileExists path then Error "it may not be run"
             else Error "there is no such program"
         else
             folders ()
             |> Seq.map (fun folder -> Path.GetFullPath(Path.Combine(folder, name)))
-            |> Seq.tryFind canRun
+            |> Seq.tryFind (canRun files)
             |> Option.map Ok
             |> Option.defaultValue (Error "there is no such program in the folders of PATH")
 
-    let find name = if OperatingSystem.IsWindows() then onWindows name else onUnix name
+    let find files name = if OperatingSystem.IsWindows() then onWindows files name else onUnix files name
 
 module private Failures =
     let failure (kind: string) (reason: string) = ElmTuple<string, string>(kind, reason)
@@ -97,7 +110,7 @@ type private Limits = {
 type Raw =
     [<AddsServices>]
     static member Services(services: Services) =
-        services.With<IProcess>(ProcessHostEnvironment.live.Process)
+        services.With<Starter>({ Process = ProcessHostEnvironment.live.Process; FileSystem = FileSystem.live })
 
     static member private Command(program: string, arguments, folder: Maybe<string>, variables: ElmList<string>) =
         let start = Process.commandArgs program arguments
@@ -110,6 +123,18 @@ type Raw =
             match variable.IndexOf '=' with
             | -1 -> Process.removeEnvironment variable command
             | split -> Process.environment variable[.. split - 1] variable[split + 1 ..] command)
+
+    static member private Limits(given: ElmList<int64>) =
+        match given.ToArray() with
+        | [| timeout; overall; keptOutput; keptErrors; mostOutput; mostErrors |] -> {
+            Timeout = timeout
+            Overall = overall
+            KeptOutput = keptOutput
+            KeptErrors = keptErrors
+            MostOutput = mostOutput
+            MostErrors = mostErrors
+          }
+        | others -> invalidArg (nameof given) $"{others.Length} limits in place of 6"
 
     static member private Limited(limits: Limits, command) =
         let time (milliseconds: int64) = TimeSpan.FromMilliseconds(float (min milliseconds 1_000_000_000L))
@@ -130,40 +155,25 @@ type Raw =
     static member private Captured(captured: CapturedOutput) =
         ElmTuple<Bytes, bool>(Bytes(ReadOnlyMemory captured.Bytes), captured.Truncated)
 
-    [<Elm("ChildProcess.Raw.run"); Needs(typeof<IProcess>)>]
+    [<Elm("ChildProcess.Raw.run"); Needs(typeof<Starter>)>]
     static member Run
-        (
-            words: ElmList<string>,
-            folder: Maybe<string>,
-            variables: ElmList<string>,
-            input: Bytes,
-            limits: ElmList<int64>
-        ) =
+        (words: ElmList<string>, place: Maybe<string>, changes: ElmList<string>, input: Bytes, limits: ElmList<int64>) =
         let work = flow {
-            let! processes = Flow.envWith (fun (world: World) -> world.Get<IProcess>())
+            let! starter = Flow.envWith (fun (world: World) -> world.Get<Starter>())
             let words = words.ToArray() |> List.ofArray
-            let! program = Lookup.find words.Head |> Flow.fromResult |> Flow.mapError (Failures.failure "StartFailed")
-            match folder with
-            | :? Maybe<string>.Just as just when not (Directory.Exists just.Item0) ->
+            let! program =
+                Lookup.find starter.FileSystem words.Head
+                |> Flow.fromResult
+                |> Flow.mapError (Failures.failure "StartFailed")
+            match place with
+            | :? Maybe<string>.Just as just when not (starter.FileSystem.DirectoryExists just.Item0) ->
                 return! Flow.fail (Failures.failure "StartFailed" $"there is no folder {just.Item0}")
             | _ -> ()
-            let limits =
-                match limits.ToArray() with
-                | [| timeout; overall; keptOutput; keptErrors; mostOutput; mostErrors |] -> {
-                    Timeout = timeout
-                    Overall = overall
-                    KeptOutput = keptOutput
-                    KeptErrors = keptErrors
-                    MostOutput = mostOutput
-                    MostErrors = mostErrors
-                  }
-                | others -> invalidOp $"{others.Length} limits in place of 6"
             let command =
-                Raw.Command(program, words.Tail, folder, variables)
-                |> Process.stdinFromBytes (input.Memory.ToArray())
+                Raw.Command(program, words.Tail, place, changes) |> Process.stdinFromBytes (input.Memory.ToArray())
             let! result =
-                Process.toFlow (Raw.Limited(limits, command))
-                |> Flow.localEnv (fun _ -> { new IHasProcess with member _.Process = processes })
+                Process.toFlow (Raw.Limited(Raw.Limits limits, command))
+                |> Flow.localEnv (fun _ -> starter)
                 // Which codes are a success is decided in Elm.
                 |> Flow.foldFlow Flow.succeed (function
                     | ProcessError.StageFailed found -> Flow.succeed found.Result
