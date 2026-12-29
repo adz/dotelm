@@ -159,16 +159,24 @@ jobs:
           }
           trap '[ $? = 0 ] || tell' EXIT
           {
-            mkdir installed
             case "$PACKAGE" in
-            *.zip) 7z x -y -oinstalled "packages/$PACKAGE" ;;
-            *) tar -xzf "packages/$PACKAGE" -C installed ;;
+            *.zip)
+              DOTELM_PREFIX="$(cygpath -wa .)\installed" DOTELM_PACKAGE="$(cygpath -wa "packages/$PACKAGE")" \
+                powershell -NoProfile -ExecutionPolicy Bypass -File scripts/get.ps1
+              ;;
+            *)
+              DOTELM_PREFIX="$PWD/prefix" scripts/get.sh "packages/$PACKAGE"
+              ln -s prefix/share installed
+              ;;
             esac
-            ls installed/dotelm
           } >told.txt 2>&1
           scripts/answers.sh "$RUNNER_TEMP/work" "$PWD/installed/dotelm/dotelm" >"answers-$NAME.txt" 2>>told.txt
           cat "answers-$NAME.txt"
           grep -q "With delivery: 4700 cents" "answers-$NAME.txt"
+          # A package takes the place of the one that runs, and the new one works.
+          installed/dotelm/dotelm upgrade --from "packages/$PACKAGE" >>told.txt 2>&1
+          installed/dotelm/dotelm new "$RUNNER_TEMP/after" >>told.txt 2>&1
+          installed/dotelm/dotelm run --project "$RUNNER_TEMP/after" -- 4200 2>>told.txt | grep -q "With delivery: 4700 cents"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: answers-${{ matrix.name }}

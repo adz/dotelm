@@ -10,11 +10,7 @@ and to get an answer matters most, then the speed of programs.
 ## Next, in this order
 
 1. **dotelm on the computers that people have,** installed, used and upgraded in the same way on each:
-   - *Linux as old as Debian 12, on x64 and arm64.* The compiler is made with Zig for an old C library, and z3 comes from
-     its package for Python, which is made for one too. z3 for arm64 needs a C library of 2.38, so proving needs Debian 13
-     or Ubuntu 24.04 there.
-   - *Windows 10 and later, on x64.* It works, and is tried on a real one ([acceptance.md](acceptance.md#trying-things-on-windows)).
-     `upgrade` and one command to install are missing.
+   - *Proving on Debian 12 on arm64.* The z3 for it needs a C library of 2.38. **Open:** is anybody there who proves?
    - *Windows 7.* dotelm itself cannot run there, as .NET 10 does not. What it makes has to: a library for a program on
      .NET 8, on x64 and x86. Microsoft supports no .NET on it, so this is tried and not promised.
    - *A NuGet package, `DotElm.Build`,* with the compiler for each of these systems. A C# or F# solution refers to it, and

@@ -17,9 +17,20 @@ building it for .NET.
 
 ## Set up
 
-You need 64-bit Linux and .NET 10 or 11: the SDK, or at least its ASP.NET Core runtime. A package for
-[Windows](#on-windows) can be made too. Other systems are not tested,
-and there is no release to download yet, so you make the package from this repository. That needs:
+You need .NET 10 or 11, the SDK or at least its ASP.NET Core runtime, on one of these:
+
+| System | From | Install the newest release |
+| --- | --- | --- |
+| Linux on x64 | Debian 12, Ubuntu 22.04 | `curl -fsSL https://raw.githubusercontent.com/adz/dotelm/main/scripts/get.sh \| bash` |
+| Linux on arm64 | the same; proving needs Debian 13 or Ubuntu 24.04 | the same |
+| Windows on x64 | Windows 10 | `irm https://raw.githubusercontent.com/adz/dotelm/main/scripts/get.ps1 \| iex` in PowerShell |
+
+**There is no release yet.** Until there is, give `scripts/get.sh` a package as its argument, or name it in
+`DOTELM_PACKAGE` for `get.ps1`. `dotelm upgrade` puts a newer one in its place, on all three.
+
+### From this repository
+
+That needs:
 
 - the .NET SDK that `global.json` names
 - gcc or clang
@@ -51,7 +62,8 @@ tar -xzf dotelm-linux-x64.tar.gz -C ~/.local/share
 ln -s ~/.local/share/dotelm/dotelm ~/.local/bin/dotelm
 ```
 
-Its C library (glibc) has to be at least as new as where the package was made, so an old system may refuse it.
+A package that you made yourself needs a C library (glibc) at least as new as where you made it. Those of a release are
+made on Ubuntu 22.04.
 
 ### On Windows
 
@@ -62,7 +74,7 @@ compiler. Each release is tried on a real one.
 What is different there:
 
 - No checker stays in the background, so `dotelm check` begins anew each time.
-- `dotelm upgrade` and `dotelm build --target c` are for Linux.
+- `dotelm build --target c` is for Linux.
 
 ### What else you need
 
