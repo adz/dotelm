@@ -45,8 +45,8 @@ Fewer lines must not make the differences between two versions larger:
 
 ## Before it can be used
 
-- **Comments between conditions.** A file with a comment between two `ensures` is skipped today, because the comment would
-  be lost. Such a file gets neither layout until the formatter can place it.
+- **Comments between conditions.** A file with a comment between two `ensures` is skipped today, because the comment
+  would be lost. Such a file gets neither layout until the formatter can place it.
 - **The test against elm-format** stays for `elm-compat`. `compact` needs its own, also that going to `compact` and back
   gives the same program and comments.
 - **Editors and agents** have to get the layout of the project from every way in: the command, `--stdin`, the editor and
@@ -60,5 +60,5 @@ Fewer lines must not make the differences between two versions larger:
   second needs a width, and then a longer name can change the layout of a line.
 - Whether long branches, such as those of a state machine, are still easy to tell apart without an empty line. Try it on
   real files first.
-- Whether this repository changes to `compact`. That touches nearly every Elm file outside `vendor/` at once, so it needs a
-  moment without other open work.
+- Whether this repository changes to `compact`. That touches nearly every Elm file outside `vendor/` at once, so it needs
+  a moment without other open work.
