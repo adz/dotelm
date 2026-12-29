@@ -1,8 +1,10 @@
 module Message exposing
     ( Reader, Problem, whole, arriving, explain
     , unsigned, signed, Order(..), exactly, range, oneOf, repeat, untilEnd, sized, choose, position, checksum
+    , digits, digitsUpTo, optionalDigits, followedBy, Marks, framed
     , map, andThen, succeed, fail
     , Writer, write, writeUnsigned, writeSigned, writeAll, writeAround, writeChecksum
+    , writeDigits, writeDigitsUpTo, writeOptionalDigits, writeFramed
     )
 
 {-| Reads and writes messages of bytes. `dotelm messages` makes a module from a grammar, and that module uses this one.
@@ -18,6 +20,11 @@ module Message exposing
 @docs unsigned, signed, Order, exactly, range, oneOf, repeat, untilEnd, sized, choose, position, checksum
 
 
+# Numbers written as text, and marks around a message
+
+@docs digits, digitsUpTo, optionalDigits, followedBy, Marks, framed
+
+
 # Putting readers together
 
 @docs map, andThen, succeed, fail
@@ -26,8 +33,11 @@ module Message exposing
 # Writing
 
 @docs Writer, write, writeUnsigned, writeSigned, writeAll, writeAround, writeChecksum
+@docs writeDigits, writeDigitsUpTo, writeOptionalDigits, writeFramed
 
 -}
+
+import Bitwise
 
 
 {-| Reads a value from bytes. Each byte is a number from 0 to 255.
@@ -320,6 +330,262 @@ checksum field count order make from =
         )
 
 
+{-| A number of exactly so many digits, written as text: `0042`.
+-}
+digits : String -> Int -> Reader Int
+digits field count =
+    Reader (\place -> digitsFrom field count count 0 place)
+
+
+{-| A number of one digit or more, but at most so many. It ends where no digit follows.
+-}
+digitsUpTo : String -> Int -> Reader Int
+digitsUpTo field most =
+    Reader (\place -> digitsFrom field 1 most 0 place)
+
+
+{-| The same, or `Nothing` where there is no digit at all.
+-}
+optionalDigits : String -> Int -> Reader (Maybe Int)
+optionalDigits field most =
+    Reader
+        (\place ->
+            case place.left of
+                byte :: _ ->
+                    if isDigit byte then
+                        case digitsUpTo field most of
+                            Reader reader ->
+                                case reader place of
+                                    Found value next ->
+                                        Found (Just value) next
+
+                                    Short problem ->
+                                        Short problem
+
+                                    Wrong problem ->
+                                        Wrong problem
+
+                    else
+                        Found Nothing place
+
+                [] ->
+                    Short { field = field, at = place.at, found = "the end" }
+        )
+
+
+{-| At least so many digits more, and at most so many.
+-}
+digitsFrom : String -> Int -> Int -> Int -> Place -> Reading Int
+digitsFrom field least most sum place =
+    if most <= 0 then
+        Found sum place
+
+    else
+        case place.left of
+            byte :: rest ->
+                if isDigit byte then
+                    digitsFrom field
+                        (least - 1)
+                        (most - 1)
+                        (sum * 10 + byte - 48)
+                        { place | at = place.at + 1, left = rest }
+
+                else if least <= 0 then
+                    Found sum place
+
+                else
+                    Wrong { field = field, at = place.at, found = shown byte }
+
+            [] ->
+                Short { field = field, at = place.at, found = "the end" }
+
+
+isDigit : Int -> Bool
+isDigit byte =
+    byte >= 48 && byte <= 57
+
+
+{-| A byte as a character, when it is one that can be seen.
+-}
+shown : Int -> String
+shown byte =
+    if byte > 32 && byte < 127 then
+        "`" ++ String.fromChar (Char.fromCode byte) ++ "`"
+
+    else
+        String.fromInt byte
+
+
+{-| Something that always has these bytes right behind it.
+-}
+followedBy : String -> List Int -> Reader value -> Reader value
+followedBy field bytes reader =
+    reader |> andThen (\value -> Reader (\place -> marked field bytes place |> giving value))
+
+
+giving : value -> Reading () -> Reading value
+giving value reading =
+    case reading of
+        Found () place ->
+            Found value place
+
+        Short problem ->
+            Short problem
+
+        Wrong problem ->
+            Wrong problem
+
+
+marked : String -> List Int -> Place -> Reading ()
+marked field bytes place =
+    case ( bytes, place.left ) of
+        ( [], _ ) ->
+            Found () place
+
+        ( _, [] ) ->
+            Short { field = field, at = place.at, found = "the end" }
+
+        ( byte :: others, next :: rest ) ->
+            if byte == next then
+                marked field others { place | at = place.at + 1, left = rest }
+
+            else
+                Wrong { field = field, at = place.at, found = shown next }
+
+
+{-| The bytes that a frame starts and ends with, and how many it may have in between. Each of the `escaped` bytes gets
+the byte `with` in front of it, or else is there twice. It is changed with `xor` too, which is 0 for no change.
+-}
+type alias Marks =
+    { starts : List Int, ends : List Int, most : Int, escaped : List Int, with : Maybe Int, xor : Int }
+
+
+{-| Something between marks. It is read when all of it is there, without what escaping added.
+-}
+framed : Marks -> Reader value -> Reader value
+framed marks (Reader reader) =
+    Reader
+        (\place ->
+            case marked "start" marks.starts place of
+                Found () next ->
+                    case unescaped marks [] 0 next of
+                        Found inside end ->
+                            case reader (start inside) of
+                                Found value last ->
+                                    if List.isEmpty last.left then
+                                        Found value end
+
+                                    else
+                                        Wrong
+                                            { field = "end"
+                                            , at = next.at + wireLength marks inside last.at
+                                            , found = tooMany last.left
+                                            }
+
+                                Short problem ->
+                                    Wrong { problem | at = next.at + wireLength marks inside problem.at }
+
+                                Wrong problem ->
+                                    Wrong { problem | at = next.at + wireLength marks inside problem.at }
+
+                        Short problem ->
+                            Short problem
+
+                        Wrong problem ->
+                            Wrong problem
+
+                Short problem ->
+                    Short problem
+
+                Wrong problem ->
+                    Wrong problem
+        )
+
+
+{-| The bytes up to the end mark, as they were before they were escaped.
+-}
+unescaped : Marks -> List Int -> Int -> Place -> Reading (List Int)
+unescaped marks inside count place =
+    case marked "end" marks.ends place of
+        Found () next ->
+            Found (List.reverse inside) next
+
+        Short problem ->
+            if count > marks.most then
+                Wrong { field = "end", at = place.at, found = "more than fits" }
+
+            else
+                Short problem
+
+        Wrong _ ->
+            case place.left of
+                byte :: rest ->
+                    if count >= marks.most then
+                        Wrong { field = "end", at = place.at, found = "more than fits" }
+
+                    else if isEscape marks byte then
+                        case rest of
+                            next :: others ->
+                                if meansAByte marks byte next then
+                                    unescaped marks
+                                        (Bitwise.xor marks.xor next :: inside)
+                                        (count + 2)
+                                        { place | at = place.at + 2, left = others }
+
+                                else
+                                    Wrong { field = "escape", at = place.at + 1, found = shown next }
+
+                            [] ->
+                                Short { field = "end", at = place.at + 1, found = "the end" }
+
+                    else if List.member byte marks.escaped then
+                        Wrong { field = "escape", at = place.at, found = shown byte }
+
+                    else
+                        unescaped marks (byte :: inside) (count + 1) { place | at = place.at + 1, left = rest }
+
+                [] ->
+                    Short { field = "end", at = place.at, found = "the end" }
+
+
+isEscape : Marks -> Int -> Bool
+isEscape marks byte =
+    case marks.with of
+        Just before ->
+            byte == before
+
+        Nothing ->
+            List.member byte marks.escaped
+
+
+{-| Whether this byte stands for another one behind the escape byte.
+-}
+meansAByte : Marks -> Int -> Int -> Bool
+meansAByte marks before byte =
+    case marks.with of
+        Just _ ->
+            List.member (Bitwise.xor marks.xor byte) marks.escaped
+
+        Nothing ->
+            byte == before
+
+
+escape : Marks -> Int -> List Int
+escape marks byte =
+    if List.member byte marks.escaped then
+        [ Maybe.withDefault byte marks.with, Bitwise.xor marks.xor byte ]
+
+    else
+        [ byte ]
+
+
+{-| How many bytes the first ones take when they are escaped.
+-}
+wireLength : Marks -> List Int -> Int -> Int
+wireLength marks bytes count =
+    bytes |> List.take count |> List.concatMap (escape marks) |> List.length
+
+
 {-| Looks at a number, and goes on with the reader for it.
 -}
 choose : String -> (Int -> Maybe (Reader value)) -> Reader Int -> Reader value
@@ -483,3 +749,66 @@ writeChecksum field count order make parts =
 
         problem ->
             problem
+
+
+{-| A number as text, with zeros in front of it up to so many digits.
+-}
+writeDigits : String -> Int -> (Int -> Bool) -> Int -> Writer
+writeDigits field count isRight value =
+    write field
+        (value >= 0 && value < 10 ^ count && isRight value)
+        value
+        (String.fromInt value |> String.padLeft count '0' |> codes)
+
+
+{-| A number as text, with at most so many digits.
+-}
+writeDigitsUpTo : String -> Int -> (Int -> Bool) -> Int -> Writer
+writeDigitsUpTo field most isRight value =
+    write field (value >= 0 && value < 10 ^ most && isRight value) value (String.fromInt value |> codes)
+
+
+{-| The same, or nothing at all.
+-}
+writeOptionalDigits : String -> Int -> Maybe Int -> Writer
+writeOptionalDigits field most value =
+    case value of
+        Just number ->
+            writeDigitsUpTo field most (always True) number
+
+        Nothing ->
+            Ok []
+
+
+codes : String -> List Int
+codes text =
+    text |> String.toList |> List.map Char.toCode
+
+
+{-| Puts the marks around what is written already, and escapes what is inside. What would not read back is a problem,
+such as an end mark inside that nothing escapes.
+-}
+writeFramed : Marks -> Writer -> Writer
+writeFramed marks inside =
+    case inside of
+        Ok bytes ->
+            let
+                wire =
+                    List.concatMap (escape marks) bytes ++ marks.ends
+            in
+            case unescaped marks [] 0 (start wire) of
+                Found read place ->
+                    if read == bytes && List.isEmpty place.left then
+                        Ok (marks.starts ++ wire)
+
+                    else
+                        Err { field = "end", at = List.length marks.starts, found = "the end mark inside" }
+
+                Short problem ->
+                    Err problem
+
+                Wrong problem ->
+                    Err { problem | at = problem.at + List.length marks.starts }
+
+        Err problem ->
+            Err { problem | at = problem.at + List.length marks.starts }

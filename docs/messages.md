@@ -109,6 +109,50 @@ frame Serial(Body)
 `Sums.add(body)` for `add : List Int -> Int` in your module `Sums`. Without a size, the message inside has to show by
 itself where it ends.
 
+## Marks and escaping
+
+Many devices put marks around a message in place of a length. This is the frame of a pump controller:
+
+```text
+frame Line(Body) starts(0x10, 0x02) ends(0x10, 0x03) max(255) escape(0x10)
+    address : u8
+    body    : Body
+    crc     : u16 littleEndian = Checksum.arc(address, body)
+```
+
+A `10` inside, such as one in the checksum, could be taken for the start of the end mark. So the sender puts an escape
+byte in front of it. That is what `escape` says, and the messages inside know nothing of it: the reader takes the
+escape bytes out, and the writer puts them in.
+
+| A device sends | For a byte inside | Write |
+| --- | --- | --- |
+| the byte twice | `10` becomes `10 10` | `escape(0x10)` |
+| another byte in front | `7E` becomes `1B 7E`, and `1B` becomes `1B 1B` | `escape(0x7E, 0x1B) with(0x1B)` |
+| another byte in front, and the byte changed | `7E` becomes `7D 5E`, and `7D` becomes `7D 5D` | `escape(0x7E, 0x7D) with(0x7D) xor(0x20)` |
+
+- **`max` is needed,** as a sender that never ends its message would fill the memory. It counts what is between the
+  marks, as it is sent.
+- **A checksum is over the bytes before they are escaped,** and is escaped itself.
+- **Without `escape`,** the first end mark ends the frame, and a message that has one inside can't be written.
+
+## Numbers written as text
+
+Some devices write the number 42 as the characters `0042`, or as `42;`:
+
+```text
+message Authorise
+    code   : u8 = "A"
+    nozzle : digits max(2) optional then(";")
+    amount : digits max(8) range(1..500000) then(";")
+    price  : digits(4)
+```
+
+`{ nozzle = Nothing, amount = 6000, price = 85 }` is written as `A;6000;0085`. In Elm all of them are an `Int`, or a
+`Maybe Int` for one that is `optional`.
+
+A text of one character stands for its number, so `"A"` is the same as `0x41`. That works wherever a number does, also in
+a `switch` and in named values.
+
 ## The language
 
 Each line in a message is `name : type`, and then what limits it.
@@ -117,10 +161,14 @@ Each line in a message is `name : type`, and then what limits it.
 | --- | --- |
 | `u8`, `u16`, `u32` | A number from 0, of so many bits |
 | `s8`, `s16`, `s32` | A number that may be negative |
+| `digits(4)` | A number written as so many digits, with zeros in front |
+| `digits max(8)` | A number of 1 to so many digits. It ends where no digit follows, so it needs a `then` |
 | `Refused` | Another message, or named values |
 | `= x` | It is exactly this. `x` may count with what is already known: `count * 2` |
 | `= Checksum.modbus(unit, body)` | It is what this function gives for the bytes of the fields right before it |
 | `range(1..125)`, `oneOf(0, 0xFF00)` | It is one of these |
+| `then(";")` | These bytes always stand behind it. They are not in the type |
+| `optional` | A number with `digits max(...)` may be missing. What `then` says still stands there |
 | `repeat(count)` | So many of them |
 | `size(length - 1)` | This message fills exactly so many bytes. Only single numbers can come before it |
 | `untilEnd max(252)` | It goes on to the last byte, with at most so many. Without a size, use `Message.whole` |
@@ -128,6 +176,9 @@ Each line in a message is `name : type`, and then what limits it.
 | `else` | The branch for every other number, or the name for every other value |
 | `input(count : u16)` | What a message has to be given by whoever names it |
 | `reply(Reply(count))` | The message that answers this one |
+| `starts(0x02)`, `ends(0x03) max(255)` | The marks around a frame, and how many bytes can be between them |
+| `escape(0x10)`, `with(0x7D)`, `xor(0x20)` | Which bytes in a frame are escaped, with what, and how they are changed |
+| `"A"`, `"\r\n"` | The numbers of these characters. More than one only fits in `then`, `starts` and `ends` |
 | `bigEndian`, `littleEndian` | Which byte of a number comes first, for the grammar or one field |
 | `-- ...` | A remark |
 

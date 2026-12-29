@@ -10,6 +10,7 @@ import Messages.Grammar exposing (..)
 type Token
     = Word String
     | Digits Int
+    | Text (List Int)
     | Sign String
 
 
@@ -57,6 +58,9 @@ tokens line found left =
         '-' :: '-' :: _ ->
             Ok (List.reverse found)
 
+        '"' :: rest ->
+            quoted line [] rest |> Result.andThen (\( codes, following ) -> tokens line (Text codes :: found) following)
+
         '.' :: '.' :: rest ->
             tokens line (Sign ".." :: found) rest
 
@@ -85,6 +89,57 @@ tokens line found left =
 
             else
                 tokens line (Sign (String.fromChar sign) :: found) rest
+
+
+{-| The codes of a text up to its closing quote. Each of them has to be one byte.
+-}
+quoted : Int -> List Int -> List Char -> Result Problem ( List Int, List Char )
+quoted line found left =
+    case left of
+        '"' :: rest ->
+            Ok ( List.reverse found, rest )
+
+        '\\' :: sign :: rest ->
+            case escaped sign of
+                Just code ->
+                    quoted line (code :: found) rest
+
+                Nothing ->
+                    wrong line $"`\\{sign}` means nothing: use \\r, \\n, \\t, \\\" or \\\\, or a number such as 0x02"
+
+        sign :: rest ->
+            if Char.toCode sign < 128 then
+                quoted line (Char.toCode sign :: found) rest
+
+            else
+                wrong line $"`{sign}` is more than one byte: use numbers such as 0xC3"
+
+        [] ->
+            wrong line "this text has no closing quote"
+
+
+{-| What a letter means behind a backslash.
+-}
+escaped : Char -> Maybe Int
+escaped sign =
+    case sign of
+        'r' ->
+            Just 13
+
+        'n' ->
+            Just 10
+
+        't' ->
+            Just 9
+
+        '"' ->
+            Just 34
+
+        '\\' ->
+            Just 92
+
+        _ ->
+            Nothing
 
 
 isSpace : Char -> Bool
@@ -182,6 +237,9 @@ expected what line =
                 (Digits digits) :: _ ->
                     $"`{digits}`"
 
+                (Text codes) :: _ ->
+                    $"\"{String.fromList (List.map Char.fromCode codes)}\""
+
                 (Sign sign) :: _ ->
                     $"`{sign}`"
     in
@@ -205,9 +263,17 @@ name what line =
             expected what line
 
 
+{-| A number. A text of one character stands for its code.
+-}
 integer : Line -> Taken Int
 integer line =
     case line.left of
+        (Text [ code ]) :: rest ->
+            Ok ( code, { line | left = rest } )
+
+        (Text _) :: _ ->
+            expected "a text of one character" line
+
         (Digits digits) :: rest ->
             Ok ( digits, { line | left = rest } )
 
@@ -283,6 +349,35 @@ insideOne one line =
         |> andThen (\item next -> needs ")" next |> Result.map (\rest -> ( item, rest )))
 
 
+{-| Bytes that always stand somewhere: numbers and texts, with commas.
+-}
+bytes : Line -> Taken (List Int)
+bytes line =
+    let
+        some next =
+            case next.left of
+                (Text codes) :: rest ->
+                    Ok ( codes, { next | left = rest } )
+
+                _ ->
+                    integer next |> Result.map (Tuple.mapFirst List.singleton)
+    in
+    inside some line
+        |> Result.andThen
+            (\( found, rest ) ->
+                case List.filter (\byte -> byte < 0 || byte > 255) (List.concat found) of
+                    byte :: _ ->
+                        wrong line.number $"{byte} is no byte"
+
+                    [] ->
+                        if List.isEmpty (List.concat found) then
+                            wrong line.number "there has to be at least one byte"
+
+                        else
+                            Ok ( List.concat found, rest )
+            )
+
+
 {-| What a message is given, when it is given something.
 -}
 givens : Line -> Taken (List Formula)
@@ -309,7 +404,10 @@ kindOf what line =
                     isUpper =
                         String.toList first |> List.any (Char.toCode >> Letters.isUpper)
                 in
-                if first == "u" && List.member bits [ 8, 16, 32 ] then
+                if word == "digits" then
+                    decimal line.number rest
+
+                else if first == "u" && List.member bits [ 8, 16, 32 ] then
                     Ok ( Unsigned bits, rest )
 
                 else if first == "s" && List.member bits [ 8, 16, 32 ] then
@@ -323,7 +421,31 @@ kindOf what line =
 
                 else
                     wrong line.number
-                        $"`{word}` is no type: expected one such as u8, s16, or the name of a message"
+                        $"`{word}` is no type: expected one such as u8, s16, digits(4), or the name of a message"
+            )
+
+
+{-| `digits(4)` always has so many digits, and `digits max(4)` has as many as the number needs.
+-}
+decimal : Int -> Line -> Taken Kind
+decimal line rest =
+    let
+        ( kind, start ) =
+            case after (Word "max") rest of
+                Just next ->
+                    ( DecimalUpTo, next )
+
+                Nothing ->
+                    ( Decimal, rest )
+    in
+    insideOne integer start
+        |> Result.andThen
+            (\( count, next ) ->
+                if count < 1 || count > 18 then
+                    wrong line "a number has from 1 to 18 digits"
+
+                else
+                    Ok ( kind count, next )
             )
 
 
@@ -356,6 +478,9 @@ joined signs one left line =
 single : Line -> Taken Formula
 single line =
     case line.left of
+        (Text [ code ]) :: rest ->
+            Ok ( Number code, { line | left = rest } )
+
         (Digits digits) :: rest ->
             Ok ( Number digits, { line | left = rest } )
 
@@ -432,6 +557,8 @@ field named line =
                     , limits = []
                     , times = Once
                     , size = Nothing
+                    , isOptional = False
+                    , follows = []
                     , order = Nothing
                     , line = line.number
                     }
@@ -483,6 +610,13 @@ limited made line =
                             ( "size", _ ) ->
                                 insideOne formula rest
                                     |> Result.andThen (\( size, next ) -> limited { made | size = Just size } next)
+
+                            ( "optional", _ ) ->
+                                limited { made | isOptional = True } rest
+
+                            ( "then", _ ) ->
+                                bytes rest
+                                    |> Result.andThen (\( found, next ) -> limited { made | follows = found } next)
 
                             ( "untilEnd", _ ) ->
                                 most rest |> Result.andThen (\( count, next ) -> times ( UntilEnd count, next ))
@@ -632,6 +766,7 @@ message within line =
                 described
                     { name = named
                     , body = Nothing
+                    , marks = noMarks
                     , inputs = []
                     , reply = Nothing
                     , parts = []
@@ -682,26 +817,68 @@ answer line =
         |> andThen (\named rest -> givens rest |> Result.map (Tuple.mapFirst (Tuple.pair named)))
 
 
+noMarks : Marks
+noMarks =
+    { starts = [], ends = [], most = Nothing, escaped = [], with = Nothing, xor = Nothing }
+
+
+{-| What a frame starts and ends with, up to the end of the line.
+-}
+marked : Marks -> Line -> Result Problem Marks
+marked made line =
+    if List.isEmpty line.left then
+        Ok made
+
+    else
+        name "`starts`, `ends`, `max` or `escape`" line
+            |> andThen
+                (\word rest ->
+                    case word of
+                        "starts" ->
+                            bytes rest |> andThen (\found -> marked { made | starts = found })
+
+                        "ends" ->
+                            bytes rest |> andThen (\found -> marked { made | ends = found })
+
+                        "max" ->
+                            insideOne integer rest |> andThen (\found -> marked { made | most = Just found })
+
+                        "escape" ->
+                            bytes rest |> andThen (\found -> marked { made | escaped = found })
+
+                        "with" ->
+                            insideOne integer rest |> andThen (\found -> marked { made | with = Just found })
+
+                        "xor" ->
+                            insideOne integer rest |> andThen (\found -> marked { made | xor = Just found })
+
+                        _ ->
+                            wrong line.number
+                                $"expected `starts`, `ends`, `max`, `escape`, `with` or `xor`, and found `{word}`"
+                )
+
+
 frame : List Row -> Line -> Result Problem Message
 frame within line =
     name "the name of the frame" line
         |> andThen
             (\named rest ->
                 insideOne (name "a name for the message inside") rest
-                    |> andThen end
-                    |> Result.andThen
-                        (\body ->
-                            parts within
-                                |> Result.map
-                                    (\found ->
-                                        { name = named
-                                        , body = Just body
-                                        , inputs = []
-                                        , reply = Nothing
-                                        , parts = found
-                                        , line = line.number
-                                        }
-                                    )
+                    |> andThen
+                        (\body next ->
+                            Result.map2
+                                (\marks found ->
+                                    { name = named
+                                    , body = Just body
+                                    , marks = marks
+                                    , inputs = []
+                                    , reply = Nothing
+                                    , parts = found
+                                    , line = line.number
+                                    }
+                                )
+                                (marked noMarks next)
+                                (parts within)
                         )
             )
 

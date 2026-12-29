@@ -4,6 +4,7 @@ module Messages.Rules exposing (checked)
 field, and nothing follows what goes on to the end.
 -}
 
+import Bitwise
 import Messages.Grammar exposing (..)
 
 
@@ -158,6 +159,12 @@ fits kind line value =
                 Signed bits ->
                     value >= -(2 ^ (bits - 1)) && value < 2 ^ (bits - 1)
 
+                Decimal digits ->
+                    value >= 0 && value < 10 ^ digits
+
+                DecimalUpTo digits ->
+                    value >= 0 && value < 10 ^ digits
+
                 Other _ ->
                     True
     in
@@ -205,7 +212,11 @@ size grammar known message field formula =
         isSingleNumber part =
             case part of
                 OneField other ->
-                    other.times == Once && bitsOf grammar other.kind /= Nothing
+                    other.times
+                        == Once
+                        && (bitsOf grammar other.kind /= Nothing)
+                        && not other.isOptional
+                        && List.isEmpty other.follows
 
                 Switch _ _ ->
                     False
@@ -308,6 +319,28 @@ oneField grammar body known field =
                         $"`{name}` goes on to the end, so there can be only one"
                 ]
 
+        ( isDecimal, hasAnyLength ) =
+            case field.kind of
+                Decimal _ ->
+                    ( True, False )
+
+                DecimalUpTo _ ->
+                    ( True, True )
+
+                _ ->
+                    ( False, False )
+
+        startsWithDigit =
+            List.head field.follows |> Maybe.map (\byte -> byte >= 48 && byte <= 57) |> Maybe.withDefault True
+
+        hasEnd =
+            case field.kind of
+                Other name ->
+                    not (goesOn grammar [] name)
+
+                _ ->
+                    True
+
         hasOrder =
             field.order /= Nothing || grammar.order /= Nothing
     in
@@ -320,9 +353,21 @@ oneField grammar body known field =
                 _ ->
                     Ok ()
         , \() ->
-            unless (Maybe.withDefault 0 bits <= 8 || hasOrder)
+            unless (Maybe.withDefault 0 bits <= 8 || isDecimal || hasOrder)
                 field.line
                 "say `bigEndian` or `littleEndian`: this number has more than one byte"
+        , \() ->
+            unless (not hasAnyLength || not startsWithDigit)
+                field.line
+                "`digits max(...)` ends where no digit follows: say what does, such as `then(\";\")`"
+        , \() ->
+            unless (not field.isOptional || (hasAnyLength && List.isEmpty field.limits && field.times == Once))
+                field.line
+                "only a number with `digits max(...)` and no other limit can be optional"
+        , \() ->
+            unless (List.isEmpty field.follows || (field.times == Once && field.size == Nothing && hasEnd))
+                field.line
+                "`then` can only stand behind one thing that shows by itself where it ends"
         , \() -> every limit field.limits
         , \() ->
             case field.times of
@@ -356,6 +401,85 @@ frame grammar message body =
             $"a frame has one field with the type `{body}`"
 
 
+{-| Whoever reads has to find the end of the frame, and to tell it from the same bytes inside.
+-}
+marks : Line -> Marks -> Check
+marks line found =
+    let
+        change byte =
+            Bitwise.xor (Maybe.withDefault 0 found.xor) byte
+
+        isEscape byte =
+            if found.with == Nothing then
+                List.member byte found.escaped
+
+            else
+                found.with == Just byte
+
+        meansAByte escape byte =
+            if found.with == Nothing then
+                byte == escape
+
+            else
+                List.member (change byte) found.escaped
+
+        isTold =
+            case found.ends of
+                mark :: next :: _ ->
+                    List.member mark found.escaped && not (isEscape mark && meansAByte mark next)
+
+                [ mark ] ->
+                    List.member mark found.escaped && not (isEscape mark)
+
+                [] ->
+                    True
+    in
+    if List.isEmpty found.ends then
+        unless (List.isEmpty (found.starts ++ found.escaped) && (found.most == Nothing) && noEscapeByte found)
+            line
+            "say what the frame ends with, such as `ends(0x03)`"
+
+    else
+        first
+            [ \() ->
+                unless (Maybe.withDefault 0 found.most > 0)
+                    line
+                    "say how many bytes the frame has at most, such as `max(255)`, as what is read must have an end"
+            , \() ->
+                unless (not (List.isEmpty found.escaped) || noEscapeByte found)
+                    line
+                    "`with` and `xor` need `escape`, which says which bytes are escaped"
+            , \() ->
+                unless (found.xor == Nothing || found.with /= Nothing)
+                    line
+                    "`xor` needs `with`, the byte that stands in front of a changed one"
+            , \() -> every (\byte -> unless (byte >= 0 && byte <= 255) line $"{byte} is no byte") (listOf found.with)
+            , \() -> every (\byte -> unless (byte > 0 && byte <= 255) line $"{byte} changes no byte") (listOf found.xor)
+            , \() ->
+                every
+                    (\byte ->
+                        unless (List.member byte found.escaped)
+                            line
+                            $"{byte} is the escape byte, so it has to be escaped itself: name it in `escape`"
+                    )
+                    (listOf found.with)
+            , \() ->
+                unless (List.isEmpty found.escaped || isTold)
+                    line
+                    "the end can't be told from the same bytes inside: escape the first byte of `ends`"
+            ]
+
+
+noEscapeByte : Marks -> Bool
+noEscapeByte found =
+    found.with == Nothing && found.xor == Nothing
+
+
+listOf : Maybe item -> List item
+listOf item =
+    item |> Maybe.map List.singleton |> Maybe.withDefault []
+
+
 switch : Grammar -> List String -> Message -> String -> List Branch -> Check
 switch grammar known message name branches =
     let
@@ -368,7 +492,7 @@ switch grammar known message name branches =
         isLookedAt =
             case earlier of
                 Just (OneField field) ->
-                    field.name == name && isNumber field.kind && field.times == Once
+                    (field.name == name) && isNumber field.kind && (field.times == Once) && not field.isOptional
 
                 _ ->
                     False
@@ -408,6 +532,7 @@ oneMessage grammar message =
     in
     first
         [ \() -> message.body |> Maybe.map (frame grammar message) |> Maybe.withDefault (Ok ())
+        , \() -> marks message.line message.marks
         , \() ->
             twice "fields"
                 (List.map (\name -> ( name, message.line )) inputs
@@ -455,7 +580,7 @@ parts grammar message known isOver left =
                             Ok ()
 
                 next =
-                    if field.times == Once && isNumber field.kind then
+                    if field.times == Once && isNumber field.kind && not field.isOptional then
                         field.name :: known
 
                     else

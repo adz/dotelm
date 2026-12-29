@@ -148,6 +148,56 @@ checksum : String -> Int -> Order -> (List Int -> Int) -> Int -> Reader Int
 
 A number that a function gives for all bytes from a position up to here.
 
+## digits
+
+```elm
+digits : String -> Int -> Reader Int
+```
+
+A number of exactly so many digits, written as text: `0042`.
+
+## digitsUpTo
+
+```elm
+digitsUpTo : String -> Int -> Reader Int
+```
+
+A number of one digit or more, but at most so many. It ends where no digit follows.
+
+## optionalDigits
+
+```elm
+optionalDigits : String -> Int -> Reader (Maybe Int)
+```
+
+The same, or `Nothing` where there is no digit at all.
+
+## followedBy
+
+```elm
+followedBy : String -> List Int -> Reader value -> Reader value
+```
+
+Something that always has these bytes right behind it.
+
+## Marks
+
+```elm
+type alias Marks =
+    { starts : List Int, ends : List Int, most : Int, escaped : List Int, with : Maybe Int, xor : Int }
+```
+
+The bytes that a frame starts and ends with, and how many it may have in between. Each of the `escaped` bytes gets
+the byte `with` in front of it, or else is there twice. It is changed with `xor` too, which is 0 for no change.
+
+## framed
+
+```elm
+framed : Marks -> Reader value -> Reader value
+```
+
+Something between marks. It is read when all of it is there, without what escaping added.
+
 ## map
 
 ```elm
@@ -236,3 +286,36 @@ writeChecksum : String -> Int -> Order -> (List Int -> Int) -> List Writer -> Wr
 ```
 
 Writes parts, and behind them the number that a function gives for their bytes.
+
+## writeDigits
+
+```elm
+writeDigits : String -> Int -> (Int -> Bool) -> Int -> Writer
+```
+
+A number as text, with zeros in front of it up to so many digits.
+
+## writeDigitsUpTo
+
+```elm
+writeDigitsUpTo : String -> Int -> (Int -> Bool) -> Int -> Writer
+```
+
+A number as text, with at most so many digits.
+
+## writeOptionalDigits
+
+```elm
+writeOptionalDigits : String -> Int -> Maybe Int -> Writer
+```
+
+The same, or nothing at all.
+
+## writeFramed
+
+```elm
+writeFramed : Marks -> Writer -> Writer
+```
+
+Puts the marks around what is written already, and escapes what is inside. What would not read back is a problem,
+such as an end mark inside that nothing escapes.

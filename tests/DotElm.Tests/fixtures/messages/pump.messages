@@ -1,0 +1,73 @@
+grammar Pump
+
+-- The marks and the escaping of three devices: a byte that is there twice, one that is changed, and one that is kept.
+
+frame Line(Body) starts(0x10, 0x02) ends(0x10, 0x03) max(255) escape(0x10)
+    address : u8
+    body    : Body
+    crc     : u16 littleEndian = Checksum.arc(address, body)
+
+frame Changed(Body) starts(0x7E) ends(0x7E) max(20) escape(0x7E, 0x7D) with(0x7D) xor(0x20)
+    body : Body
+
+frame Kept(Body) ends(0x7E) max(20) escape(0x7E, 0x1B) with(0x1B)
+    body : Body
+
+frame Plain(Body) starts("<") ends("\r\n") max(20)
+    body : Body
+
+message Bytes
+    first  : u8
+    second : u8
+
+message Request
+    code : u8
+    switch(code)
+        "C" Close
+        "U" Unlock
+        "E" Extended
+
+message Unlock
+
+message Close
+    transaction : digits(2)
+
+message Extended
+    code : u8
+    switch(code)
+        "S" AskStatus
+        "A" Authorise
+
+message AskStatus
+
+message Authorise
+    nozzle : digits max(2) optional then(";")
+    by     : By then(";")
+    amount : digits max(8) range(0..500000) then(";")
+    price  : digits max(4) then(";")
+
+values By : u8
+    "L" Volume
+    "P" Money
+
+message Reply
+    code : u8
+    switch(code)
+        "S" Status
+        "U" Status
+        "A" Amount
+
+message Status
+    nozzle : u8 range("0".."@")
+    state  : State
+    last   : u8
+
+values State : u8
+    "1"  Resting
+    "3"  NozzleUp
+    else Unknown
+
+message Amount
+    transaction : digits(2)
+    nozzle      : u8
+    volume      : digits(8)

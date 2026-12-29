@@ -377,6 +377,185 @@ let ``a branch may pass on the number that chose it`` (code: int64, expected: st
 let ``a count is worked out from a list, and used in a reply`` (item: int64, expected: string) =
     Assert.Equal(expected, callOther "told" item :?> string)
 
+let private pump = File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, "fixtures/messages/pump.messages"))
+
+let private usesPump =
+    """module UsePump exposing (between, reply, request, wrong)
+
+import Message
+import Pump exposing (..)
+
+
+{-| What is read, and whether it is written the same.
+-}
+told : (value -> Message.Writer) -> List Int -> Maybe (Result String value) -> String
+told write bytes found =
+    case found of
+        Just (Ok value) ->
+            Debug.toString value
+                ++ (if write value == Ok bytes then
+                        ""
+
+                    else
+                        " is written as " ++ Debug.toString (write value)
+                   )
+
+        Just (Err problem) ->
+            problem
+
+        Nothing ->
+            "more has to come"
+
+
+reply : List Int -> String
+reply bytes =
+    Message.arriving (readLine readReply) bytes |> told (writeLine writeReply) bytes
+
+
+request : List Int -> String
+request bytes =
+    Message.arriving (readLine readRequest) bytes |> told (writeLine writeRequest) bytes
+
+
+between : String -> List Int -> String
+between frame bytes =
+    case frame of
+        "changed" ->
+            Message.arriving (readChanged readBytes) bytes |> told (writeChanged writeBytes) bytes
+
+        "kept" ->
+            Message.arriving (readKept readBytes) bytes |> told (writeKept writeBytes) bytes
+
+        _ ->
+            Message.arriving (readPlain readBytes) bytes |> told (writePlain writeBytes) bytes
+
+
+authorise : Maybe Int -> Int -> Message.Writer
+authorise nozzle amount =
+    writeRequest (RequestExtended (ExtendedAuthorise { nozzle = nozzle, by = Volume, amount = amount, price = 1 }))
+
+
+{-| None of these can be written: they do not fit, or would read back as something else.
+-}
+wrong : Int -> String
+wrong zero =
+    [ writeRequest (RequestClose { transaction = 100 + zero })
+    , writeRequest (RequestClose { transaction = zero - 1 })
+    , authorise (Just 100) 1
+    , authorise Nothing 500001
+    , writePlain writeBytes { body = { first = 13, second = 10 + zero } }
+    ]
+        |> List.map (Result.mapError Message.explain)
+        |> Debug.toString
+"""
+
+let private pumpProgram =
+    lazy
+        (let sources = [ source "Pump" (moduleOf pump); source "UsePump" usesPump ]
+         Generated.Running(Generated.image sources))
+
+let private callPump (name: string) (given: obj array) =
+    pumpProgram.Value.Assembly
+        .GetType("UsePump")
+        .GetMethod(name)
+        .Invoke(null, BindingFlags.DoNotWrapExceptions, null, given, null)
+    :?> string
+
+/// Another program worked out the bytes, from how such a pump controller is spoken to. In three of them, 10 is in the
+/// checksum, in front of 03, which is not the end.
+[<Theory>]
+[<InlineData("10 02 31 53 31 33 41 E9 8F 10 03",
+             "{ address = 49, body = ReplyStatus 83 { last = 65, nozzle = 49, state = NozzleUp } }")>]
+[<InlineData("10 02 31 41 30 37 31 30 30 30 30 31 32 33 34 64 CE 10 03",
+             "{ address = 49, body = ReplyAmount { nozzle = 49, transaction = 7, volume = 1234 } }")>]
+[<InlineData("10 02 33 53 31 33 AF 10 10 03 10 03",
+             "{ address = 51, body = ReplyStatus 83 { last = 175, nozzle = 49, state = NozzleUp } }")>]
+[<InlineData("10 02 33 53 31 33 AF 10 10 03", "more has to come")>]
+[<InlineData("10 02 33 53 31 33 AF 10", "more has to come")>]
+[<InlineData("10", "more has to come")>]
+[<InlineData("11", "At byte 0, in `start`: 17 can't be there.")>]
+[<InlineData("10 02 31 53 31 33 42 E9 8F 10 03", "At byte 7, in `crc`: another checksum can't be there.")>]
+[<InlineData("10 02 31 53 10 04", "At byte 5, in `escape`: 4 can't be there.")>]
+[<InlineData("10 02 31 53 31 33 10 03", "At byte 6, in `last`: the end can't be there.")>]
+[<InlineData("10 02 31 41 30 41 31 30 30 30 30 31 32 33 34 64 CE 10 03",
+             "At byte 5, in `transaction`: `A` can't be there.")>]
+let ``a frame ends at its mark, and what is escaped inside is no mark`` (given: string, expected: string) =
+    Assert.Equal(expected, callPump "reply" [| bytes given |])
+
+[<Theory>]
+[<InlineData("10 02 31 43 30 37 AA FE 10 03", "{ address = 49, body = RequestClose { transaction = 7 } }")>]
+[<InlineData("10 02 31 45 53 23 62 10 03", "{ address = 49, body = RequestExtended (ExtendedAskStatus {}) }")>]
+[<InlineData("10 02 31 45 41 31 3B 4C 3B 36 30 30 30 3B 31 30 30 30 3B 32 E8 10 03",
+             "{ address = 49, body = RequestExtended (ExtendedAuthorise "
+             + "{ amount = 6000, by = Volume, nozzle = Just 1, price = 1000 }) }")>]
+[<InlineData("10 02 31 45 41 3B 4C 3B 36 30 30 30 3B 31 30 30 30 3B 25 E3 10 03",
+             "{ address = 49, body = RequestExtended (ExtendedAuthorise "
+             + "{ amount = 6000, by = Volume, nozzle = Nothing, price = 1000 }) }")>]
+let ``numbers can be written as digits, with a mark behind them`` (given: string, expected: string) =
+    Assert.Equal(expected, callPump "request" [| bytes given |])
+
+[<Theory>]
+[<InlineData("changed", "7E 7D 5E 7D 5D 7E", "{ body = { first = 126, second = 125 } }")>]
+[<InlineData("changed", "7E 01 7D 5D 7E", "{ body = { first = 1, second = 125 } }")>]
+[<InlineData("changed", "7E 01 7D 7E", "At byte 3, in `escape`: `~` can't be there.")>]
+[<InlineData("changed", "7E 01 7D", "more has to come")>]
+[<InlineData("changed", "7E 7D 5E 01 02 7E", "At byte 4, in `end`: 1 bytes too many can't be there.")>]
+[<InlineData("kept", "1B 7E 1B 1B 7E", "{ body = { first = 126, second = 27 } }")>]
+[<InlineData("plain", "3C 41 0D 0D 0A", "{ body = { first = 65, second = 13 } }")>]
+[<InlineData("plain",
+             "3C 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15",
+             "At byte 21, in `end`: more than fits can't be there.")>]
+let ``a byte can be escaped in the ways that devices do`` (frame: string, given: string, expected: string) =
+    Assert.Equal(expected, callPump "between" [| frame; bytes given |])
+
+[<Fact>]
+let ``digits and marks that would not read back are not written`` () =
+    let expected =
+        [
+            "At byte 1, in `transaction`: 100 can't be there."
+            "At byte 1, in `transaction`: -1 can't be there."
+            "At byte 2, in `nozzle`: 100 can't be there."
+            "At byte 5, in `amount`: 500001 can't be there."
+            "At byte 1, in `end`: the end mark inside can't be there."
+        ]
+        |> List.map (fun problem -> $"Err \"{problem}\"")
+        |> String.concat ","
+    Assert.Equal($"[{expected}]", callPump "wrong" [| 0L |])
+
+[<Theory>]
+[<InlineData("frame F(In) starts(2)", "ends(")>]
+[<InlineData("frame F(In) ends(3)", "max(")>]
+[<InlineData("frame F(In) ends(3) max(9) with(4)", "need `escape`")>]
+[<InlineData("frame F(In) ends(3) max(9) escape(3) xor(4)", "needs `with`")>]
+[<InlineData("frame F(In) ends(3) max(9) escape(3) with(4)", "has to be escaped itself")>]
+[<InlineData("frame F(In) ends(3) max(9) escape(4)", "the end can't be told")>]
+[<InlineData("frame F(In) ends(3) max(9) escape(3)", "the end can't be told")>]
+[<InlineData("frame F(In) ends(3, 3) max(9) escape(3)", "the end can't be told")>]
+[<InlineData("frame F(In) ends(300) max(9)", "300 is no byte")>]
+[<InlineData("frame F(In) ends(\"\\q\") max(9)", "means nothing")>]
+[<InlineData("frame F(In) stops(3)", "expected `starts`")>]
+let ``marks that a reader could not follow are refused`` (heading: string, words: string) =
+    let line, problem = problemOf $"grammar A\n{heading}\n    a : In"
+    Assert.Contains(words, problem)
+    Assert.Equal(2, line)
+
+[<Theory>]
+[<InlineData("digits(0)", "from 1 to 18")>]
+[<InlineData("digits(2) range(0..100)", "100 does not fit")>]
+[<InlineData("digits max(2)", "say what does")>]
+[<InlineData("digits max(2) then(\"1\")", "say what does")>]
+[<InlineData("digits(2) optional", "can be optional")>]
+[<InlineData("digits max(2) then()", "a number")>]
+[<InlineData("digits max(2) then(\"\")", "at least one byte")>]
+[<InlineData("digits max(2) then(\"é\")", "more than one byte")>]
+[<InlineData("digits max(2) then(\";", "no closing quote")>]
+[<InlineData("u8 = \"ab\"", "a number")>]
+[<InlineData("u8 repeat(2) then(\";\")", "by itself where it ends")>]
+let ``digits that a reader could not follow are refused`` (field: string, words: string) =
+    let line, problem = problemOf $"grammar A\nmessage M\n    a : {field}"
+    Assert.Contains(words, problem)
+    Assert.Equal(3, line)
+
 /// The module that comes with dotelm is made from its grammar.
 [<Fact>]
 let ``the messages of Modbus are what their grammar makes`` () =

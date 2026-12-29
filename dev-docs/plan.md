@@ -58,7 +58,7 @@ and to get an answer matters most, then the speed of programs.
 10. **A database and saved events** as libraries, with one small application that needs them, the web server and pages.
 11. **A serial port** in `Connection`, on Axial's network package, then `Modbus` over it. Tested with a pair of linked
     ports on one computer and with the serial chip of a small virtual machine.
-12. **The rest of the [grammar for messages](message-grammar.md):** silence on a serial line, then text.
+12. **The rest of the [grammar for messages](message-grammar.md):** silence on a serial line, then the rest of text.
 13. **Two real applications,** one of each kind, each in its own repository. What they show up is fixed here.
 14. **A harder evaluation:** one control project that grows in ten steps against a pretend Modbus plant that fails in
     many ways, and an ordinary application with several users at once, in dotelm, C#, F#, Python and Blood. What counts

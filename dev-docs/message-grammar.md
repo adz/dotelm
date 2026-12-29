@@ -2,9 +2,10 @@
 
 **Agreed on 24 December 2026, and built in part.** The library `Modbus` uses it.
 [docs/messages.md](../docs/messages.md) has what works today: messages of whole bytes, with `switch`, `values`, `input`
-and `reply`, and frames with a length or a checksum. Silence, text, bits, `peek`, `skip` and the byte order of a message
-are not there yet. Modbus is the first protocol. What the grammar should give for one Modbus request is written by hand
-in [examples/protocol](../examples/protocol), with two state machines, and that is tested and proved.
+and `reply`, frames with a length, a checksum, or marks and escaping, and numbers written as digits. Silence, other
+text, bits, `peek`, `skip` and the byte order of a message are not there yet. Modbus is the first protocol. What the
+grammar should give for one Modbus request is written by hand in [examples/protocol](../examples/protocol), with two
+state machines, and that is tested and proved.
 
 Programs that talk to devices and servers read and write messages, of bytes or of text. A grammar says what a message
 looks like, close enough to the protocol's own document to be compared with it line by line.
@@ -221,6 +222,20 @@ What it showed:
 - `untilEnd` is followed by `crc`. It has to mean the end of the frame less what still follows, which the checker can
   work out only when that has a fixed size, and must refuse otherwise.
 - A checksum is over bytes, not over values. `Crc.modbus` gets the bytes that `unit` and `body` were read from.
+
+### Marks and escaping
+
+A look at how about forty devices really send their messages settled the words:
+
+- Three of them escape, each in its own way: the byte twice, another byte in front of it, and another in front with the
+  byte changed. All are one form: which bytes, what stands in front, and what changes them. So there is no table of pairs.
+- The end mark is told from what is inside by its first byte, which has to be escaped. The checker refuses marks where a
+  reader could not tell, and an escape byte that is not escaped itself.
+- One device works its checksum out over the escaped bytes. The grammar can't say that. `Checksum...` is always over the
+  bytes as they mean.
+- `then(";")` is for a mark that is always there. `until(...)` is for text that goes on up to a mark, and is not built.
+- What only one device does is left out: a checksum that avoids some values, and a digit in the place of a mark.
+- Checksums written as text are common, in eight of them. They are not built.
 
 ## MIDI
 
@@ -470,7 +485,7 @@ text up to a mark, no negative numbers and no time limits, and its state machine
 The driver and the first part of the grammar are there: `Connection.Kept` keeps a connection for any protocol, and the
 library `Modbus` gets its messages from a grammar.
 
-1. Silence on a serial line, and then text.
+1. Silence on a serial line, then checksums written as text, `until`, bits and numbers of floating point.
 2. After that Axial: the same grammar makes F# types with a reader and a writer, and a `Connection` of `Axial.Network`
    then receives and sends whole messages. So reading and checking a grammar must not know about Elm; only the part that
    writes the code differs. Axial gets no framing functions of its own meanwhile.

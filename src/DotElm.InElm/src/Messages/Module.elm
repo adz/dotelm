@@ -367,7 +367,11 @@ fieldType message field =
                         name
 
                 _ ->
-                    "Int"
+                    if field.isOptional then
+                        "Maybe Int"
+
+                    else
+                        "Int"
     in
     if field.times == Once then
         $"{field.name} : {kind}"
@@ -416,17 +420,51 @@ reader grammar message =
             signature message (body ++ [ $"Reader {typeName message}" ])
     in
     $"read{message.name} : {kind}\nread{message.name}{parameters message "read"} =\n"
-        ++ indented 4 (readParts grammar message message.parts)
+        ++ indented 4 (readParts grammar message message.parts ++ framed message.marks)
+
+
+{-| What reads the marks around a frame.
+-}
+framed : Marks -> String
+framed marks =
+    if List.isEmpty marks.ends then
+        ""
+
+    else
+        $"\n    |> Message.framed {marksOf marks}"
+
+
+marksOf : Marks -> String
+marksOf marks =
+    let
+        number value =
+            value |> Maybe.map (\found -> $"(Just {String.fromInt found})") |> Maybe.withDefault "Nothing"
+    in
+    $"{{ starts = [ {listed marks.starts} ], ends = [ {listed marks.ends} ], most = {Maybe.withDefault 0 marks.most}"
+        ++ $", escaped = [ {listed marks.escaped} ], with = {number marks.with}, xor = {Maybe.withDefault 0 marks.xor} }}"
 
 
 {-| A reader for one field, once.
 -}
 readOne : Grammar -> Field -> String
 readOne grammar field =
+    readValue grammar field
+        ++ (if List.isEmpty field.follows then
+                ""
+
+            else
+                $" |> Message.followedBy {quoted field.name} [ {listed field.follows} ]"
+           )
+
+
+readValue : Grammar -> Field -> String
+readValue grammar field =
     let
         number word =
-            $"Message.{word} {quoted field.name} {bytesOf grammar field} {orderOf grammar field}"
-                ++ String.concat (List.map limit field.limits)
+            $"Message.{word} {quoted field.name} {bytesOf grammar field} {orderOf grammar field}" ++ limits
+
+        limits =
+            String.concat (List.map limit field.limits)
 
         limit found =
             case found of
@@ -448,6 +486,16 @@ readOne grammar field =
 
         Signed _ ->
             number "signed"
+
+        Decimal count ->
+            $"Message.digits {quoted field.name} {count}" ++ limits
+
+        DecimalUpTo most ->
+            if field.isOptional then
+                $"Message.optionalDigits {quoted field.name} {most}"
+
+            else
+                $"Message.digitsUpTo {quoted field.name} {most}" ++ limits
 
         Other name ->
             if bitsOf grammar field.kind == Nothing then
@@ -607,17 +655,35 @@ writer grammar message =
     in
     $"write{message.name} : {kind}\nwrite{message.name}{parameters message "write"} value =\n"
         ++ indented 4
-            (case switchOf message of
+            ((case switchOf message of
                 Nothing ->
                     writeFields grammar message
 
                 Just ( name, branches ) ->
                     writeSwitch grammar message name branches
+             )
+                ++ (if List.isEmpty message.marks.ends then
+                        ""
+
+                    else
+                        $"\n    |> Message.writeFramed {marksOf message.marks}"
+                   )
             )
 
 
-writeOne : Grammar -> (String -> String) -> Field -> String -> String
-writeOne grammar valueOf field item =
+{-| A field with the bytes that always stand behind it.
+-}
+writeOne : Grammar -> Field -> String -> String
+writeOne grammar field item =
+    if List.isEmpty field.follows then
+        writeValue grammar field item
+
+    else
+        $"Message.writeAll [ {writeValue grammar field item}, Ok [ {listed field.follows} ] ]"
+
+
+writeValue : Grammar -> Field -> String -> String
+writeValue grammar field item =
     let
         limit found =
             case found of
@@ -660,6 +726,16 @@ writeOne grammar valueOf field item =
         Signed _ ->
             number "writeSigned" item
 
+        Decimal count ->
+            $"Message.writeDigits {quoted field.name} {count} {isRight} {item}"
+
+        DecimalUpTo most ->
+            if field.isOptional then
+                $"Message.writeOptionalDigits {quoted field.name} {most} {item}"
+
+            else
+                $"Message.writeDigitsUpTo {quoted field.name} {most} {isRight} {item}"
+
         Other name ->
             if bitsOf grammar field.kind == Nothing then
                 $"write{name} {item}"
@@ -675,10 +751,10 @@ writeField grammar message field =
             valueFrom "value" message
     in
     if field.times == Once then
-        writeOne grammar valueOf field (valueOf field.name)
+        writeOne grammar field (valueOf field.name)
 
     else
-        $"value.{field.name} |> List.map (\\item -> {writeOne grammar valueOf field "item"}) |> Message.writeAll"
+        $"value.{field.name} |> List.map (\\item -> {writeOne grammar field "item"}) |> Message.writeAll"
 
 
 {-| What stands for a name in a writer: an input, what is worked out, or a field of the record `from`.
@@ -757,7 +833,7 @@ writeFields grammar message =
             all
 
         part :: _ ->
-            $"{writeOne grammar valueOf part (valueOf part.name)}\n"
+            $"{writeOne grammar part (valueOf part.name)}\n"
                 ++ $"    |> Message.writeAround {bytesBefore grammar part message}\n"
                 ++ $"        (\\inside ->\n{indented 12 all}\n        )"
 
@@ -856,7 +932,7 @@ writeBranch grammar message name branches branch =
                 used
 
         writes =
-            fieldNamed name message |> Maybe.map (\field -> writeOne grammar identity field number) |> Maybe.withDefault ""
+            fieldNamed name message |> Maybe.map (\field -> writeOne grammar field number) |> Maybe.withDefault ""
 
         body =
             $"write{branch.message}{arguments valueOf branch.given} body"
