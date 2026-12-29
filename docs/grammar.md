@@ -117,14 +117,14 @@ exposed-item ::= "(" <operator> ")"
                | <lower-name>
 import ::= @col1 "import" qualified-module-name ("as" <upper-name>)? exposing?
 
-declaration-unit ::= @col1 custom-type-declaration invariant-declaration*
-                   | @col1 plain-alias-declaration invariant-declaration*
+declaration-unit ::= @col1 custom-type-declaration
+                   | @col1 plain-alias-declaration
                    | @col1 type-alias-declaration
                    | @col1 infix-declaration
                    | @col1 port-declaration
                    | @col1 value-declaration
-foreign-declaration-unit ::= @col1 foreign-custom-type-declaration invariant-declaration*
-                           | @col1 plain-alias-declaration invariant-declaration*
+foreign-declaration-unit ::= @col1 foreign-custom-type-declaration
+                           | @col1 plain-alias-declaration
                            | @col1 type-alias-declaration
                            | @col1 infix-declaration
                            | @col1 port-declaration
@@ -132,13 +132,13 @@ foreign-declaration-unit ::= @col1 foreign-custom-type-declaration invariant-dec
 foreign-custom-type-declaration ::= custom-type-declaration | opaque-type-declaration
 
 custom-type-declaration ::= "type" <upper-name> <lower-name>* "="
-                            constructor ("|" constructor)*
+                            (type-rule+ "|" | "|"?) constructor ("|" constructor)*
 opaque-type-declaration ::= "type" <upper-name> <lower-name>*
 type-alias-declaration ::= "type" "alias" <upper-name> <lower-name>*
                            "=" type-expression
-plain-alias-declaration ::= "type" "alias" <upper-name> "=" type-expression
+plain-alias-declaration ::= "type" "alias" <upper-name> "=" type-rule* type-expression
 constructor ::= <upper-name> type-atom*
-invariant-declaration ::= @col1 "invariant" pattern "->" expression
+type-rule ::= "invariant" @previous-column pattern "->" expression
 
 infix-declaration ::= "infix" ("left" | "right" | "non")
                       <precedence-digit> "(" <operator> ")" "=" <lower-name>
@@ -148,8 +148,7 @@ value-declaration ::= <lower-name> ":" type-expression
                     | <lower-name> pattern-atom+ "=" definition-body
                     | <lower-name> "=" ensures-body
 definition-body ::= conditions expression | expression
-conditions ::= needs-clause+ | side-clause* rule-clause condition-clause*
-condition-clause ::= rule-clause | side-clause
+conditions ::= needs-clause+ | (side-clause* rule-clause)+ needs-clause*
 rule-clause ::= ("requires" | "ensures") @previous-column expression
 side-clause ::= needs-clause | names-clause
 names-clause ::= "returns" @previous-column pattern
@@ -157,7 +156,7 @@ names-clause ::= "returns" @previous-column pattern
 needs-clause ::= "needs" @previous-column <upper-name> ("," <upper-name>)*
 ensures-body ::= ensures-clauses expression
                | @no-requires-condition expression
-ensures-clauses ::= needs-clause+ | side-clause* ensures-clause (ensures-clause | side-clause)*
+ensures-clauses ::= needs-clause+ | (side-clause* ensures-clause)+ needs-clause*
 ensures-clause ::= "ensures" @previous-column expression
 
 let-binding ::= <lower-name> ":" type-expression
@@ -264,7 +263,7 @@ do-result ::= expression
 Columns are numbered from one. A token's column is its start column.
 
 L1 (column one). Every token annotated `@col1`, which is the first token of each
-module header, import, top-level declaration and invariant, is in column 1.
+module header, import and top-level declaration, is in column 1.
 
 L2 (continuation). Let the baseline be 1 in `source`; the start column of a
 `let-binding` while that binding's tokens are read; the start column of a
@@ -308,7 +307,7 @@ keyword's column, those words start condition clauses, not an ordinary applicati
 names with commas between them follow, up to a token at or left of its column, and `returns` only when one
 pattern follows, up to such a token. A `let` in a top-level definition starts a clause only at
 `@names-for-rules`: the first token on a later line that is at or left of its column is `needs`, `requires`,
-`ensures`, `returns` or `let`, and not `in`. A clause run counts when at least one `condition-clause` parses
+`ensures`, `returns` or `let`, and not `in`. A clause run counts when at least one clause parses
 and a token remains after it to the right of the definition's baseline. At `@no-requires-condition` a run
 whose first word is `requires` is a P001 error; at `@no-condition-clause` any such run is a P001 error.
 Otherwise the ordinary expression reading is tried.
@@ -366,8 +365,8 @@ type inference or interface checking:
 | A value definition or a constructor in a foreign module, or a record inside an argument there | R016 |
 | An annotation not immediately before its matching definition | R007 |
 | An invariant on a foreign type or on a type whose constructors are exposed | R018 |
-| An invariant after a type alias that has type variables | R018 |
-| An invariant after a type alias of a function | R018 |
+| An invariant in a type alias that has type variables | P001 |
+| An invariant in a type alias of a function | R018 |
 | `needs`, `requires` or `ensures` inside a body | R018 |
 | `result` in a `requires` condition | R019 |
 | A body that starts with `needs`, `requires` or `ensures` when that name is not defined | R017 |
@@ -387,8 +386,8 @@ type inference or interface checking:
 ## Additions to Elm
 
 `needs`, `requires`, `ensures`, `returns` and a `let` without `in` (in `conditions` and `ensures-clauses`) and
-`invariant` (after a custom type or a record's type alias) are dotelm additions. Official Elm has no such
-declarations. `foreign module` and `foreign` declarations are also dotelm
+`invariant` (in a custom type or a type alias) are dotelm additions, and so is a `|` before the first constructor of a
+type. Official Elm has none of them. `foreign module` and `foreign` declarations are also dotelm
 extensions for .NET libraries; official Elm has only `module`, `port module` and
 `effect module`.
 

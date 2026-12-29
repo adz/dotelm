@@ -110,10 +110,10 @@ later n =
     n
 
 
-type Even
-    = Even Int
-invariant (Even n) -> n /= 3
-invariant (Even n) -> n >= 0
+type Even =
+    invariant (Even n) -> n /= 3
+    invariant (Even n) -> n >= 0
+    | Even Int
 
 
 {-| BROKEN: negative numbers.

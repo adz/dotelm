@@ -5,9 +5,9 @@ type alias Policy =
     { maxReopens : Int }
 
 
-type Ticket
-    = Ticket { state : State, reopened : Int, policy : Policy }
-invariant (Ticket t) -> t.reopened >= 0 && t.reopened <= t.policy.maxReopens
+type Ticket =
+    invariant (Ticket t) -> t.reopened >= 0 && t.reopened <= t.policy.maxReopens
+    | Ticket { state : State, reopened : Int, policy : Policy }
 
 
 type State

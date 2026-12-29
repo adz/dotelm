@@ -7,9 +7,10 @@ open Xunit
 
 let private accounts =
     """module Accounts exposing (..)
-type alias Account = { owner : String, balance : Int }
-invariant account -> account.balance >= 0
-invariant { balance } -> balance <= 1000000
+type alias Account =
+    invariant account -> account.balance >= 0
+    invariant { balance } -> balance <= 1000000
+    { owner : String, balance : Int }
 """
 
 let private reportOf others text = Proofs.run (source "Accounts" (accounts + text) :: others)
@@ -165,7 +166,7 @@ let ``a rule about a text`` (signature: string) (body: string) isKept =
     let report =
         reportOf
             []
-            ("type alias Person = { name : String, age : Int }\ninvariant person -> person.name /= \"\"\n"
+            ("type alias Person =\n    invariant person -> person.name /= \"\"\n    { name : String, age : Int }\n"
              + signature
              + "\n"
              + body
@@ -197,11 +198,11 @@ let ``a rule about one value`` (signature: string) (body: string) isKept =
     let report =
         reportOf
             []
-            ("type alias Quantity = Int\ninvariant quantity -> quantity >= 0\n"
-             + "invariant quantity -> quantity <= 1000000\n"
+            ("type alias Quantity =\n    invariant quantity -> quantity >= 0\n"
+             + "    invariant quantity -> quantity <= 1000000\n    Int\n"
              + "type alias Stock = Quantity\ntype alias Line = { product : String, many : Quantity }\n"
-             + "type alias Range = ( Int, Int )\ninvariant ( from, to ) -> from <= to\n"
-             + "type alias Name = String\ninvariant name -> name /= \"\"\n"
+             + "type alias Range =\n    invariant ( from, to ) -> from <= to\n    ( Int, Int )\n"
+             + "type alias Name =\n    invariant name -> name /= \"\"\n    String\n"
              + signature
              + "\n"
              + body
@@ -216,38 +217,60 @@ let ``a value with another name has to fit`` (highest: int) isKept =
     let report =
         reportOf
             []
-            ("type alias Quantity = Int\ninvariant quantity -> quantity >= 0 && quantity <= 1000000\n"
-             + $"type alias Price = Int\ninvariant price -> price >= 0 && price <= {highest}\n"
+            ("type alias Quantity =\n    invariant quantity -> quantity >= 0 && quantity <= 1000000\n    Int\n"
+             + $"type alias Price =\n    invariant price -> price >= 0 && price <= {highest}\n    Int\n"
              + "half : Quantity -> Quantity\nhalf quantity = quantity // 2\n"
              + "changed : Price -> Quantity\nchanged price = half price\n")
     Assert.True((isProved "changed" report = isKept), Checks.text report)
 
 /// A function has nothing that a rule could look at, whatever its name goes through.
 [<Theory>]
-[<InlineData("type alias Change = Int -> Int\ninvariant change -> change 1 > 0", "R018")>]
-[<InlineData("type alias Own = Int -> Int\ntype alias Change = Own\ninvariant change -> change 1 > 0", "R018")>]
-[<InlineData("type alias Kept item = List item\ninvariant kept -> List.isEmpty kept", "P001")>]
+[<InlineData("type alias Change =\n    invariant change -> change 1 > 0\n    Int -> Int", "R018")>]
+[<InlineData("type alias Own = Int -> Int\n" + "type alias Change =\n    invariant change -> change 1 > 0\n    Own",
+             "R018")>]
+[<InlineData("type alias Kept item =\n    invariant kept -> List.isEmpty kept\n    List item", "P001")>]
 let ``no rule for a function or a type with variables`` (kind: string) code =
     match errorsOf [ moduleOf $"module Main exposing (..)\n\n{kind}\n" ] with
     | error :: _ -> Assert.Equal(code, error.Code)
     | [] -> failwith "It was accepted."
 
-/// The rule belongs below the type, in the first column. What it is indented under is read as usual.
+/// The rule belongs inside the type. What it stands under is read as usual.
 [<Theory>]
 [<InlineData("type alias Money =\n    { owner : String, balance : Int }", "money -> money.balance >= 0", 5)>]
 [<InlineData("type alias Money = { balance : Int }", "money -> money.balance >= 0", 4)>]
 [<InlineData("type Money\n    = Money Int", "(Money balance) -> balance >= 0", 5)>]
 [<InlineData("type Money\n    = Nothing_\n    | Money (List Int)", "money -> True", 6)>]
-let ``an indented rule is told where it goes`` (kind: string) (rule: string) line =
+let ``a rule below its type is told where it goes`` (kind: string) (rule: string) line =
+    for indentation in [ ""; "    " ] do
+        let text =
+            $"module Main exposing (total)\n\n{kind}\n{indentation}invariant {rule}\n\n"
+            + $"total : Money -> Int\ntotal _ =\n    1\n"
+        match errorsOf [ moduleOf text ] with
+        | [ error ] ->
+            Assert.Equal("P001", error.Code)
+            Assert.Equal("invariant inside its type", error.Expected)
+            Assert.Contains("right below the = of the type", error.Hint)
+            Assert.Equal((line, 1 + indentation.Length), (error.Range.Start.Line, error.Range.Start.Column))
+        | errors -> failwith $"One error was expected: {errors.Length}"
+
+/// Below the `=`, as everywhere else.
+[<Fact>]
+let ``a rule above the = of its type is told where it goes`` () =
     let text =
-        $"module Main exposing (total)\n\n{kind}\n    invariant {rule}\n\ntotal : Money -> Int\ntotal _ =\n    1\n"
+        "module Main exposing (Percent)\n\ntype Percent\n    invariant (Percent n) -> n <= 100\n    = Percent Int\n"
     match errorsOf [ moduleOf text ] with
     | [ error ] ->
-        Assert.Equal("P001", error.Code)
-        Assert.Equal("invariant at the start of the line", error.Expected)
-        Assert.Contains("column 1", error.Hint)
-        Assert.Equal((line, 5), (error.Range.Start.Line, error.Range.Start.Column))
+        Assert.Equal(("P001", "invariant inside its type"), (error.Code, error.Expected))
+        Assert.Equal(4, error.Range.Start.Line)
     | errors -> failwith $"One error was expected: {errors.Length}"
+
+[<Fact>]
+let ``the first case below a rule needs its bar`` () =
+    let text =
+        "module Main exposing (Percent)\n\ntype Percent =\n    invariant (Percent n) -> n <= 100\n    Percent Int\n"
+    match errorsOf [ moduleOf text ] with
+    | error :: _ -> Assert.Equal(("P001", "| before the first case"), (error.Code, error.Expected))
+    | [] -> failwith "An error was expected."
 
 /// Where the type has a variable of that name, it is only a name.
 [<Fact>]

@@ -1,11 +1,11 @@
 module Bst exposing (Tree, allAbove, allBelow, insert)
 
 
-type Tree
-    = E
+type Tree =
+    invariant t ->
+        bst t
+    | E
     | T Tree Int Tree
-invariant t ->
-    bst t
 
 
 bst : Tree -> Bool

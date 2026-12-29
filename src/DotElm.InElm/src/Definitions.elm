@@ -464,7 +464,7 @@ missingValue env ((Range offset _ _ _ _ _) as range) text state =
                 ("'" ++ text ++ "', which is only for the rules above the body")
 
     else if text == "invariant" then
-        state |> broken "R018" range "invariant immediately after its type" unknown
+        state |> broken "R018" range "invariant inside its type" unknown
 
     else
         state

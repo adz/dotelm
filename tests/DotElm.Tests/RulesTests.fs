@@ -181,11 +181,11 @@ let ``same named invariant types in different modules keep both obligations`` ()
     let owner =
         source
             "First"
-            "module First exposing (Box, make)\nimport Second\ntype Box = Box Int\ninvariant (Box number) -> number >= 0\nmake : (Box, Second.Box)\nmake = (Box (-1), Second.zero)"
+            "module First exposing (Box, make)\nimport Second\ntype Box =\n    invariant (Box number) -> number >= 0\n    | Box Int\nmake : (Box, Second.Box)\nmake = (Box (-1), Second.zero)"
     let other =
         source
             "Second"
-            "module Second exposing (Box, zero)\ntype Box = Box Int\ninvariant (Box number) -> number >= 0\nzero : Box\nzero = Box 0"
+            "module Second exposing (Box, zero)\ntype Box =\n    invariant (Box number) -> number >= 0\n    | Box Int\nzero : Box\nzero = Box 0"
     let report = Proofs.run [ owner; other ]
     let answers =
         report.Answers
@@ -356,8 +356,9 @@ let ``rules of contracted results assume requires while calls still have obligat
             source
                 "Amount"
                 """module Amount exposing (Amount, make)
-type Amount = Amount Int
-invariant (Amount number) -> number >= 0
+type Amount =
+    invariant (Amount number) -> number >= 0
+    | Amount Int
 make : Int -> Amount
 make number =
     requires number >= 0
@@ -404,8 +405,9 @@ let ``argument rules guard requires before a predicate can inspect invalid data`
             source
                 "Count"
                 """module Count exposing (Count, keep)
-type Count = Count Int
-invariant (Count number) -> number >= 0
+type Count =
+    invariant (Count number) -> number >= 0
+    | Count Int
 value (Count number) = number
 keep : Count -> Count
 keep count =
@@ -455,9 +457,9 @@ half = add 1
 let private count guard =
     source
         "Count"
-        ("module Count exposing (Count, value)\ntype Count = Count Int\ninvariant (Count number) -> "
+        ("module Count exposing (Count, value)\ntype Count =\n    invariant (Count number) -> "
          + guard
-         + "\nvalue (Count number) = number")
+         + "\n    | Count Int\nvalue (Count number) = number")
 let private functionLaw = {
     source
         "Laws"
@@ -490,9 +492,10 @@ let private run text =
 let ``invariants discover every condition and prove each result obligation`` () =
     let report =
         run
-            """type Account = Account Int
-invariant (Account number) -> number >= 0
-invariant (Account number) -> number <= 100
+            """type Account =
+    invariant (Account number) -> number >= 0
+    invariant (Account number) -> number <= 100
+    | Account Int
 helper : Account -> Bool
 helper _ = True
 open : Account
@@ -520,7 +523,7 @@ let ``caller proofs follow provider validity and only reuse current answers`` ()
     let sources value = [
         source
             "Box"
-            ("module Box exposing (Box, make)\ntype Box = Box Int\ninvariant (Box number) -> number >= 0\nmake : Int -> Box\nmake _ = Box "
+            ("module Box exposing (Box, make)\ntype Box =\n    invariant (Box number) -> number >= 0\n    | Box Int\nmake : Int -> Box\nmake _ = Box "
              + value)
         source
             "Client"
@@ -551,7 +554,7 @@ let ``several ruled types do not invent unrelated result obligations`` () =
         Proofs.run [
             source
                 "Types"
-                "module Types exposing (First, Second, first, second)\ntype First = First Int\ninvariant (First number) -> number >= 0\ntype Second = Second Bool\ninvariant (Second flag) -> flag\nfirst : First\nfirst = First 1\nsecond : Second\nsecond = Second True"
+                "module Types exposing (First, Second, first, second)\ntype First =\n    invariant (First number) -> number >= 0\n    | First Int\ntype Second =\n    invariant (Second flag) -> flag\n    | Second Bool\nfirst : First\nfirst = First 1\nsecond : Second\nsecond = Second True"
         ]
     Assert.Equal<string list>(
         [ "first/First.invariant1"; "second/Second.invariant1" ],
@@ -562,7 +565,7 @@ let ``several ruled types do not invent unrelated result obligations`` () =
 let ``contradictory rules cannot vacuously prove any producer`` () =
     let report =
         run
-            "type Account = Account Int\ninvariant (Account number) -> number > 0\ninvariant (Account number) -> number < 0\nopen = Account 0\ngood account = account\nbad account = account\nwrap account = account"
+            "type Account =\n    invariant (Account number) -> number > 0\n    invariant (Account number) -> number < 0\n    | Account Int\nopen = Account 0\ngood account = account\nbad account = account\nwrap account = account"
     Assert.NotEmpty report.Answers
     Assert.DoesNotContain(report.Answers, fun answer -> answer.Verdict = Checks.Verdict.Proved)
     Assert.Contains(report.Answers, fun answer -> answer.Diagnostic.Found.Contains "contradict")
@@ -590,7 +593,8 @@ let ``the same predicates validate incoming data and bounded step examples check
 
 [<Fact>]
 let ``rules on transparent or foreign declared types are explicit errors`` () =
-    let text = "module Public exposing (Thing(..))\ntype Thing = Thing Int\ninvariant _ -> True\nvalue = Thing 0"
+    let text =
+        "module Public exposing (Thing(..))\ntype Thing =\n    invariant _ -> True\n    | Thing Int\nvalue = Thing 0"
     let errors = errorsOf [ source "Public" text ]
     Assert.Contains(
         errors,
@@ -613,10 +617,11 @@ let ``an invariant naming its own helpers leaves the rule about a plain value pr
         source
             "Bst"
             """module Bst exposing (Tree, bst, empty)
-type Tree = E | T Tree Int Int Tree
-invariant t -> case t of
-    E -> True
-    T l k _ r -> bst l && bst r && allBelow k l && allAbove k r
+type Tree =
+    invariant t -> case t of
+        E -> True
+        T l k _ r -> bst l && bst r && allBelow k l && allAbove k r
+    | E | T Tree Int Int Tree
 empty : Tree
 empty = E
 bst : Tree -> Bool

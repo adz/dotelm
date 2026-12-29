@@ -380,7 +380,7 @@ let ``look lists the rules of a module beside its declarations`` () =
     use session =
         ready [
             "Counter.elm",
-            "module Counter exposing (Counter, make)\ntype Counter = Counter Int\ninvariant (Counter number) -> number >= 0\nmake : Int -> Counter\nmake number = Counter number"
+            "module Counter exposing (Counter, make)\ntype Counter =\n    invariant (Counter number) -> number >= 0\n    | Counter Int\nmake : Int -> Counter\nmake number = Counter number"
         ]
     let look = parsed (session.Ask(2, "tools/call", """{"name":"look","arguments":{"module":"Counter"}}"""))
     let items = property "items" look

@@ -4,6 +4,7 @@ module DotElm.Tests.InElmTests
 open System.IO
 open System.Linq
 open System.Text.Json
+open System.Text.Json.Nodes
 open System.Text.RegularExpressions
 open DotElm.Tests.Libraries
 open Xunit
@@ -47,7 +48,9 @@ let ``small programs have the errors that they always had`` () =
                 yield! under $"{forTests}/Test" $"vendor/{name}/src/Test"
             ]
         ]
-    let lines = File.ReadAllLines(Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "checked-programs.jsonl"))
+    let path = Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "checked-programs.jsonl")
+    let lines = File.ReadAllLines path
+    let relaxed = JsonSerializerOptions(Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)
     let problemIn (line: string) =
         use case = JsonDocument.Parse line
         let files = [
@@ -57,16 +60,20 @@ let ``small programs have the errors that they always had`` () =
         let expected = [| for error in case.RootElement.GetProperty("errors").EnumerateArray() -> error.GetString() |]
         let found = InElm.call "CheckedPrograms" "errors" [ catalog; written files ] :?> string |> withoutNames
         if found = expected then
-            None
+            None, line
         else
             let text lines = String.concat "\n  " lines
-            Some $"{files}\n expected\n  {text expected}\n found\n  {text found}"
+            let accepted = JsonNode.Parse line
+            let errors = [| for error in found -> JsonValue.Create error :> JsonNode |]
+            accepted["errors"] <- JsonArray errors
+            let accepted = accepted.ToJsonString relaxed
+            Some $"{files}\n expected\n  {text expected}\n found\n  {text found}", accepted
     // Without a limit this takes every thread of the pool, and what other tests wait for comes seconds too late.
     let atOnce = max 1 (System.Environment.ProcessorCount / 2)
-    let wrong =
-        lines.AsParallel().AsOrdered().WithDegreeOfParallelism(atOnce).Select problemIn
-        |> Array.ofSeq
-        |> Array.choose id
+    let wrong = lines.AsParallel().AsOrdered().WithDegreeOfParallelism(atOnce).Select problemIn |> Array.ofSeq
+    if System.Environment.GetEnvironmentVariable "DOTELM_ACCEPT" = "1" then
+        File.WriteAllLines(path, Array.map snd wrong)
+    let wrong = Array.choose fst wrong
     Assert.True(Array.isEmpty wrong, $"{wrong.Length} programs:\n" + String.concat "\n\n" (Array.truncate 5 wrong))
 
 /// Each letter once copied all that came after it, so the errors of a project without a main module took 7 GB.

@@ -40,7 +40,7 @@ A rule takes more work than a test. Write one where a mistake costs much, and te
 
 | What must hold | Where to write it |
 | --- | --- |
-| Of every value of a type | `invariant` after a type alias or a type that hides its constructors |
+| Of every value of a type | `invariant` in a type alias or a type that hides its constructors |
 | Of what a function gives | `ensures`, before its body |
 | Of what a function is given | `requires`, before its body; every caller is checked |
 | Between several functions | a function in `checks/` that gives a `Bool` |
@@ -359,10 +359,8 @@ the tree and in the list that is made from it, so nothing else has to be written
 
 ```elm
 type alias Money =
+    invariant money -> money.balance >= 0
     { owner : String, balance : Int }
-
-
-invariant money -> money.balance >= 0
 
 
 type Tree
@@ -420,8 +418,16 @@ state after.
 
 ## Rules on types
 
-Put `invariant PATTERN -> CONDITION` right below a custom type that hides its constructors, at the start of the line. A
-type can have several. This holds for them:
+Put `invariant PATTERN -> CONDITION` right below the `=` of the type, as with the rules of a function. The cases then all
+begin with `|`, and the module hides them:
+
+```elm
+type Percent =
+    invariant (Percent number) -> number >= 0 && number <= 100
+    | Percent Int
+```
+
+A type can have several rules. This holds for them:
 
 | Who | What the rules mean |
 | --- | --- |
@@ -446,13 +452,13 @@ When a function relies on a promise that is broken or still open:
 
 ## Rules about a type alias
 
-An `invariant` after a type alias holds wherever the signature of a top-level definition says that name.
+An `invariant` below the `=` of a type alias holds wherever the signature of a top-level definition says that name.
 It is a `requires` for an argument and an `ensures` for the result, without writing either:
 
 ```elm
 type alias Account =
+    invariant account -> account.balance >= 0
     { owner : String, balance : Int }
-invariant account -> account.balance >= 0
 
 
 type alias Model =
@@ -468,8 +474,8 @@ The alias can also name one value, such as a number or a text:
 
 ```elm
 type alias Quantity =
+    invariant quantity -> quantity >= 0 && quantity <= 1000000
     Int
-invariant quantity -> quantity >= 0 && quantity <= 1000000
 
 
 take : Quantity -> Quantity -> Quantity

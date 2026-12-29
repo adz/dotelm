@@ -34,8 +34,8 @@ refuses settings that make no sense, such as a delay below 0. Times and measurem
 {-| How long something takes, in milliseconds: up to a day.
 -}
 type alias Delay =
+    invariant delay -> delay >= 0 && delay <= 86400000
     Int
-invariant delay -> delay >= 0 && delay <= 86400000
 
 
 {-| When a timer is done, or `Nothing` while it does not run. A state begins with `Nothing`.

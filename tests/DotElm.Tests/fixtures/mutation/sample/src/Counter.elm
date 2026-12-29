@@ -1,9 +1,9 @@
 module Counter exposing (Counter, new, value)
 
 
-type Counter
-    = Counter Int
-invariant (Counter count) -> count >= 0
+type Counter =
+    invariant (Counter count) -> count >= 0
+    | Counter Int
 
 
 new : Int -> Counter

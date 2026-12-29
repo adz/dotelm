@@ -121,7 +121,7 @@ let ``source conditions supply proof obligations with condition names and text``
         Proofs.run [
             source
                 "Account"
-                "module Account exposing (Account, make)\ntype Account = Account Int\ninvariant (Account amount) -> amount >= 0\nmake : Int -> Account\nmake amount =\n    requires amount >= 0\n    ensures result == Account amount\n    Account amount\n"
+                "module Account exposing (Account, make)\ntype Account =\n    invariant (Account amount) -> amount >= 0\n    | Account Int\nmake : Int -> Account\nmake amount =\n    requires amount >= 0\n    ensures result == Account amount\n    Account amount\n"
         ]
     Assert.Contains(
         report.Answers,
@@ -389,7 +389,8 @@ let ``resident checked snapshots keep property answers across edits`` () =
 let private gauge (name: string) body =
     source
         "Gauge"
-        ($"module Gauge exposing (Gauge, make, bad, {name})\ntype Gauge = Gauge Int\ninvariant (Gauge n) -> n >= 0\n"
+        ($"module Gauge exposing (Gauge, make, bad, {name})\n"
+         + $"type Gauge =\n    invariant (Gauge n) -> n >= 0\n    | Gauge Int\n"
          + "make : Int -> Maybe Gauge\nmake n =\n    if n >= 0 then Just (Gauge n) else Nothing\n"
          + "bad : Int -> Gauge\nbad n = Gauge n\n"
          + body)

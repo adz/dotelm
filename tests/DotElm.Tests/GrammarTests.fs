@@ -382,35 +382,33 @@ type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
         | "names-for-rules" -> startsNames tokens state.Position endIndex && continuation state
         | "no-requires-condition"
         | "no-condition-clause" ->
-            let onlyRequires = marker = "no-requires-condition"
-            let readsCondition =
-                state.Position < endIndex
-                && (tokens[state.Position].Text = "requires"
-                    || (tokens[state.Position].Text = "ensures" && not onlyRequires)
-                    || (List.contains tokens[state.Position].Text [ "needs"; "returns" ] && not onlyRequires))
-            if not readsCondition then
-                continuation state
-            else
-                let finishes = HashSet<int>()
-                let rec collect current =
-                    if
-                        current.Position < endIndex
-                        && List.contains tokens[current.Position].Text [ "needs"; "requires"; "ensures"; "returns" ]
-                    then
-                        this.MatchRule "condition-clause" current (fun after ->
-                            if after.Position = current.Position then false else collect after)
-                    else
-                        finishes.Add current.Position |> ignore
-                        true
-                collect state |> ignore
-                let hasFollowing =
-                    finishes
-                    |> Seq.exists (fun finish ->
-                        finish > state.Position
-                        && finish < endIndex
-                        && tokens[finish].Range.Start.Column > layout.Baseline)
-                if hasFollowing then false else continuation state
+            let words =
+                if marker = "no-requires-condition" then
+                    [ "requires" ]
+                else
+                    [ "needs"; "requires"; "ensures"; "returns" ]
+            if this.HasConditions words state then false else continuation state
         | other -> failwith $"unknown layout marker {other}"
+
+    /// Whether conditions begin here with one of these words, and a body follows them.
+    member private this.HasConditions words state =
+        let beginsWith words position = position < endIndex && List.contains tokens[position].Text words
+        let finishes = HashSet<int>()
+        let rec collect current =
+            if beginsWith [ "needs"; "requires"; "ensures"; "returns" ] current.Position then
+                [ "rule-clause"; "side-clause" ]
+                |> List.exists (fun clause ->
+                    this.MatchRule clause current (fun after -> after.Position <> current.Position && collect after))
+            else
+                finishes.Add current.Position |> ignore
+                true
+        beginsWith words state.Position
+        && (collect state |> ignore
+            finishes
+            |> Seq.exists (fun finish ->
+                finish > state.Position
+                && finish < endIndex
+                && tokens[finish].Range.Start.Column > state.Layout.Baseline))
 
     member private this.MatchRuleBody name state (continuation: Continuation) =
         match rules.TryGetValue name with
@@ -597,7 +595,7 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
             | None ->
                 this.GenerateRuleBody name (depth + 1) layout |> ignore
                 layout
-        elif List.contains name [ "rule-clause"; "names-clause"; "needs-clause"; "ensures-clause" ] then
+        elif List.contains name [ "rule-clause"; "names-clause"; "needs-clause"; "ensures-clause"; "type-rule" ] then
             written.Newline(layout.Baseline + 3)
             this.GenerateRuleBody name (depth + 1) layout |> ignore
             layout
@@ -619,6 +617,7 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
             match item with
             | SymbolExpression(RuleSymbol name) when name = "conditions" || name = "ensures-clauses" ->
                 afterConditions <- true
+            | ZeroOrMore(SymbolExpression(RuleSymbol "type-rule")) -> afterConditions <- true
             | _ -> ()
         current
     member private this.GenerateExpression expression depth layout =

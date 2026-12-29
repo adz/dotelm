@@ -32,9 +32,9 @@ add a b =
     a + b
 
 
-type Even
-    = Even Int
-invariant (Even n) -> modBy 2 n == 0
+type Even =
+    invariant (Even n) -> modBy 2 n == 0
+    | Even Int
 
 
 {-| BROKEN in the first branch's inner call.

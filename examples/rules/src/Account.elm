@@ -3,10 +3,10 @@ module Account exposing (Account, balance, deposit, fromInt)
 import Validation
 
 
-type Account
-    = Account Int
-invariant (Account amount) -> amount >= 0
-invariant (Account amount) -> amount <= 1000
+type Account =
+    invariant (Account amount) -> amount >= 0
+    invariant (Account amount) -> amount <= 1000
+    | Account Int
 
 
 nonnegative : Account -> Bool

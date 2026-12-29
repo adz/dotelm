@@ -7,6 +7,7 @@ divided over lines gets a line for each part.
 import Box exposing (Box, indent, isOne, one, prefix, row, stack, suffix)
 import Dict
 import Documentation exposing (documentText, documented)
+import LeadingBar
 import Lexing exposing (Comment(..), CommentKind(..))
 import Parsing
 import Set
@@ -154,6 +155,9 @@ topEntries source comments declarations found =
 
         declaration :: rest ->
             let
+                ( rules, otherDeclarations ) =
+                    rest |> List.partition (\item -> startOf item < endOf declaration)
+
                 ( before, others ) =
                     comments |> splitAt (startOf declaration) []
 
@@ -162,8 +166,8 @@ topEntries source comments declarations found =
             in
             topEntries source
                 after
-                rest
-                (declarationEntry { source | comments = List.reverse inside } declaration
+                otherDeclarations
+                (declarationEntry { source | comments = List.reverse inside } rules declaration
                     :: List.map loose before
                     ++ found
                 )
@@ -380,7 +384,6 @@ type Entry
     = LooseComment
     | Document
     | Fixity
-    | TypeOrRule Bool
     | Named (Maybe String)
 
 
@@ -416,9 +419,6 @@ between usual before after =
                 usual
 
         ( Document, _ ) ->
-            0
-
-        ( TypeOrRule _, TypeOrRule True ) ->
             0
 
         ( Fixity, Fixity ) ->
@@ -1750,7 +1750,7 @@ declarationsBox source from declarations after =
 
                 item :: others ->
                     loose (within source start (startOf item))
-                        ++ (declarationEntry { source | comments = within source (startOf item) (endOf item) } item
+                        ++ (declarationEntry { source | comments = within source (startOf item) (endOf item) } [] item
                                 :: entries (endOf item) others
                            )
     in
@@ -1837,8 +1837,10 @@ stepsBox source found steps last =
 -- DECLARATIONS
 
 
-declarationEntry : Source -> Located Declaration -> ( Entry, Box )
-declarationEntry source found =
+{-| With the rules that are inside a type.
+-}
+declarationEntry : Source -> List (Located Declaration) -> Located Declaration -> ( Entry, Box )
+declarationEntry source rules found =
     let
         valueOf head conditions body =
             stack (suffix " =" (headBox source head))
@@ -1854,7 +1856,7 @@ declarationEntry source found =
             ( Named (nameOf head), valueOf head conditions body )
 
         InvariantDeclaration _ pattern body ->
-            ( TypeOrRule True
+            ( Named Nothing
             , spacedOrIndented (firstLine body /= firstLine found)
                 (suffix " ->" (prefix "invariant " (patternBox source True pattern)))
                 [ expressionBox source body ]
@@ -1864,14 +1866,32 @@ declarationEntry source found =
             ( Named (Just (contentOf name)), annotationBox source found (contentOf name) kind )
 
         TypeAlias name parameters kind ->
-            ( TypeOrRule False
+            ( Named Nothing
             , stack (row [ "type alias ", nameWith name parameters, " =" ])
-                [ indent (below source (within source (startOf found) (startOf kind)) (typeBox source Alone kind)) ]
+                (ruleBoxes source (startOf found) rules
+                    ++ [ indent
+                            (below source
+                                (within source (endOfRules (startOf found) rules) (startOf kind))
+                                (typeBox source Alone kind)
+                            )
+                       ]
+                )
             )
 
         CustomType name parameters constructors ->
-            ( TypeOrRule False
-            , customTypeBox source found (nameWith name parameters) (lastEnd (endOf name) parameters) constructors
+            let
+                nameEnd =
+                    lastEnd (endOf name) parameters
+
+                shown =
+                    nameWith name parameters
+            in
+            ( Named Nothing
+            , if List.isEmpty rules && not (hasLeadingBar source nameEnd constructors) then
+                customTypeBox source found shown nameEnd constructors
+
+              else
+                barredTypeBox source found shown ( nameEnd, rules ) constructors
             )
 
         PortDeclaration name kind ->
@@ -1879,6 +1899,26 @@ declarationEntry source found =
 
         InfixDeclaration _ _ _ _ ->
             ( Fixity, one (sliceOf source found) )
+
+
+hasLeadingBar : Source -> Int -> List (Located Constructor) -> Bool
+hasLeadingBar source nameEnd constructors =
+    case constructors of
+        first :: _ ->
+            LeadingBar.find source.text (within source nameEnd (startOf first)) nameEnd (startOf first) /= Nothing
+
+        [] ->
+            False
+
+
+ruleBoxes : Source -> Int -> List (Located Declaration) -> List Box
+ruleBoxes source from rules =
+    rules |> commented source from (declarationEntry source [] >> Tuple.second) |> List.map indent
+
+
+endOfRules : Int -> List (Located Declaration) -> Int
+endOfRules from rules =
+    rules |> List.reverse |> List.head |> Maybe.map endOf |> Maybe.withDefault from
 
 
 endOfHead : BindingHead -> List (Located Condition) -> Int
@@ -1950,13 +1990,6 @@ annotationBox source found name kind =
 customTypeBox : Source -> Located Declaration -> String -> Int -> List (Located Constructor) -> Box
 customTypeBox source found name nameEnd constructors =
     let
-        constructor item =
-            case contentOf item of
-                Constructor title arguments ->
-                    arguments
-                        |> commented source (endOf title) (typeBox source InApplication)
-                        |> spacedOrIndented False (one (contentOf title))
-
         ( before, _ ) =
             constructors
                 |> List.head
@@ -1967,16 +2000,11 @@ customTypeBox source found name nameEnd constructors =
         start =
             before |> List.reverse |> List.head |> Maybe.map commentEnd |> Maybe.withDefault nameEnd
 
-        end =
-            source.comments
-                |> List.reverse
-                |> List.head
-                |> Maybe.map commentEnd
-                |> Maybe.withDefault 0
-                |> max (endOf found)
-
         items =
-            constructors |> partsOf source "|" start end constructor |> underItems source |> signed source "= " "| "
+            constructors
+                |> partsOf source "|" start (endOfCases source found) (constructorBox source)
+                |> underItems source
+                |> signed source "= " "| "
     in
     if List.isEmpty constructors then
         one ("type " ++ name)
@@ -1986,3 +2014,57 @@ customTypeBox source found name nameEnd constructors =
 
     else
         stack (one "type") ((one name :: List.map (commentBox source) before ++ items) |> List.map indent)
+
+
+{-| The rules, and then the cases with a `|` before each. A comment stays above the case that it was written above.
+-}
+barredTypeBox :
+    Source
+    -> Located Declaration
+    -> String
+    -> ( Int, List (Located Declaration) )
+    -> List (Located Constructor)
+    -> Box
+barredTypeBox source found name ( nameEnd, rules ) constructors =
+    let
+        from =
+            endOfRules nameEnd rules
+
+        first =
+            constructors |> List.head |> Maybe.map startOf |> Maybe.withDefault from
+
+        cases =
+            constructors |> partsOf source "|" first (endOfCases source found) (constructorBox source)
+
+        caseBoxes part =
+            List.map (commentBox source) part.before ++ [ prefix "| " (ended source part) ]
+    in
+    stack (one ("type " ++ name ++ " ="))
+        (ruleBoxes source nameEnd rules
+            ++ List.map indent
+                (List.map (commentBox source) (within source from first)
+                    ++ List.concatMap caseBoxes cases.parts
+                    ++ List.map (commentBox source) cases.after
+                )
+        )
+
+
+constructorBox : Source -> Located Constructor -> Box
+constructorBox source found =
+    case contentOf found of
+        Constructor title arguments ->
+            arguments
+                |> commented source (endOf title) (typeBox source InApplication)
+                |> spacedOrIndented False (one (contentOf title))
+
+
+{-| A comment after the last case, on the same line, belongs to it.
+-}
+endOfCases : Source -> Located Declaration -> Int
+endOfCases source found =
+    source.comments
+        |> List.reverse
+        |> List.head
+        |> Maybe.map commentEnd
+        |> Maybe.withDefault 0
+        |> max (endOf found)

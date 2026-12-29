@@ -255,7 +255,7 @@ let ``a broken ensures condition stops replay before a different decision`` () =
         let file = writeRecording folder tankStart scans
         let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
         Assert.True((code = 1), $"{code}: {output}{errors}")
-        Assert.Contains("not (Tuple.second result).heater || inputs.temperature < 22", output)
+        Assert.Contains("not outputs.heater || inputs.temperature < 22", output)
         Assert.Contains("src/Tank.elm:", output)
         Assert.Contains("Scan 1 at 2026-01-01T00:00:01.000Z", output)
         Assert.Contains("State before: { filling = False, heating = False }", output)
@@ -268,8 +268,8 @@ let ``a broken ensures condition stops replay before a different decision`` () =
 let ``a broken requires condition is replayed before the decision`` () =
     let required =
         tankSource.Replace(
-            "    ensures not (Tuple.second result).heater || inputs.level >= 30",
-            "    requires inputs.level >= 40\n    ensures not (Tuple.second result).heater || inputs.level >= 30"
+            "    ensures not outputs.heater || inputs.level >= 30",
+            "    requires inputs.level >= 40\n    ensures not outputs.heater || inputs.level >= 30"
         )
     project required (fun folder ->
         let scans = [ at 1, tankInputs 35 50 "False", Some(tankOutputs "True" "True") ]
@@ -285,11 +285,9 @@ let private invariantSource =
     """module Tank exposing (Inputs, Outputs, State, start, scan)
 
 
-type State
-    = Level Int
-
-
-invariant (Level amount) -> amount >= 0
+type State =
+    invariant (Level amount) -> amount >= 0
+    | Level Int
 
 
 type alias Inputs =
@@ -508,9 +506,9 @@ let ``a broken requires and ensures on a helper stops replay`` () =
 let private guardSource =
     """module Guard exposing (Bounded, badList, fromBounds)
 
-type Bounded
-    = Bounded { low : Int, high : Int }
-invariant (Bounded bounds) -> bounds.low < bounds.high
+type Bounded =
+    invariant (Bounded bounds) -> bounds.low < bounds.high
+    | Bounded { low : Int, high : Int }
 
 fromBounds : Int -> Int -> Bounded
 fromBounds low high =

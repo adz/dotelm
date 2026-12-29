@@ -35,9 +35,9 @@ type Poll
     | Asked Int
 
 
-type Reading
-    = Reading { value : Int, at : Int }
-invariant (Reading reading) -> reading.at >= 0 && reading.at <= 1000000000000
+type Reading =
+    invariant (Reading reading) -> reading.at >= 0 && reading.at <= 1000000000000
+    | Reading { value : Int, at : Int }
 
 
 type alias State =
