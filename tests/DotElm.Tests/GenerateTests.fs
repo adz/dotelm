@@ -22,37 +22,22 @@ let ``conditions leave every instruction of what only Elm calls unchanged`` () =
                         metadata.GetString method.Name,
                         reader.GetMethodBody(method.RelativeVirtualAddress).GetILBytes() |> Array.toList
         ]
-    let plain =
-        image [
-            source
-                "M"
-                (String.concat "\n" [
-                    "module M exposing (Account, made)"
-                    "type Account = Account Int"
-                    "keep : Int -> Account"
-                    "keep number = Account number"
-                    "made : List Int -> Account"
-                    "made numbers = keep (List.length numbers)"
-                ])
-        ]
+    let head = "module M exposing (Account, made)\ntype Account = Account Int\n"
+    let keep = "keep : Int -> Account\nkeep number =\n"
+    let made = "    Account number\nmade : List Int -> Account\nmade numbers =\n"
+    let last = "    keep (List.length numbers)"
+    let plain = image [ source "M" (head + keep + made + last) ]
     let conditioned =
         image [
             source
                 "M"
-                (String.concat "\n" [
-                    "module M exposing (Account, made)"
-                    "type Account = Account Int"
-                    "invariant (Account number) -> number >= 0"
-                    "keep : Int -> Account"
-                    "keep number ="
-                    "    requires number >= 0"
-                    "    ensures result == Account number"
-                    "    Account number"
-                    "made : List Int -> Account"
-                    "made numbers ="
-                    "    ensures result == keep (List.length numbers)"
-                    "    keep (List.length numbers)"
-                ])
+                (head
+                 + "invariant (Account number) -> number >= 0\n"
+                 + keep
+                 + "    requires number >= 0\n    ensures result == Account number\n"
+                 + made
+                 + "    ensures result == keep (List.length numbers)\n"
+                 + last)
         ]
     Assert.Equal<(string * byte list) list>(instructions plain, instructions conditioned)
 

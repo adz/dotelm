@@ -110,7 +110,6 @@ let private askedInTurn seed =
     let question number : Work<int64> =
         (kept :> IKept).Ask("echo", 1, TimeSpan.FromSeconds 1., [| byte number |], meaning)
         |> Axial.Flow.recover (fun _ -> Axial.Flow.succeed 0L)
-        |> Axial.Flow.localEnv (fun (_: World) -> ())
         |> DotElm.Core.Task<string, int64>
     let rec ask answers number : Work<int64 list> =
         if number > 5 then
@@ -134,3 +133,64 @@ let ``a late answer is never taken for the one to the next question`` () =
         runs,
         fun (answers, _) -> answers |> List.pairwise |> List.exists (fun (one, next) -> one = 0L && next > 0L)
     )
+
+/// Three askers share a connection that is kept. Each has questions with numbers of its own, and gives some of them up
+/// from outside: while it waits for its turn, for the connection or for the answer.
+let private askedAtOnce seed =
+    let chance = Random(int seed)
+    let power = Power(Seed(-seed))
+    let network = SimulatedNetwork power
+    network.Add("echo", 1, (fun bytes -> [| yield! bytes; 255uy |]))
+    network.Unreliable <- true
+    let kept = new KeptConnections(network)
+    let story = List<string>()
+    let meaning (bytes: byte array) =
+        if Array.last bytes = 255uy then Some(Microsoft.FSharp.Core.Result.Ok(int64 bytes[0])) else None
+    let question (number: int) : Work<unit> =
+        let asking: Work<int64> =
+            (kept :> IKept).Ask("echo", 1, TimeSpan.FromSeconds 1., [| byte number |], meaning)
+            |> Axial.Flow.recover (fun _ -> Axial.Flow.succeed 0L)
+            |> DotElm.Core.Task<string, int64>
+        let limit = if chance.Next 3 = 0 then float (chance.Next 1500) else 60_000.
+        Flows.Within(limit, 5000., asking)
+        |> Axial.Flow.map (function
+            | ValueSome answer -> story.Add $"{number}: {answer}"
+            | ValueNone -> story.Add $"{number}: given up")
+        |> DotElm.Core.Task<string, unit>
+    let rec asker first number : Work<Unit> =
+        if number > 6 then
+            Tasks.Succeed(Unit())
+        else
+            question (first + number) |> andThen (fun () -> asker first (number + 1))
+    let services = Services.None.With<IClock>(SimulatedClock()).With<Seed>(Seed seed)
+    match (Work.Run(Flows.Together [ asker 0 1; asker 10 1; asker 20 1 ], services)).GetAwaiter().GetResult() with
+    | :? Result<string, Unit>.Ok -> List.ofSeq story, String.concat "\n" power.Story
+    | other -> failwith $"{other}"
+
+[<Fact>]
+let ``askers that share a connection get their own answers, whoever gives up, and none waits for ever`` () =
+    let runs = [ for seed in 1L .. 300L -> seed, askedAtOnce seed ]
+    for seed, (answers, story) in runs do
+        Assert.Equal(18, answers.Length)
+        for line in answers do
+            let number, answer = line.Split ": " |> fun parts -> parts[0], parts[1]
+            Assert.True(
+                (answer = number || answer = "0" || answer = "given up"),
+                $"seed {seed}: question {line}\n{story}"
+            )
+    let count (text: string) =
+        runs |> List.sumBy (fun (_, (answers, _)) -> answers |> List.filter _.EndsWith(text) |> List.length)
+    let givenUp, failed = count ": given up", count ": 0"
+    Assert.True(givenUp > 300 && failed > 300 && 5400 - givenUp - failed > 2000, $"{givenUp} given up, {failed} failed")
+    // Where a run first differs from the one before it with the same seed.
+    let differing = [
+        for seed, (answers, story) in runs |> List.truncate 300 do
+            let answersAgain, storyAgain = askedAtOnce seed
+            let whole answers (story: string) = answers @ List.ofArray (story.Split '\n')
+            let one, other = whole answers story, whole answersAgain storyAgain
+            if one <> other then
+                let same = Seq.zip one other |> Seq.takeWhile (fun (one, other) -> one = other) |> Seq.length
+                let after = List.skip same >> List.truncate 3
+                $"seed {seed}, line {same}: {after one} and {after other}"
+    ]
+    Assert.True(differing.IsEmpty, String.Join("\n", $"{differing.Length} differ" :: List.truncate 6 differing))

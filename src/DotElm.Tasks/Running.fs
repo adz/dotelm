@@ -622,6 +622,15 @@ type Flows =
             }))
         |> Flow.bind Flow.ofExit
 
+    /// Does the work when its turn comes. Until then it waits for another part of this program, as in `Waiting`.
+    static member InTurn(turn: FlowSemaphore, work: Flow<World, 'X, 'A>) : Flow<World, 'X, 'A> =
+        Flow.env
+        |> Flow.bind (fun (world: World) ->
+            let begun = TaskCompletionSource()
+            let begins () = Flow.sync (fun () -> begun.TrySetResult() |> ignore)
+            world.Process.Await begun.Task |> ignore
+            begins () |> Flow.bind (fun () -> work) |> Semaphore.withPermit turn |> Flow.onExit (fun _ -> begins ()))
+
     /// Tells a process to stop, and does not wait for it.
     static member Stop(other: Process) : unit = other.Cancel()
 
