@@ -254,8 +254,9 @@ public sealed class JsArray<A> : ElmPart
 
     internal Span<A> Items => new(places, 0, count);
 
-    /// <summary>The same for .NET's methods that take no span.</summary>
-    internal ArraySegment<A> Segment => new(places, 0, count);
+    /// <summary>For .NET's methods that take no span. Only the first <see cref="Count"/> are items.</summary>
+    internal A[] Places => places;
+    internal int Count => count;
 
     /// <summary>One item. A span would look at the type of the memory each time, which is always that of the
     /// items here.</summary>
