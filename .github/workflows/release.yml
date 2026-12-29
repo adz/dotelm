@@ -1,0 +1,123 @@
+# Makes the packages of dotelm and tries them on the systems they are for. For a tag such as v0.1.0 it publishes them,
+# which is where `dotelm upgrade` finds them. Started by hand, it only makes and tries them.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  packages:
+    # The packages need a C library as new as the one here, and so does the z3 that comes with them.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        run: |
+          version="v$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' Directory.Build.props)"
+          [ "$version" = "$GITHUB_REF_NAME" ] || {
+            echo "The tag is $GITHUB_REF_NAME, and Directory.Build.props has the version $version" >&2
+            exit 1
+          }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Zig, for the package for Windows
+        run: |
+          version="$(sed -n 's/^zig = "\(.*\)"$/\1/p' mise.toml)"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/zig.tar.xz" \
+            "https://ziglang.org/download/$version/zig-x86_64-linux-$version.tar.xz"
+          echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  $RUNNER_TEMP/zig.tar.xz" |
+            sha256sum --check
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-$version" >>"$GITHUB_PATH"
+      - name: z3
+        run: scripts/restore-z3.sh && scripts/restore-z3.sh windows
+      - name: Build
+        run: |
+          dotnet build DotElm.slnx -v q -nr:false -p:UseSharedCompilation=false -warnaserror
+          scripts/share-compiler.sh
+      - name: Tests
+        run: dotnet test DotElm.slnx --no-build --no-restore -v q -m:1 --logger "console;verbosity=minimal"
+      - name: Packages
+        run: scripts/package.sh && scripts/package-windows.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: |
+            artifacts/dotelm-linux-x64.tar.gz
+            artifacts/dotelm-win-x64.zip
+          if-no-files-found: error
+
+  answers:
+    needs: packages
+    strategy:
+      matrix:
+        include:
+          - { system: ubuntu-24.04, package: dotelm-linux-x64.tar.gz }
+          - { system: windows-latest, package: dotelm-win-x64.zip }
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: packages
+      - name: Ask the package
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          mkdir installed
+          case "$PACKAGE" in
+          *.zip) unzip -q "packages/$PACKAGE" -d installed ;;
+          *) tar -xzf "packages/$PACKAGE" -C installed ;;
+          esac
+          scripts/answers.sh "$RUNNER_TEMP/work" "$PWD/installed/dotelm/dotelm" | tee "answers-$RUNNER_OS.txt"
+          grep -q "With delivery: 4700 cents" "answers-$RUNNER_OS.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: answers-${{ runner.os }}
+          path: answers-*.txt
+
+  same:
+    needs: answers
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: answers-*
+          merge-multiple: true
+      - name: Both systems give the same answers
+        run: diff answers-Linux.txt answers-Windows.txt
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: same
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --title "dotelm $GITHUB_REF_NAME" dotelm-linux-x64.tar.gz dotelm-win-x64.zip

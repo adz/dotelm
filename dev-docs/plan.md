@@ -9,8 +9,8 @@ and to get an answer matters most, then the speed of programs.
 
 ## Next, in this order
 
-1. **A first release to download,** so that `dotelm upgrade` finds one. The package, the version and the upgrade are
-   built and tested. The owner decides when.
+1. **A first release to download,** so that `dotelm upgrade` finds one. The packages, the version and the upgrade are
+   built and tested, and a tag publishes them ([acceptance.md](acceptance.md#a-release)). The owner decides when.
 2. **Derive:** the compiler makes the reading and writing of JSON from the same type and its rules, later also of
    settings, database rows and messages. A `Schema` written by hand stays for what lives long. Settings for `main`
    then stop being a special case. With it, a place where a rule on a record cannot be asked, such as
