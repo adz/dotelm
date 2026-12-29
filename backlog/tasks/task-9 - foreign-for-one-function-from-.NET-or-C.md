@@ -4,6 +4,9 @@ title: foreign for one function from .NET or C
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:23Z'
+updated_date: '2026-12-29T12:25:33Z'
+field_updated_at:
+  content: '2026-12-29T12:25:33.133Z'
 labels:
   - language
   - native
@@ -29,3 +32,13 @@ Add foreign for one function from .NET or C. The compiler compares the declared 
 - [ ] #2 One .NET function is called through foreign
 - [ ] #3 The compiler checks the declared type against the type .NET has
 <!-- AC:END -->
+
+## Questions & answers
+
+<!-- SECTION:QUESTIONS:BEGIN -->
+### Q1
+
+Asked 2026-12-29T12:25:33Z
+
+> May foreign stand before a single function, with its type compared with the one in .NET? The first use is reading a file through Axial. Recommended: yes. It replaces the separate foreign modules.
+<!-- SECTION:QUESTIONS:END -->

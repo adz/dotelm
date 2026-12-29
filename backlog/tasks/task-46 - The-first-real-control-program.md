@@ -4,6 +4,9 @@ title: The first real control program
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:27Z'
+updated_date: '2026-12-29T12:25:32Z'
+field_updated_at:
+  content: '2026-12-29T12:25:32.670Z'
 labels:
   - control
   - owner-decides
@@ -30,3 +33,19 @@ The first real control program, on a machine and scan time the owner chooses (10
 - [ ] #1 The owner has agreed to the design
 - [ ] #2 The program runs on the chosen machine at the chosen scan time
 <!-- AC:END -->
+
+## Questions & answers
+
+<!-- SECTION:QUESTIONS:BEGIN -->
+### Q1
+
+Asked 2026-12-29T12:25:32Z
+
+> Which machine or process comes first? Recommended: something small and slow that does no harm when it stops, such as a tank or a pump.
+
+### Q2
+
+Asked 2026-12-29T12:25:32Z
+
+> How fast must its scan be: 100, 10 or 1 ms? Recommended: 100 ms to begin with.
+<!-- SECTION:QUESTIONS:END -->

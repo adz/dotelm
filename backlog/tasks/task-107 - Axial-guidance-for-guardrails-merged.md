@@ -4,6 +4,9 @@ title: Axial guidance for guardrails merged
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:34Z'
+updated_date: '2026-12-29T12:25:34Z'
+field_updated_at:
+  content: '2026-12-29T12:25:34.586Z'
 labels:
   - axial
   - owner-decides
@@ -27,3 +30,13 @@ In the Axial repository, the guidance for guardrails waits for the yes of the ow
 - [ ] #1 The owner has agreed to the design
 - [ ] #2 The guidance is merged
 <!-- AC:END -->
+
+## Questions & answers
+
+<!-- SECTION:QUESTIONS:BEGIN -->
+### Q1
+
+Asked 2026-12-29T12:25:34Z
+
+> May this be merged and pushed in Axial, after its full check? Recommended: yes.
+<!-- SECTION:QUESTIONS:END -->

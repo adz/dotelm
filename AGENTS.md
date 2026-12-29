@@ -79,6 +79,8 @@ then run all tests. A failure there is repaired before anything else.
 - Take a task whose dependencies are done, and set it to In Progress in the same push that begins it, so that nobody else
   takes it too. Set it to Done with the push that finishes it.
 - A task with the label `owner-decides` is not built before the owner has agreed to its design.
+- Ask the owner on the task: `backlog task ask TASK-12 "…"`, one decision each, in plain words and with what you recommend.
+  `backlog task list --needs-feedback` shows what has no answer yet. Read the answers before you begin.
 - This repository is public. A task says nothing about people, their computers or their customers.
 
 <!-- BACKLOG.MD GUIDELINES START -->
