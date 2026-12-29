@@ -57,7 +57,7 @@ Its C library (glibc) has to be at least as new as where the package was made, s
 
 `scripts/package-windows.sh` makes `artifacts/dotelm-win-x64.zip` on Linux, with [zig](https://ziglang.org/download). Unpack
 it anywhere on 64-bit Windows, put its folder on the PATH, and use `dotelm` as on Linux. It needs .NET 10 or 11 and no C
-compiler. So far it is only tested under Wine, with Microsoft's own .NET for Windows, and not on a real one.
+compiler. Each release is tried on a real one.
 
 What is different there:
 
