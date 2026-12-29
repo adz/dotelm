@@ -1,13 +1,14 @@
 ---
 id: TASK-15
 title: A direct .NET result is untrusted input
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-29T12:04:24Z'
-updated_date: '2026-12-29T12:54:47Z'
+updated_date: '2026-12-29T13:22:06Z'
 field_updated_at:
-  content: '2026-12-29T12:54:47.685Z'
   labels: '2026-12-29T12:54:47.685Z'
+  content: '2026-12-29T12:54:47.685Z'
+  status: '2026-12-29T13:22:06.638Z'
 labels:
   - native
   - compiler
@@ -20,6 +21,9 @@ workflow_history:
     status: To Do
   - at: '2026-12-29T12:54:47Z'
     checked: {ac: [1]}
+  - at: '2026-12-29T13:22:06Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

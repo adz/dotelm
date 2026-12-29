@@ -1,14 +1,14 @@
 ---
 id: TASK-10
 title: Signatures at the top level and needs at the edge
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-29T12:51:19Z'
+updated_date: '2026-12-29T13:22:06Z'
 field_updated_at:
-  status: '2026-12-29T12:51:19.060Z'
+  status: '2026-12-29T13:22:06.537Z'
   labels: '2026-12-29T12:51:19.060Z'
-  content: '2026-12-29T12:51:19.060Z'
+  content: '2026-12-29T13:22:06.537Z'
 labels:
   - language
 milestone: m-1
@@ -29,6 +29,17 @@ workflow_history:
   - at: '2026-12-29T12:51:19Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-29T13:22:06Z'
+    checked: {ac: [1]}
+  - at: '2026-12-29T13:22:06Z'
+    checked: {ac: [2]}
+  - at: '2026-12-29T13:22:06Z'
+    checked: {ac: [3]}
+  - at: '2026-12-29T13:22:06Z'
+    checked: {ac: [4]}
+  - at: '2026-12-29T13:22:06Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -39,11 +50,17 @@ A top-level definition without a signature is told, and so is an exposed one, or
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Each missing line is told with the exact text to add
-- [ ] #2 dotelm check --fix writes all of them, and the check then passes
-- [ ] #3 Packages, examples, templates and documents have them
-- [ ] #4 A check after an edit is not slower
+- [x] #1 Each missing line is told with the exact text to add
+- [x] #2 dotelm check --fix writes all of them, and the check then passes
+- [x] #3 Packages, examples, templates and documents have them
+- [x] #4 A check after an edit is not slower
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+dotelm check asks for a signature on every top-level definition (L001), and for needs on what a module exposes and on main (L002). check --fix and test --fix write them. A project can have warnings with missingLines in dotelm.json.
+<!-- SECTION:FINAL_SUMMARY:END -->
 
 ## Questions & answers
 
