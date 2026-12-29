@@ -64,7 +64,12 @@ sealed class Settings : DotElm.Start.ISettings
 }
 """
 
-let private start (used: Assembly list) =
+/// Such a program has no methods that its stack could name, and this does without them.
+let private namesOfCalls =
+    "DotElm.ElmFault.NameOf = frame => System.Diagnostics.DiagnosticMethodInfo.Create(frame) is { } method\n"
+    + "    ? (method.DeclaringTypeName, method.DeclaringAssemblyName, method.Name) : default;\n"
+
+let private start kind (used: Assembly list) =
     let services =
         used |> List.collect adders |> List.map (fun add -> $"services = {add}(services);\n") |> String.concat ""
     let arguments =
@@ -73,6 +78,7 @@ let private start (used: Assembly list) =
     String.concat "" [
         "using System;\nusing System.Collections;\nusing System.IO;\nusing System.Linq;\n"
         "using Microsoft.FSharp.Collections;\nusing Microsoft.FSharp.Core;\n\n"
+        (if kind = Kind.AheadOfTime then namesOfCalls else "")
         arguments
         "var services = DotElm.Services.None.With<DotElm.Core.IClock>(new DotElm.Core.SystemClock());\n"
         services
@@ -173,7 +179,7 @@ let make (project: string) kind (known: Assembly list) (own: Assembly list) (ima
         let! files = filesOf own |> Flow.mapError string
         do! FileSystem.writeAllBytes (at (Image + ".dll")) image |> Flow.mapError string
         let texts = [
-            "Program.cs", start used
+            "Program.cs", start kind used
             "Program.csproj", projectFile name kind used files
             // So that those of folders above this one have no say.
             "Directory.Build.props", "<Project />\n"
