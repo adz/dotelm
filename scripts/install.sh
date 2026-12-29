@@ -6,7 +6,10 @@ set -euo pipefail
 prefix="$(realpath -m "${1:-$HOME/.local}")"
 cd "$(dirname "$0")/.."
 scripts/package.sh
-package="$PWD/artifacts/dotelm-linux-x64.tar.gz"
+case "$(uname -m)" in
+aarch64) package="$PWD/artifacts/dotelm-linux-arm64.tar.gz" ;;
+*) package="$PWD/artifacts/dotelm-linux-x64.tar.gz" ;;
+esac
 
 mkdir -p "$prefix/share/dotelm.new" "$prefix/bin"
 tar -xzf "$package" -C "$prefix/share/dotelm.new"

@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Makes artifacts/dotelm-linux-x64.tar.gz: the folder dotelm with all that it needs except .NET. Whoever unpacks it
-# builds nothing. It runs on Linux systems whose C library is as new as the one here, or newer.
+# Makes artifacts/dotelm-linux-x64.tar.gz, or -arm64 on such a computer: the folder dotelm with all that it needs except
+# .NET. Whoever unpacks it builds nothing. It runs on Linux systems whose C library is as new as the one here, or newer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-[ "$(uname -sm)" = "Linux x86_64" ] || {
-	echo "The package can only be made on Linux on x64 so far." >&2
+case "$(uname -sm)" in
+"Linux x86_64") system="linux-x64" ;;
+"Linux aarch64") system="linux-arm64" ;;
+*)
+	echo "The package can only be made on Linux, on x64 or arm64." >&2
 	exit 1
-}
+	;;
+esac
 [ -x tools/z3/z3 ] || scripts/restore-z3.sh
 
 rm -rf artifacts/package
@@ -15,11 +19,12 @@ mkdir -p artifacts/package
 # With its machine code made here, a command starts a third faster. That needs packages for this system, which are
 # not in the lock files of the repository, so they get files of their own.
 dotnet publish src/DotElm.Cli -c Release -v quiet -nologo -nr:false -o "$PWD/artifacts/package/dotelm" \
-	--runtime linux-x64 --self-contained false -p:PublishReadyToRun=true -p:SatelliteResourceLanguages=en \
+	--runtime "$system" --self-contained false -p:PublishReadyToRun=true -p:SatelliteResourceLanguages=en \
 	-p:IncludeSourceRevisionInInformationalVersion=true \
 	-p:NuGetLockFilePath=obj/install.lock.json -p:RestoreLockedMode=false &
 tool=$!
-dotnet publish src/DotElm.Cli.Client -c Release -v quiet -nologo -nr:false -o "$PWD/artifacts/package/client" &
+dotnet publish src/DotElm.Cli.Client -c Release -v quiet -nologo -nr:false -o "$PWD/artifacts/package/client" \
+	-p:RuntimeIdentifier="$system" -p:NuGetLockFilePath="obj/$system.lock.json" -p:RestoreLockedMode=false &
 client=$!
 wait "$tool"
 wait "$client"
@@ -33,6 +38,6 @@ mv artifacts/package/client/dotelm-aot-client artifacts/package/dotelm/dotelm
 
 cp LICENSE THIRD_PARTY_NOTICES.md artifacts/package/dotelm/
 
-tar --owner=0 --group=0 -czf artifacts/dotelm-linux-x64.tar.gz -C artifacts/package dotelm
+tar --owner=0 --group=0 -czf "artifacts/dotelm-$system.tar.gz" -C artifacts/package dotelm
 rm -rf artifacts/package
-echo "Made artifacts/dotelm-linux-x64.tar.gz"
+echo "Made artifacts/dotelm-$system.tar.gz"
