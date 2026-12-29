@@ -247,6 +247,21 @@ let ``stopping the program makes the outputs safe`` () =
 let private goingOn (change: string -> string) = build (_.Replace("retry = 0", "retry = 1000") >> change)
 
 [<Fact>]
+let ``reading that leaves no time for the logic is tried again`` () =
+    let image = load (goingOn id)
+    let told (services: Services) =
+        let plant = Pretend(read = fun count -> if count = 10 then slow 50 else slow 1)
+        let faults = Faults()
+        Assert.Equal(None, run image (services.With<IFaults> faults) plant (fun plant -> plant.Reads > 100))
+        Assert.True plant.Safe
+        Seq.head faults.Told
+    Assert.Contains("Reading the inputs and the logic together took longer than the limit", told simulated)
+    // With a seed the time can also be up before the answer is taken.
+    for seed in 1L .. 20L do
+        let services = noRecordings.With<DotElm.Core.IClock>(SimulatedClock()).With<Seed>(Seed seed)
+        Assert.StartsWith("Reading the inputs", told services)
+
+[<Fact>]
 let ``after a lost connection it goes on from the state it had, and says so once`` () =
     // The tank is between the marks by then, so only the state says that it was being filled.
     let isGone count = count >= 35 && count < 45

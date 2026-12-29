@@ -201,3 +201,80 @@ let ``the tank is controlled, made safe at the end, and controlled again after a
     with :? OperationCanceledException ->
         ()
     Assert.False(tank.Heater || tank.Inlet)
+
+let private onSimulatedLine =
+    lazy
+        (let source name = name, File.ReadAllText(Path.Combine(folder, name + ".elm"))
+         build [ source "Main"; source "Tank" ])
+
+/// The program of the example for 120 simulated seconds. The line fails at any moment in the first 60.
+let private controlled (seed: int64) =
+    let clock = SimulatedClock()
+    let seconds () = (clock :> IClock).Passed / 1000.
+    let power = Power(Seed(-seed))
+    let network = SimulatedNetwork power
+    use tank = new Tank(0)
+    use stop = new CancellationTokenSource()
+    let mutable steps, asked, wrong = 0, [], []
+    let answer (request: byte array) =
+        while steps < int (seconds ()) do
+            tank.Step()
+            steps <- steps + 1
+        network.Unreliable <- seconds () < 60.
+        asked <- seconds () :: asked
+        if seconds () > 120. then stop.Cancel()
+        let reply = tank.Reply request
+        // What it was just told to do has to be right for the water that is there. It moves one step at most between
+        // reading and writing.
+        if request[7] = 15uy && tank.Heater && (tank.Register 0 < 29 || tank.Register 1 > 61) then
+            wrong <- $"heats at level {tank.Register 0} and {tank.Register 1} degrees" :: wrong
+        reply
+    network.Add("127.0.0.1", 1502, answer)
+    let settings =
+        { new DotElm.Start.ISettings with
+            member _.Given() = {
+                File = "settings.json"
+                Text = Some(File.ReadAllText(Path.Combine(root, "examples", "modbus", "settings.json")))
+                Variables = []
+            }
+        }
+    let nowhere =
+        { new DotElm.Control.IRecordings with
+            member _.Save(name, _) = Axial.Flow.succeed name
+        }
+    let quiet =
+        { new DotElm.Control.IFaults with
+            member _.Tell _ = Axial.Flow.succeed ()
+        }
+    let services =
+        Services.None
+            .With<IClock>(clock)
+            .With<Seed>(Seed seed)
+            .With<IKept>(new KeptConnections(network))
+            .With<DotElm.Control.IFaults>(quiet)
+            .With<DotElm.Control.IRecordings>(nowhere)
+            .With<DotElm.Start.ISettings>(settings)
+    try
+        Host.Run(onSimulatedLine.Value, services, stop.Token).GetAwaiter().GetResult() |> ignore
+    with :? OperationCanceledException ->
+        ()
+    {|
+        Asked = List.rev asked
+        Wrong = wrong
+        IsOff = not (tank.Heater || tank.Inlet)
+        Level = tank.Register 0
+        Story = String.concat "\n" power.Story
+    |}
+
+[<Fact>]
+let ``the tank is controlled again after every failure of the line, and is never heated without water`` () =
+    for seed in 1L .. 15L do
+        let run = controlled seed
+        let what = $"seed {seed}, level {run.Level}, {run.Wrong}\n{run.Story}"
+        Assert.True(List.isEmpty run.Wrong, what)
+        Assert.True((run.Level >= 55 && run.Level <= 85), what)
+        Assert.True(run.IsOff, "It is not off at the end: " + what)
+        // The last late answer comes 20 seconds after the line is good again. From then on every scan asks.
+        let after = run.Asked |> List.filter (fun time -> time > 85.) |> List.pairwise
+        Assert.True(List.length after > 200, what)
+        Assert.All(after, (fun (one, next) -> Assert.True(next - one < 0.3, what)))

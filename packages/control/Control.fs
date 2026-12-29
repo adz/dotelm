@@ -13,6 +13,8 @@ do ()
 type private Part =
     | Reading
     | Logic
+    /// Neither alone.
+    | ReadingAndLogic
     | Writing
     | WritingSafe
 
@@ -20,6 +22,7 @@ type private Part =
         match this with
         | Reading -> "Reading the inputs"
         | Logic -> "The logic"
+        | ReadingAndLogic -> "Reading the inputs and the logic together"
         | Writing -> "Writing the outputs"
         | WritingSafe -> "Writing the safe outputs"
 
@@ -83,7 +86,7 @@ type Loop =
             let save () =
                 let text = RecordingText.make ended (clock.Now - clock.Passed) start scans
                 world.Get<IRecordings>().Save(name, text) |> Flow.provide ()
-            let work = Task<_, _>(Flow.delay save |> Flow.runOn RunOn.DedicatedThread)
+            let work = Task<_, _>(Flow.delay save |> Flow.runOn RunOn.DedicatedThread |> Flows.Simulated)
             let! saved = Flows.Within(10_000., 0., work) |> Flow.exit
             return
                 match saved with
@@ -126,13 +129,16 @@ type Loop =
         ) =
         /// Reads and works out the outputs, in what is left of the time since the scan began.
         let calculate (recording: Recording<'I, 'S, 'O>) state (left: unit -> Step<float>) = flow {
-            let! time = left ()
-            let! inputs = Loop.Doing(Part.Reading, time, 0., read)
+            let! allowed = left ()
+            let! inputs = Loop.Doing(Part.Reading, allowed, 0., read)
             let! time = Loop.Now
             recording.Read(time, inputs, state)
-            let! time = left ()
             let logic = Flows.Calculate(fun () -> Apply.Call2(scan, inputs, state))
-            let! result = Loop.Doing(Part.Logic, time, 0., logic)
+            // Logic that is too slow ends the loop for good, so slow equipment must not take from its time.
+            let! result = Loop.Doing(Part.Logic, Math.Max(limit, allowed), 0., logic)
+            let! time = left ()
+            // Nothing is left for writing then.
+            do! if time <= 0. then Flow.fail (Trouble.TooLate Part.ReadingAndLogic) else Flow.succeed ()
             recording.Decided result.Item1
             return result
         }

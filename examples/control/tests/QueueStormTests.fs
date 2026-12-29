@@ -130,3 +130,24 @@ let ``a value that comes just when the taker gives up is never lost`` () =
     // Otherwise the test never met the moment that it is about.
     Assert.Contains((1, 0), outcomes)
     Assert.Contains((0, 1), outcomes)
+
+[<Theory; InlineData false; InlineData true>]
+let ``the clock stands still during a calculation, also while work that was left behind still waits`` (seeded: bool) =
+    let clock = SimulatedClock()
+    let services = Services.None.With<IClock> clock
+    let services = if seeded then services.With<Seed>(Seed 1L) else services
+    let slow: Work<Unit> = Work<_>(Flows.Unstoppable((sleep 1000.).Flow))
+    let calculation: Work<Unit> =
+        Flows.Calculate(fun () ->
+            Threading.Thread.Sleep 50
+            Unit())
+    let work: Work<string> =
+        Work<_>(
+            Flows.Within(10., 0., slow)
+            |> Axial.Flow.bind (fun left ->
+                Flows.Within(5., 0., calculation)
+                |> Axial.Flow.map (fun calculated -> $"{left.IsNone} {calculated.IsSome} {(clock :> IClock).Passed}"))
+        )
+    match (Work.Run(work, services)).GetAwaiter().GetResult() with
+    | :? Result<string, string>.Ok as told -> Assert.Equal("True True 10", told.Item0)
+    | other -> failwith $"It failed: {other}"
