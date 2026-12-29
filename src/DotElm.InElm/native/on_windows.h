@@ -6,6 +6,7 @@
 #include <io.h>
 #include <psapi.h>
 #include <shellapi.h>
+#include <wchar.h>
 
 #define putc_unlocked putc
 
@@ -44,9 +45,28 @@ static wchar_t* wide(const char* text) {
   return made;
 }
 
+// Windows takes a path of 260 letters or more only when it is whole and begins with \\?\, or with \\?\UNC\ when the
+// folder is of another computer.
+static wchar_t* long_form(const wchar_t* path) {
+  DWORD size = GetFullPathNameW(path, 0, 0, 0);
+  if (size < 260 || !wcsncmp(path, L"\\\\?\\", 4)) return 0;
+  wchar_t* made = malloc((size + 8) * sizeof *made);
+  if (!made) return 0;
+  wchar_t* rest = made + 8;
+  if (!GetFullPathNameW(path, size, rest, 0)) return free(made), (wchar_t*)0;
+  int is_shared = !wcsncmp(rest, L"\\\\", 2);
+  wchar_t* start = is_shared ? L"\\\\?\\UNC" : L"\\\\?\\";
+  wmemcpy(made, start, wcslen(start));
+  if (is_shared) rest++;
+  wmemmove(made + wcslen(start), rest, wcslen(rest) + 1);
+  return made;
+}
+
 static FILE* file_to_read(const char* path) {
   wchar_t* name = wide(path);
-  FILE* file = name ? _wfopen(name, L"rb") : 0;
+  wchar_t* long_name = name ? long_form(name) : 0;
+  FILE* file = name ? _wfopen(long_name ? long_name : name, L"rb") : 0;
+  free(long_name);
   free(name);
   return file;
 }
