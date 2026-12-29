@@ -231,7 +231,7 @@ type Worker
             flow {
                 do! FileSystem.writeAllBytes path image
                 for reference in references do
-                    do! FileSystem.copyFile reference (Path.Combine(folder, Path.GetFileName reference)) true
+                    do! Files.copyContent reference (Path.Combine(folder, Path.GetFileName reference))
             }
         )
         match early with

@@ -40,6 +40,8 @@ answer="$(dotelm run --project shop -- 4200)"
 	echo "The installed dotelm answered: $answer" >&2
 	exit 1
 }
+# Whoever made a project can change it, also when nobody can change dotelm.
+echo >>shop/src/Order.elm
 # The quick compiler made it.
 dotelm build --project shop --main Main.main --out shop.dll --timings 2>&1 | grep -q "the compiler in Elm" || {
 	echo "The installed dotelm has no quick compiler" >&2
