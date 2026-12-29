@@ -16,6 +16,12 @@ let libraries = Path.Combine(AppContext.BaseDirectory, "libraries")
 /// A file as it was last read.
 type private Known = { Size: int64; Written: DateTimeOffset; Source: SourceFile }
 
+/// Whether a file below a folder was put there by a tool. .NET builds a project's tests into `bin`, with a copy of
+/// dotelm and its libraries. None of these names can be a part of a module's name.
+let isMade (folder: string) (path: string) =
+    Path.GetRelativePath(folder, path).Split Path.DirectorySeparatorChar
+    |> Array.exists (fun part -> List.contains part [ "bin"; "obj"; "elm-stuff"; "node_modules" ])
+
 /// How many times in a row a file may be missing or locked, as while an editor replaces it, before that is a problem.
 [<Literal>]
 let private Patience = 5
@@ -52,7 +58,7 @@ type Reader(root: string, parts: string list) =
             let! files = FileSystem.enumerateFileSystemInfos folder "*.elm" SearchOption.AllDirectories
             return!
                 files
-                |> Seq.filter (fun file -> file.Kind = FileSystemEntryKind.File)
+                |> Seq.filter (fun file -> file.Kind = FileSystemEntryKind.File && not (isMade folder file.FullPath))
                 |> Seq.sortWith (fun first second -> String.CompareOrdinal(first.FullPath, second.FullPath))
                 |> Flow.traverse (fun file -> read part folder file |> Flow.map (fun found -> file.FullPath, found))
                 |> Flow.map (fun found ->

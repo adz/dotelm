@@ -94,6 +94,82 @@ let ``what is written can be read again`` () =
         |> Task.andThen (List.length >> expect 125)"""
 
 [<Fact>]
+let ``names stand for addresses, and neighbours travel in one request`` () =
+    use tank = device ()
+    let mutable asked = 0
+    tank.Delay <-
+        fun () ->
+            asked <- asked + 1
+            Task.CompletedTask
+    runTask
+        5000
+        tank.Port
+        """    let
+        coils = [ Modbus.coil "inlet" 1 |> Modbus.set True, Modbus.coil "heater" 0 |> Modbus.set False ]
+        registers = [ Modbus.register "speed" 1 |> Modbus.set -2, Modbus.register "level" 0 |> Modbus.set 40 ]
+    in
+    Modbus.write plc coils
+        |> Task.andThen (\_ -> Modbus.write plc registers)
+        |> Task.andThen (\_ -> Modbus.write plc [])"""
+    Assert.Equal((false, true, 2), (tank.Heater, tank.Inlet, asked))
+    asked <- 0
+    runTask
+        5000
+        tank.Port
+        """    Modbus.map5 (\a b c d e -> ( [ a, b, c ], d, e ))
+        (Modbus.inputRegister "speed" 1 |> Modbus.map Modbus.signed)
+        (Modbus.inputRegister "level" 0)
+        (Modbus.register "level" 0 |> Modbus.asInput)
+        (Modbus.coil "inlet" 1 |> Modbus.asInput)
+        (Modbus.map2 Tuple.pair (Modbus.input "stop" 0) (Modbus.inputRegister "the level again" 0))
+        |> Modbus.read plc
+        |> Task.andThen (expect ( [ -2, 40, 40 ], True, ( False, 40 ) ))"""
+    // Input registers, a holding register, a coil and an input.
+    Assert.Equal(4, asked)
+
+[<Fact>]
+let ``what is wrong with a name is said with the name, before anything is written`` () =
+    use tank = device ()
+    let mutable asked = 0
+    tank.Delay <-
+        fun () ->
+            asked <- asked + 1
+            Task.CompletedTask
+    runTask
+        5000
+        tank.Port
+        """    let
+        a = Modbus.coil "a" 0 |> Modbus.set True
+        alsoA = Modbus.coil "b" 0 |> Modbus.set False
+        b = Modbus.coil "b" 2 |> Modbus.set True
+        speed = Modbus.register "speed" 0 |> Modbus.set 65536
+        apart = "a (coil 0) and b (coil 2) do not fit into one request"
+    in
+    fails "a (coil 0) and b (coil 0) are the same address" (Modbus.write plc [ a, alsoA ])
+        |> Task.andThen (\_ -> fails apart (Modbus.write plc [ b, a ]))
+        |> Task.andThen (\_ -> fails "speed (register 0): Modbus writing 1 to 0" (Modbus.write plc [ speed ]))"""
+    Assert.Equal((0, false), (asked, tank.Heater))
+    runTask
+        5000
+        tank.Port
+        """    let
+        settings =
+            [ Modbus.register "speed" 0 |> Modbus.set 9
+            , Modbus.coil "b" 2 |> Modbus.set True
+            , Modbus.coil "a" 0 |> Modbus.set True
+            ]
+        far = Modbus.inputRegister "far" 1000
+        held name at = Modbus.register name at |> Modbus.asInput
+        four = Modbus.map4 (\a b c d -> a + b + c + d) (held "a" 10) (held "b" 11) (held "c" 12) (held "d" 13)
+        nobody = Modbus.device "127.0.0.1" 1502 256
+        allNames = "a (register 10), b (register 11), c (register 12) and 1 more: Modbus"
+    in
+    Modbus.writeInParts plc settings
+        |> Task.andThen (\_ -> fails "far (input register 1000): Modbus reading 1 from 1000" (Modbus.read plc far))
+        |> Task.andThen (\_ -> fails allNames (Modbus.read nobody four))"""
+    Assert.Equal((4, true, true, 9), (asked, tank.Heater, tank.Coil 2, tank.Register 0))
+
+[<Fact>]
 let ``what cannot be asked or is refused fails with the reason`` () =
     use tank = device ()
     runTask
@@ -171,7 +247,7 @@ let ``the tank is controlled, made safe at the end, and controlled again after a
     use tank = device ()
     let source name = name, File.ReadAllText(Path.Combine(folder, name + ".elm"))
     let main = (snd (source "Main")).Replace("limit = 50", "limit = 1000")
-    let image = build [ "Main", main.Replace("every = 100", "every = 5"); source "Tank" ]
+    let image = build [ "Main", main.Replace("every = 100", "every = 5"); source "Plc"; source "Tank" ]
     let kept, services = services ()
     use _ = kept
     use stop = new CancellationTokenSource()
@@ -205,7 +281,7 @@ let ``the tank is controlled, made safe at the end, and controlled again after a
 let private onSimulatedLine =
     lazy
         (let source name = name, File.ReadAllText(Path.Combine(folder, name + ".elm"))
-         build [ source "Main"; source "Tank" ])
+         build [ source "Main"; source "Plc"; source "Tank" ])
 
 /// The program of the example for 120 simulated seconds. The line fails at any moment in the first 60.
 let private controlled (seed: int64) =
