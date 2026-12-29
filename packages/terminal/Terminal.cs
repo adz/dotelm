@@ -161,7 +161,13 @@ sealed partial class WindowsOutput(int which) : Stream
 
     [System.Runtime.InteropServices.LibraryImport("kernel32.dll", SetLastError = true)]
     [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
-    private static partial bool WriteFile(nint file, ReadOnlySpan<byte> bytes, int count, out int written, nint overlapped);
+    private static partial bool WriteFile(
+        nint file,
+        ReadOnlySpan<byte> bytes,
+        int count,
+        out int written,
+        nint overlapped
+    );
 }
 
 public sealed class SimulatedTerminal(string[] arguments, string input) : ITerminal
