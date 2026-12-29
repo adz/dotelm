@@ -53,16 +53,20 @@ type private Database() =
             while reader.Read() do
                 reader.GetInt64 0, reader.GetString 1
         ]
-    /// The exit code of the program, with the connections of a pool as an app has them.
-    member this.Transact(statements: string list, ?stop: CancellationToken) =
+    member this.Script(statements: string list) =
         this.Run "create table if not exists script (id integer primary key, sql text); delete from script"
         use fill = connection.CreateCommand(CommandText = "insert into script (sql) values ($sql)")
         let sql = fill.Parameters.Add("$sql", SqliteType.Text)
         for statement in statements do
             sql.Value <- statement
             fill.ExecuteNonQuery() |> ignore
+    /// The exit code of the program for the script, with the connections of a pool as an app has them.
+    member _.RunScript(stop: CancellationToken) =
         let services = Services.None.With<IClock>(SimulatedClock()).With<IDatabase>(SqliteDatabase path)
-        Host.Run(image.Value, services, defaultArg stop CancellationToken.None).GetAwaiter().GetResult()
+        Host.Run(image.Value, services, stop).GetAwaiter().GetResult()
+    member this.Transact(statements: string list) =
+        this.Script statements
+        this.RunScript CancellationToken.None
     interface IDisposable with
         member _.Dispose() =
             connection.Dispose()
@@ -129,8 +133,8 @@ let ``a program stopped halfway leaves nothing behind and no transaction open`` 
     use database = new Database()
     database.Run table
     use stop = new CancellationTokenSource()
-    // Each takes some hundredths of a second, so the stop comes in the middle.
-    let many = [
+    // Together they take most of a second or more, so the stop comes in the middle.
+    database.Script [
         for step in 1..200 ->
             $"insert into item with recursive n(x) as (select {step * 100000} union all select x + 1 from n "
             + $"where x < {step * 100000 + 20000}) select x, 'item' from n"
@@ -138,19 +142,18 @@ let ``a program stopped halfway leaves nothing behind and no transaction open`` 
     let run =
         System.Threading.Tasks.Task.Run(fun () ->
             try
-                database.Transact(many, stop.Token)
+                database.RunScript stop.Token
             with :? OperationCanceledException ->
                 -1)
-    // The transaction has begun once another connection may not write.
+    // The transaction has begun once another connection may not write. A command would wait a second for its turn, and
+    // the program can be done by then, so SQLite is asked without one.
     let busy () =
-        use other = new SqliteConnection($"Data Source={database.Path};Pooling=False;Default Timeout=1")
+        use other = new SqliteConnection($"Data Source={database.Path};Pooling=False")
         other.Open()
-        use command = other.CreateCommand(CommandText = "begin immediate; rollback")
-        try
-            command.ExecuteNonQuery() |> ignore
-            false
-        with :? SqliteException ->
-            true
+        match SQLitePCL.raw.sqlite3_exec (other.Handle, "begin immediate") with
+        | SQLitePCL.raw.SQLITE_BUSY -> true
+        | SQLitePCL.raw.SQLITE_OK -> false
+        | other -> failwith $"SQLite answers {other}."
     Assert.True(SpinWait.SpinUntil(Func<bool>(busy), TimeSpan.FromSeconds 20.), "it never began")
     stop.Cancel()
     Assert.NotEqual(0, run.WaitAsync(TimeSpan.FromSeconds 20.).GetAwaiter().GetResult())
