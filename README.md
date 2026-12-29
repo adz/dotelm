@@ -109,7 +109,8 @@ A function may leave `needs` out, and then nothing is compared. The `Task` in it
 
 - **Elm's own packages work unchanged:** core, json, bytes, url, parser, regex, html, random, time, file and http.
 - **It runs on Linux and Windows** with .NET 10 or 11. macOS is not tested.
-- **There is no package to download yet.** `scripts/install.sh` makes it from this repository and installs it.
+- **Packages** for Linux and Windows are on the [page of releases](https://github.com/adz/dotelm/releases/latest). How to
+  install one is in [getting started](docs/getting-started.md).
 - **The compiler is written in Elm,** and made into a program through C by itself.
 
 ## What you can make

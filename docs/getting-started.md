@@ -25,9 +25,22 @@ dotelm runs on Linux and Windows. All it needs there is .NET 10 or 11: the SDK, 
 | Linux on arm64 | the same; proving needs Debian 13 or Ubuntu 24.04 | `dotelm-linux-arm64.tar.gz` |
 | Windows on x64 | Windows 10 | `dotelm-win-x64.zip` |
 
-**There is no release to download yet.** Until there is, somebody makes the package from this repository, and the others
-[unpack it](#on-another-computer) or [use NuGet](#with-nuget-one-version-for-each-project). Later a package comes with
-its SHA-256 sum on the page of the release, and `dotelm upgrade` puts a newer one in its place.
+The packages are on the [page of releases](https://github.com/adz/dotelm/releases/latest), each with its SHA-256 sum. You
+need [.NET](https://dotnet.microsoft.com/download) 10 or 11 to run dotelm.
+
+On Linux, for arm64 with `arm64` in place of `x64`:
+
+```bash
+curl -LO https://github.com/adz/dotelm/releases/latest/download/dotelm-linux-x64.tar.gz
+mkdir -p ~/.local/share ~/.local/bin
+tar -xzf dotelm-linux-x64.tar.gz -C ~/.local/share
+ln -s ~/.local/share/dotelm/dotelm ~/.local/bin/dotelm
+dotelm --version
+```
+
+On Windows, unpack `dotelm-win-x64.zip` anywhere and put its folder on the PATH ([on Windows](#on-windows)).
+
+`dotelm upgrade` puts the newest release in its place.
 
 ### Making it from this repository
 
@@ -43,7 +56,7 @@ gets a tenth faster. `scripts/install.sh` then makes dotelm and installs it for 
 | Only make the package, `artifacts/dotelm-linux-x64.tar.gz` | `scripts/package.sh` |
 | See which one you have, and from which commit | `dotelm --version` |
 | Put a newer package in its place | `dotelm upgrade --from dotelm-linux-x64.tar.gz` |
-| Put the newest release in its place, once there is one | `dotelm upgrade` |
+| Put the newest release in its place | `dotelm upgrade` |
 
 `upgrade` unpacks the new one and tries it first, so the old one stays when something is wrong.
 
