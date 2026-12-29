@@ -26,6 +26,7 @@ import Reports exposing (Reports, report)
 import ResolveTypes exposing (Declared)
 import Resolved exposing (Binder, Binding(..), Expr(..), Group(..), Pattern(..), PatternForm, Reference(..))
 import RuleNames
+import RuleWords
 import Scope
 import Syntax
     exposing
@@ -438,7 +439,21 @@ missingValue env ((Range offset _ _ _ _ _) as range) text state =
         unknown =
             "unknown value '" ++ text ++ "'"
     in
-    if text == "requires" || text == "ensures" || text == "needs" then
+    if offset == state.place.body && RuleWords.meant text /= Nothing then
+        let
+            ( ids, next ) =
+                if text == "needs" then
+                    state |> broken "R017" range "body after the conditions, or an ordinary function in scope" unknown
+
+                else
+                    state |> broken "R001" range "a word that begins a rule, or a value in scope" unknown
+
+            hint =
+                RuleWords.meant text |> Maybe.withDefault ""
+        in
+        ( ids, next |> advised (Reports.advise hint) |> inPlace (\place -> { place | mistake = List.head ids }) )
+
+    else if text == "requires" || text == "ensures" || text == "needs" then
         if offset == state.place.body then
             state |> broken "R017" range "body after the conditions, or an ordinary function in scope" unknown
 
@@ -1725,7 +1740,7 @@ definition env isGlobal scope opened before =
         read inner now =
             let
                 ( made, next ) =
-                    expression within inner opened.body (now |> atTop isGlobal (\at -> { at | body = offset }))
+                    bodyOf within inner opened.body (now |> atTop isGlobal (\at -> { at | body = offset }))
             in
             ( made, next |> inPlace (\place -> { place | body = now.place.body }) )
 
@@ -1786,6 +1801,43 @@ atTop isGlobal change state =
 
     else
         state
+
+
+{-| A body that begins with a word that is nearly one of a rule gets only the error of that word: what follows from
+taking the lines below for its arguments helps nobody.
+-}
+bodyOf : Env -> Local -> Located Expression -> State -> ( Expr (), State )
+bodyOf env scope written state =
+    case nearlyRule written of
+        Just word ->
+            let
+                ( made, after ) =
+                    expression env scope word state
+            in
+            if after.place.mistake == Nothing then
+                expression env scope written state
+
+            else
+                ( made, noMistake after )
+
+        Nothing ->
+            expression env scope written state
+
+
+nearlyRule : Located Expression -> Maybe (Located Expression)
+nearlyRule ((At _ written) as whole) =
+    case written of
+        Reference (At _ [ word ]) ->
+            RuleWords.meant word |> Maybe.map (\_ -> whole)
+
+        Application function _ ->
+            nearlyRule function
+
+        OperatorChain first _ ->
+            nearlyRule first
+
+        _ ->
+            Nothing
 
 
 conditionOf : Env -> Local -> ( Range, ConditionKind, Located Expression ) -> State -> ( Resolved.Condition (), State )

@@ -7,6 +7,7 @@ one, and `damage` says what the lost one may have defined.
 import Dict exposing (Dict)
 import Lexing exposing (Comment, Kind(..), Problem, Token(..))
 import Reading exposing (..)
+import RuleWords
 import Syntax exposing (..)
 
 
@@ -1238,7 +1239,7 @@ withConditions place head state =
 
 plainBody : Place -> BindingHead -> State -> Parsed Declaration
 plainBody place head state =
-    expression place state |> map (ValueDeclaration head)
+    topBody place state |> map (ValueDeclaration head)
 
 
 conditionedBody : Place -> BindingHead -> List (Located Condition) -> State -> Parsed Declaration
@@ -1255,7 +1256,34 @@ conditionedBody place head found state =
         fail "requires on a function with arguments" "Use ensures for a value without arguments." state
 
     else
-        expression place state |> map (ConditionedValue head found)
+        topBody place state |> map (ConditionedValue head found)
+
+
+{-| What is left over after the body of a top-level definition is always wrong. Where the body begins with a word that
+is nearly one of a rule, that word is the reason: `require level >= 0` takes the next lines for arguments.
+-}
+topBody : Place -> State -> Parsed (Located Expression)
+topBody place state =
+    case expression place state of
+        (Done _ after) as read ->
+            if place.baseline == 1 && not (ended after) && column after > 1 then
+                case take state of
+                    Done word _ ->
+                        case RuleWords.meant word of
+                            Just hint ->
+                                fail "requires, ensures, returns, needs or the body" hint state
+
+                            Nothing ->
+                                read
+
+                    Failed _ _ _ ->
+                        read
+
+            else
+                read
+
+        failed ->
+            failed
 
 
 takesNothing : BindingHead -> Bool
@@ -1345,7 +1373,12 @@ conditions place found state =
                 Done [] after
 
             else if word == "returns" && not (isOnePattern (column state) after) then
-                Done [] after
+                case commaAfterPattern (column state) after of
+                    Just comma ->
+                        fail "round brackets around the parts" "Write returns ( first, second )." comma
+
+                    Nothing ->
+                        Done [] after
 
             else
                 case oneCondition place word state (column state) after of
@@ -1387,6 +1420,22 @@ isOnePattern baseline state =
 
         Failed _ _ _ ->
             False
+
+
+{-| The comma in `returns taken, left`, which can't be anything else in Elm.
+-}
+commaAfterPattern : Int -> State -> Maybe State
+commaAfterPattern baseline state =
+    case pattern { deep = 0, baseline = baseline, steps = 0, stops = [] } state of
+        Done _ after ->
+            if is "," after then
+                Just after
+
+            else
+                Nothing
+
+        Failed _ _ _ ->
+            Nothing
 
 
 oneCondition : Place -> String -> State -> Int -> State -> Parsed (Located Condition)
