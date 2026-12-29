@@ -58,6 +58,15 @@ type Tank(port: int) =
         | 16uy -> refuse 2uy
         | _ -> refuse 1uy
 
+    /// The answer begins as the request did, with its own length.
+    let framed (header: byte array) (reply: byte array) = [|
+        yield! header[..3]
+        0uy
+        byte (reply.Length + 1)
+        header[6]
+        yield! reply
+    |]
+
     let serve (tank: Tank) (client: TcpClient) = task {
         use client = client
         client.NoDelay <- true
@@ -70,9 +79,7 @@ type Tank(port: int) =
                 do! stream.ReadExactlyAsync(Memory request, stop.Token)
                 do! tank.Delay()
                 let reply = lock gate (fun () -> tank.Change(answer request))
-                header[4] <- 0uy
-                header[5] <- byte (reply.Length + 1)
-                do! stream.WriteAsync(ReadOnlyMemory(Array.append header reply), stop.Token)
+                do! stream.WriteAsync(ReadOnlyMemory(framed header reply), stop.Token)
         with
         | :? IOException
         | :? ObjectDisposedException
@@ -87,6 +94,8 @@ type Tank(port: int) =
     member _.Press(on: bool) = lock gate (fun () -> inputs[0] <- on)
     member _.Heater = lock gate (fun () -> coils[0])
     member _.Inlet = lock gate (fun () -> coils[1])
+    /// The answer to a whole request, for a tank without a network.
+    member _.Reply(request: byte array) = lock gate (fun () -> framed request[..6] (answer request[7..]))
     /// Waited for before each answer.
     member val Delay: unit -> Task = (fun () -> Task.CompletedTask) with get, set
     /// Changes an answer on its way out.

@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Shared.fs" />
+    <Compile Include="SimulatedNetwork.fs" />
     <Compile Include="Connection.fs" />
     <Compile Include="Kept.fs" />
     <PackageReference Include="Axial.Network" />

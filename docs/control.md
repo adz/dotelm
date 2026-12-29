@@ -140,8 +140,8 @@ count the time of the first write, so that everything is ready before `limit` ap
 
 | What happens | What it does |
 | --- | --- |
-| Reading or writing fails, or takes longer than `limit` | Makes the outputs safe, and tries again after `retry` |
-| The logic has a fault, such as an overflow, or takes longer than `limit` | Makes the outputs safe, then fails with the reason |
+| Reading or writing fails, or a scan takes longer than `limit` | Makes the outputs safe, and tries again after `retry` |
+| The logic has a fault, such as an overflow, or alone takes longer than `limit` | Makes the outputs safe, then fails with the reason |
 | The program is stopped: Ctrl+C, `kill`, a service manager, a closed terminal | Makes the outputs safe, then ends |
 
 The message says whether the safe outputs were written. A write that has begun is waited for first, so that it cannot

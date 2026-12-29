@@ -176,6 +176,15 @@ and [<Sealed>] Process internal (run: Run, stopsWithRun: bool) =
             new CancellationTokenRegistration()
     let settled = TaskCompletionSource()
     let mutable waits = 0
+    let mutable isWaiting = false
+    /// What was left behind may wait for long. The clock must not take it for a process that still counts.
+    let count change =
+        lock settled (fun () ->
+            waits <- waits + change
+            let now = waits > 0 && not settled.Task.IsCompleted
+            if now <> isWaiting then
+                isWaiting <- now
+                run.Waits(if now then 1 else -1))
     member internal _.Run = run
     member internal _.Stop: CancellationToken = stop.Token
     /// Done once everything the process opened is closed.
@@ -184,14 +193,16 @@ and [<Sealed>] Process internal (run: Run, stopsWithRun: bool) =
     /// The process is over, or nobody waits for it any more.
     member internal _.Settle() =
         link.Unregister() |> ignore
-        if settled.TrySetResult() then run.Left()
+        if settled.TrySetResult() then
+            count 0
+            run.Left()
     /// Waits for something that happens in this run, such as a timer. While all do, the clock may move.
     member internal _.Await(inside: Task) : Task = task {
-        if Interlocked.Increment &waits = 1 then run.Waits 1
+        count 1
         try
             do! inside
         finally
-            if Interlocked.Decrement &waits = 0 then run.Waits -1
+            count -1
     }
     override this.Same(other, _) = obj.ReferenceEquals(this, other)
     override _.Show shown = shown.Text "<internals>"
@@ -335,7 +346,9 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
         let finished = child.Settled.IsCompleted
         if not finished then
             child.Cancel()
-            let! _ = Task.WhenAny(child.Settled, RealTime.after patience inTime.Token)
+            // The work may have to wait for something to close what it has open, also when time is simulated.
+            let patient = if simulated then this.Sleep(patience, inTime.Token) else RealTime.after patience inTime.Token
+            do! asker.Await(Task.WhenAny(child.Settled, patient, stuck))
             child.Settle()
         inTime.Cancel()
         return if finished then result else ValueNone
@@ -594,10 +607,6 @@ type Flows =
                 | ValueNone -> Flow.succeed (Unit()))
         )
 
-    /// A long calculation, on a thread of its own.
-    static member Calculate(work: Func<'A>) : Task<'X, 'A> =
-        Task<_, _>(Flow.delay (fun () -> Flow.succeed (work.Invoke())) |> Flow.runOn RunOn.DedicatedThread)
-
     /// Work that is done to its end although the process is or was stopped, such as leaving things as they should be.
     static member Unstoppable(work: Flow<World, 'X, 'A>) : Flow<World, 'X, 'A> =
         Flow.delay (fun () ->
@@ -607,7 +616,7 @@ type Flows =
             // Axial runs what is to be done at an exit without the cancellation.
             Flow.succeed () |> Flow.onExit (fun _ -> all) |> Flow.bind (fun () -> Flow.ofExit result.Value))
 
-    /// Work that a simulated service does on another thread, such as a disk of the test's own. With a seed everything
+    /// Work on another thread that a simulated run may wait for, such as a disk of the test's own. With a seed all
     /// else stands still until it is back, so that it is one step however long it takes.
     static member Simulated(work: Flow<World, 'X, 'A>) : Flow<World, 'X, 'A> =
         Flow.env
@@ -625,6 +634,12 @@ type Flows =
                 |> Flow.bind Flow.ofExit
             else
                 work)
+
+    /// A long calculation, on a thread of its own. With a seed it is one step, however long it takes.
+    static member Calculate(work: Func<'A>) : Task<'X, 'A> =
+        Task<_, _>(
+            Flow.delay (fun () -> Flow.succeed (work.Invoke())) |> Flow.runOn RunOn.DedicatedThread |> Flows.Simulated
+        )
 
     /// Starts some work each time a period has gone by, for ever.
     static member Every(period: float, work: Task<'N, Unit>) : Task<'X, 'A> =
