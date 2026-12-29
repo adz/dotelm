@@ -690,6 +690,7 @@ plainModule moduleName conditions definitions exports =
     , invariants = []
     , types = []
     , aliases = []
+    , hidden = []
     , definitions = definitions
     , exports = Set.fromList exports
     , externals = Dict.empty

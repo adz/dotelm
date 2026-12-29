@@ -206,6 +206,7 @@ moduleOf name definitions =
     , conditions = []
     , invariants = []
     , aliases = []
+    , hidden = []
     , types =
         if name == "App" then
             [ { name = global "App" "Shelf", parameters = [], cases = [] } ]

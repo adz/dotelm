@@ -3,6 +3,7 @@ module Compiler exposing (Reply(..), compiled, talk)
 {-| From the texts of a project to a program: in C, or as the text of a .NET assembly.
 -}
 
+import Border
 import Catalog exposing (Catalog)
 import Changes
 import Checked exposing (GlobalName, Type(..), TypeName, typeName)
@@ -832,6 +833,12 @@ forDotNet watched read main given =
                         if watched then
                             { found | modules = Watched.run found.paths found.modules }
 
+                        else if main == Nothing then
+                            { found
+                                | modules =
+                                    Border.guarded found.paths (exposed found.modules |> List.map .name) found.modules
+                            }
+
                         else
                             found
                 in
@@ -1054,11 +1061,22 @@ inDotNet isFinished roots main { outside } { catalog, paths, modules } =
 
                 else
                     modules |> List.filter isOwn |> List.concatMap .aliases
+            , hidden =
+                if List.isEmpty roots then
+                    Set.empty
+
+                else
+                    modules |> List.concatMap hiddenIn |> Set.fromList
             , main = main |> Maybe.map (\{ name, quantified } -> ( name, quantified ))
             }
             outside
             externals
             (sourcesOf paths short)
+
+
+hiddenIn : Module -> List TypeName
+hiddenIn { home, hidden } =
+    hidden |> List.map (\name -> typeName { home = home, name = name })
 
 
 canRun : Set TypeName -> Definition -> Bool

@@ -145,7 +145,8 @@ type alias RecordAlias =
 
 
 {-| `definitions` has each group after those it needs, with whether its members refer to one another. `externals` is
-what the module needs from outside Elm, and `aliases` are the records that it offers a name for.
+what the module needs from outside Elm, and `aliases` are the records that it offers a name for. `hidden` has the custom
+types whose constructors it keeps to itself.
 -}
 type alias Module =
     { home : ModuleId
@@ -154,6 +155,7 @@ type alias Module =
     , invariants : List Invariant
     , types : List TypeDefinition
     , aliases : List RecordAlias
+    , hidden : List String
     , definitions : List ( Bool, List Definition )
     , exports : Set String
     , externals : Dict String Scheme

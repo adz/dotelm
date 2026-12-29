@@ -19,6 +19,18 @@ public static class Watched
     public static A Fail<A>(string kind, string text, string where, long packed) =>
         throw Fault(kind, text, where, packed, null);
 
+    /// <summary>For a call from another language, which the prover has not seen.</summary>
+    [Elm("Elm.Kernel.Watched.refuse")]
+    public static A Refuse<A>(string kind, string text, string where, long packed) =>
+        throw new ElmFault(
+            "F010",
+            where,
+            packed,
+            "a condition or invariant that holds",
+            $"{kind}: {text}",
+            "Give it a value that keeps this rule."
+        );
+
     [Elm("Elm.Kernel.Watched.failWith")]
     public static A FailWith<A>(string kind, string text, string where, long packed, A result) =>
         throw Fault(kind, text, where, packed, Display.Of(result));

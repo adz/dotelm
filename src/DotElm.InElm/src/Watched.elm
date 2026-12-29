@@ -1,6 +1,7 @@
-module Watched exposing (run)
+module Watched exposing (afterArrows, conditionChecks, externals, guard, localExpr, run, withInvariants)
 
-{-| Turns proof conditions and type invariants into runtime faults, for replay only.
+{-| Turns proof conditions and type invariants into runtime faults: all of them for a replay, and for `Border` those of
+what other languages can call.
 -}
 
 import Checked exposing (GlobalName, ModuleId, Scheme, Type, VariableInfo)
@@ -46,6 +47,7 @@ type alias Check =
     , range : Range
     , sourcePath : String
     , result : Maybe Expr
+    , isFromOutside : Bool
     }
 
 
@@ -171,6 +173,13 @@ faultExpr moduleId functionName check resultType site =
         place =
             check.sourcePath ++ " " ++ home ++ "." ++ functionName
 
+        failing =
+            if check.isFromOutside then
+                "Elm.Kernel.Watched.refuse"
+
+            else
+                "Elm.Kernel.Watched.fail"
+
         arguments =
             [ stringExpr check.kind site
             , stringExpr check.text site
@@ -205,7 +214,7 @@ faultExpr moduleId functionName check resultType site =
             in
             let
                 head =
-                    Expr externalType site (External "Elm.Kernel.Watched.fail" [ resultType ])
+                    Expr externalType site (External failing [ resultType ])
             in
             Expr resultType site (Apply head arguments)
 
@@ -329,6 +338,7 @@ invariantChecks context site value =
                                 , range = invariantRange invariantModule invariant
                                 , sourcePath = pathOf context invariantModule.home
                                 , result = Nothing
+                                , isFromOutside = False
                                 }
                             )
 
@@ -418,6 +428,7 @@ conditionChecks sourcePath site parameters resultType results conditions =
                 , range = condition.range
                 , sourcePath = sourcePath
                 , result = result
+                , isFromOutside = False
                 }
             )
 
@@ -655,15 +666,15 @@ watchModule context owner =
         definitions =
             List.reverse groups ++ workerGroups
 
-        externals =
-            Dict.toList watchedExternals
+        allExternals =
+            Dict.toList externals
                 |> List.foldl (\( view, scheme ) found -> Dict.insert view scheme found) owner.externals
     in
-    ( { owner | definitions = definitions, externals = externals }, finalContext )
+    ( { owner | definitions = definitions, externals = allExternals }, finalContext )
 
 
-watchedExternals : Dict String Scheme
-watchedExternals =
+externals : Dict String Scheme
+externals =
     let
         variable =
             { id = 0, constraint = Checked.Unconstrained, recordOnly = False }
@@ -687,12 +698,15 @@ watchedExternals =
     in
     Dict.fromList
         [ ( "Elm.Kernel.Watched.fail", { variables = [ variable ], body = once } )
+        , ( "Elm.Kernel.Watched.refuse", { variables = [ variable ], body = once } )
         , ( "Elm.Kernel.Watched.failWith", { variables = [ variable ], body = withResult } )
         ]
 
 
-addInvariants : List Module -> List Module
-addInvariants modules =
+{-| The invariants as functions of their modules, which they are not while nothing asks for them.
+-}
+withInvariants : List Module -> List Module
+withInvariants modules =
     modules
         |> List.map
             (\owner ->
@@ -738,11 +752,11 @@ addInvariantEntry (( owner, invariant ) as pair) found =
 run : Dict ( String, List String ) String -> List Module -> List Module
 run paths modules =
     let
-        withInvariants =
-            addInvariants modules
+        complete =
+            withInvariants modules
 
         invariantList =
-            withInvariants
+            complete
                 |> List.concatMap
                     (\owner ->
                         owner.invariants |> List.map (\invariant -> ( owner, invariant ))
@@ -771,6 +785,6 @@ run paths modules =
             ( watched :: kept, afterContext )
 
         ( watchedModules, _ ) =
-            List.foldl step ( [], context ) withInvariants
+            List.foldl step ( [], context ) complete
     in
     List.reverse watchedModules

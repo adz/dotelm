@@ -187,6 +187,7 @@ moduleOf definitions conditions =
     , invariants = []
     , types = []
     , aliases = []
+    , hidden = []
     , definitions = [ ( False, definitions ) ]
     , exports = Set.empty
     , externals = Dict.empty

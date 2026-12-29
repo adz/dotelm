@@ -73,6 +73,10 @@ program itself never uses it. An alias is left out when the program has no class
 nothing that .NET can call takes one. Rejected: a class for each alias in place of the record class, as aliases with the same
 fields are one type in Elm.
 
+**Calls from .NET.** `Border.elm` gives each exposed function that has rules for its arguments an entrance with the
+function's name, which checks them. The function itself is `name$inside`, and Elm calls that. Only a library gets
+entrances: nothing calls into a finished program. Constructors that a module hides are `internal`.
+
 **Generic operations need no hidden arguments.** Equality, comparison, append, display and `number` arithmetic on a type
 parameter call a generic runtime helper. The helper settles built-in types with `typeof(A) == typeof(long)` tests, which the JIT
 and Native AOT resolve while compiling. Other values implement generated runtime interfaces for equality, comparison and display.

@@ -69,9 +69,13 @@ Everything that the application's modules expose can be used:
   directly, or make a `Shop.Line` of it with `Shop.Line.op_Implicit`. With only the type written, as in
   `let line: Shop.Line = result`, F# warns with FS3391, which strict builds refuse. An `ElmList<Shop.Line>` is not an
   `ElmList<Record_count_name<int64, string>>`, so a list has to be made of records.
-- **What .NET code hands in is not checked against the rules.** `new Shop.Line { count = -1, … }` goes through although
-  `Line` has an `invariant` that forbids it, and so does a call that breaks a `requires`. What was proved holds only for
-  values that keep the rules, so expose a function that checks them and gives a `Result`.
+- **What .NET code hands in is checked against the rules,** as nothing proved that call. A value that breaks a `requires`,
+  or an `invariant` of a type alias that the signature names, is refused with an `ElmFault`:
+  `F010: expected a condition or invariant that holds; found requires: Line.invariant1 of line.` Calls from Elm are proved,
+  and go past the check.
+- **To answer bad input instead of failing,** expose a function without the rule that tests the values and gives a `Result`.
+- **A constructor that a module hides is hidden from .NET too.** Such a value comes only from the module's own functions.
+- **What a .NET function gives back is not checked yet.** `dotelm check` says `not checked` where a rule depends on it.
 - A function in an argument is an `Fn<A, B>`, which .NET code makes with a class of its own.
 - Nothing has to be started. The first use of anything works out the program's values, once, whichever thread it is on.
 - In F#, write `new` before a constructor that has the name of its type: `new Shop.Order.Order(lines)`.
