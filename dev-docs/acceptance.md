@@ -35,7 +35,7 @@ installing.
 ### A release
 
 Give `Directory.Build.props` the new version, and push a tag with the same one, such as `v0.1.0`.
-`.github/workflows/release.yml` then runs the tests, makes the packages for Linux and Windows, and asks both the same on
+`.github/workflows/release.yml` then runs the tests, but for the one that needs the corpus, makes the packages for Linux and Windows, and asks both the same on
 their own systems (`scripts/answers.sh`). It publishes them when the answers are the same. Started by hand on GitHub, it does
 all that and publishes nothing.
 

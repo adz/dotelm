@@ -20,25 +20,38 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The very SDK of global.json
-        # The computers of GitHub have newer ones, whose packages are not those of the lock files.
+        # The computers of GitHub have newer ones, whose packages are not those of the lock files. In a folder of its
+        # own no build takes parts of another.
         run: |
           sed -i 's/"rollForward": "latestFeature"/"rollForward": "disable"/' global.json
           grep -q '"rollForward": "disable"' global.json
+          echo "DOTNET_INSTALL_DIR=$RUNNER_TEMP/dotnet" >>"$GITHUB_ENV"
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
       - name: z3
         run: scripts/restore-z3.sh
+      - name: ICU, from which .NET has its letters
+        # letters.h has those of Unicode 16, and Ubuntu's ICU is older.
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/icu.tgz" \
+            https://github.com/unicode-org/icu/releases/download/release-77-1/icu4c-77_1-Ubuntu22.04-x64.tgz
+          echo "80383a0c1fdab88783d20851e7ec942236b6cca97b793b1edd156b73ef7a582d  $RUNNER_TEMP/icu.tgz" |
+            sha256sum --check
+          tar -xzf "$RUNNER_TEMP/icu.tgz" -C "$RUNNER_TEMP"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/icu/usr/local/lib" >>"$GITHUB_ENV"
+          echo "CLR_ICU_VERSION_OVERRIDE=77.1" >>"$GITHUB_ENV"
       - name: Build
         run: |
           dotnet build DotElm.slnx -v q -nr:false -p:UseSharedCompilation=false -warnaserror
           scripts/share-compiler.sh
       - name: Tests
+        # Without the one that needs a folder outside this repository. The full check covers that.
         run: |
           set -o pipefail
           code=0
           dotnet test DotElm.slnx --no-build --no-restore -v q -m:1 -nr:false --logger "console;verbosity=minimal" \
-            2>&1 | tee tests.txt || code=$?
+            --filter "FullyQualifiedName!~corpus" 2>&1 | tee tests.txt || code=$?
           # What failed is told on the page of the run, which everybody can read. The log needs an account.
           failed="$(grep -A 12 '^ *Failed ' tests.txt | cut -c1-300 | head -300 || true)"
           failed="${failed//'%'/'%25'}"
@@ -60,10 +73,12 @@ jobs:
             exit 1
           }
       - name: The very SDK of global.json
-        # The computers of GitHub have newer ones, whose packages are not those of the lock files.
+        # The computers of GitHub have newer ones, whose packages are not those of the lock files. In a folder of its
+        # own no build takes parts of another.
         run: |
           sed -i 's/"rollForward": "latestFeature"/"rollForward": "disable"/' global.json
           grep -q '"rollForward": "disable"' global.json
+          echo "DOTNET_INSTALL_DIR=$RUNNER_TEMP/dotnet" >>"$GITHUB_ENV"
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
@@ -91,6 +106,8 @@ jobs:
   answers:
     needs: packages
     strategy:
+      # What one system says is worth knowing, also when the other fails.
+      fail-fast: false
       matrix:
         include:
           - { system: ubuntu-24.04, package: dotelm-linux-x64.tar.gz }
@@ -119,7 +136,12 @@ jobs:
           *) tar -xzf "packages/$PACKAGE" -C installed ;;
           esac
           scripts/answers.sh "$RUNNER_TEMP/work" "$PWD/installed/dotelm/dotelm" | tee "answers-$RUNNER_OS.txt"
-          grep -q "With delivery: 4700 cents" "answers-$RUNNER_OS.txt"
+          grep -q "With delivery: 4700 cents" "answers-$RUNNER_OS.txt" || {
+            said="$(head -c 4000 "answers-$RUNNER_OS.txt")"
+            said="${said//'%'/'%25'}"
+            echo "::error title=The package does not work::${said//$'\n'/'%0A'}"
+            exit 1
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: answers-${{ runner.os }}
@@ -134,7 +156,12 @@ jobs:
           pattern: answers-*
           merge-multiple: true
       - name: Both systems give the same answers
-        run: diff answers-Linux.txt answers-Windows.txt
+        run: |
+          different="$(diff answers-Linux.txt answers-Windows.txt)" || {
+            different="${different//'%'/'%25'}"
+            echo "::error title=Different answers::${different//$'\n'/'%0A'}"
+            exit 1
+          }
 
   publish:
     if: github.ref_type == 'tag'

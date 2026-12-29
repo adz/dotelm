@@ -1,0 +1,2 @@
+# Also on Windows, where bash does not run a script with other line ends.
+* text=auto eol=lf
