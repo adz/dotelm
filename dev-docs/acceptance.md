@@ -39,6 +39,13 @@ Give `Directory.Build.props` the new version, and push a tag with the same one, 
 and Windows, and asks both the same on their own systems (`scripts/answers.sh`). It publishes them when the tests pass and
 the answers are the same. Started by hand on GitHub, it does all that and publishes nothing.
 
+### Trying things on Windows
+
+`git push origin HEAD:try-windows` asks the questions of `scripts/windows/questions.sh` on real Windows, from Git Bash,
+PowerShell and cmd (`.github/workflows/windows.yml`). It goes on after a wrong answer, and each is told on the page of the
+run. A package whose sources did not change is used again. The same script asks a dotelm on Linux. What is found there
+gets a test, or a question in `scripts/answers.sh`, which a release has to pass.
+
 ### What each part has
 
 | Part | Proof |
