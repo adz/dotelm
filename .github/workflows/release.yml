@@ -133,7 +133,8 @@ jobs:
           exec 3>&1
           tell() {
             local said
-            said="$(tail -c 4000 told.txt "answers-$RUNNER_OS.txt" 2>&1 || true)"
+            said="$(tail -c 1000 told.txt 2>&1; tail -c 6000 "answers-$RUNNER_OS.txt" 2>&1)" || true
+            said="${said//$'\r'/}"
             said="${said//'%'/'%25'}"
             echo "::error title=The package does not work::${said//$'\n'/'%0A'}" >&3
           }
