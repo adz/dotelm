@@ -130,18 +130,24 @@ jobs:
         env:
           PACKAGE: ${{ matrix.package }}
         run: |
-          mkdir installed
-          case "$PACKAGE" in
-          *.zip) unzip -q "packages/$PACKAGE" -d installed ;;
-          *) tar -xzf "packages/$PACKAGE" -C installed ;;
-          esac
-          scripts/answers.sh "$RUNNER_TEMP/work" "$PWD/installed/dotelm/dotelm" | tee "answers-$RUNNER_OS.txt"
-          grep -q "With delivery: 4700 cents" "answers-$RUNNER_OS.txt" || {
-            said="$(head -c 4000 "answers-$RUNNER_OS.txt")"
+          tell() {
+            local said
+            said="$(tail -c 4000 told.txt "answers-$RUNNER_OS.txt" 2>&1)"
             said="${said//'%'/'%25'}"
             echo "::error title=The package does not work::${said//$'\n'/'%0A'}"
-            exit 1
           }
+          trap '[ $? = 0 ] || tell' EXIT
+          {
+            mkdir installed
+            case "$PACKAGE" in
+            *.zip) 7z x -y -oinstalled "packages/$PACKAGE" ;;
+            *) tar -xzf "packages/$PACKAGE" -C installed ;;
+            esac
+            ls installed/dotelm
+          } >told.txt 2>&1
+          scripts/answers.sh "$RUNNER_TEMP/work" "$PWD/installed/dotelm/dotelm" >"answers-$RUNNER_OS.txt" 2>>told.txt
+          cat "answers-$RUNNER_OS.txt"
+          grep -q "With delivery: 4700 cents" "answers-$RUNNER_OS.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: answers-${{ runner.os }}
