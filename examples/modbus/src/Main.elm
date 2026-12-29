@@ -16,6 +16,12 @@ type alias Settings =
     }
 
 
+{-| A cycle like that of a PLC: every 100 ms, `Control.run` reads the inputs, lets `scan` calculate and writes the
+outputs. When reading or writing fails, it makes the outputs safe and tries again.
+
+What each line sets: [docs/control.md](../../../docs/control.md), under "Running it".
+
+-}
 main : Settings -> Task String ()
 main settings =
     let
