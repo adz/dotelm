@@ -40,7 +40,7 @@ A rule takes more work than a test. Write one where a mistake costs much, and te
 
 | What must hold | Where to write it |
 | --- | --- |
-| Of every value of a type | `invariant` after a record's alias or a type that hides its constructors |
+| Of every value of a type | `invariant` after a type alias or a type that hides its constructors |
 | Of what a function gives | `ensures`, before its body |
 | Of what a function is given | `requires`, before its body; every caller is checked |
 | Between several functions | a function in `checks/` that gives a `Bool` |
@@ -430,9 +430,9 @@ When a function relies on a promise that is broken or still open:
   waits for.
 - When the answer about that promise changes, those that rest on it are worked out again.
 
-## Rules about records
+## Rules about a type alias
 
-An `invariant` after the type alias of a record holds wherever the signature of a top-level definition says that name.
+An `invariant` after a type alias holds wherever the signature of a top-level definition says that name.
 It is a `requires` for an argument and an `ensures` for the result, without writing either:
 
 ```elm
@@ -450,6 +450,31 @@ rename owner account =
     { account | owner = owner }
 ```
 
+The alias can also name one value, such as a number or a text:
+
+```elm
+type alias Quantity =
+    Int
+invariant quantity -> quantity >= 0 && quantity <= 1000000
+
+
+take : Quantity -> Quantity -> Quantity
+take many onShelf =
+    min many onShelf
+
+
+add : Quantity -> Quantity -> Quantity
+add one other =
+    min 1000000 (one + other)
+```
+
+- Without the `min`, `add` is refused with two quantities whose sum is too large.
+- **A `Quantity` is still an `Int`.** A `Price` is accepted as a `Quantity` when every price keeps the rule of
+  quantities. Where that would be a mistake, use a custom type that hides its constructor.
+- An alias with type variables, or of a function, can't have an invariant.
+
+It is found in more than the name itself:
+
 - The name is also found inside other names, such as `Model`, in every module that uses them, and inside records,
   tuples, `List`, `Maybe`, `Result`, `Array` and `Dict`, and custom types without type variables, such as a `Msg`.
 - A signature that says `Model` therefore keeps the rule of every `Account` in it. Messages say which one is wrong:
@@ -458,8 +483,8 @@ rename owner account =
 
 It is not asked of:
 
-- A definition without a signature, a signature inside a `let`, or a record that is only given by its fields. As soon as
-  its value goes to a place that says the name, it is asked there.
+- A definition without a signature, a signature inside a `let`, or a type that is written without the name, as `Int` or
+  the fields of a record. As soon as its value goes to a place that says the name, it is asked there.
 - A name inside another type, such as `Decoder Account` or `Task String Account`. **Nothing checks what comes from
   outside this way.** Decode into a plain record, and check it before calling it an `Account`:
 

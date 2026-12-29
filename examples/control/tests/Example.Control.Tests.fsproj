@@ -10,6 +10,7 @@
     <Compile Include="ControlTests.fs" />
     <Compile Include="AskingTests.fs" />
     <Compile Include="JobsTests.fs" />
+    <Compile Include="QueueStormTests.fs" />
     <Compile Include="RecordingTests.fs" />
     <ProjectReference Include="../../../packages/control/DotElm.Control.fsproj" />
     <ProjectReference Include="settings-library/SettingsPlant.fsproj" />

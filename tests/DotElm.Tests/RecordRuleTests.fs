@@ -172,6 +172,66 @@ let ``a rule about a text`` (signature: string) (body: string) isKept =
              + "\n")
     Assert.True((isProved "changed" report = isKept), Checks.text report)
 
+/// A rule about one value: a number, a text, a list or a pair that has a name of its own.
+[<Theory>]
+[<InlineData("changed : Quantity -> Quantity -> Quantity", "changed many onShelf = min many onShelf", true)>]
+[<InlineData("changed : Quantity -> Quantity -> Quantity", "changed one other = one + other", false)>]
+[<InlineData("changed : Quantity -> Quantity -> Quantity", "changed one other = min 1000000 (one + other)", true)>]
+[<InlineData("changed : Quantity -> Quantity -> Quantity", "changed many onShelf = onShelf - many", false)>]
+[<InlineData("changed : Quantity -> Quantity", "changed quantity = quantity // 2", true)>]
+[<InlineData("changed : List Quantity -> List Quantity", "changed = List.map (\\one -> one // 2)", true)>]
+[<InlineData("changed : List Quantity -> List Quantity", "changed = List.map (\\one -> one - 1)", false)>]
+[<InlineData("changed : Int -> Maybe Quantity",
+             "changed given = if given >= 0 && given <= 1000000 then Just given else Nothing",
+             true)>]
+[<InlineData("changed : Int -> Maybe Quantity", "changed given = if given >= 0 then Just given else Nothing", false)>]
+[<InlineData("changed : Line -> Line", "changed line = { line | many = 0 }", true)>]
+[<InlineData("changed : Line -> Line", "changed line = { line | many = -1 }", false)>]
+[<InlineData("changed : Stock -> Stock", "changed stock = stock // 2", true)>]
+[<InlineData("changed : Stock -> Stock", "changed stock = stock - 1", false)>]
+[<InlineData("changed : Range -> Range", "changed ( from, to ) = ( from, max from to )", true)>]
+[<InlineData("changed : Range -> Range", "changed ( from, to ) = ( to, from )", false)>]
+[<InlineData("changed : Name -> Name", "changed name = if name == \"Ann\" then \"Bob\" else name", true)>]
+[<InlineData("changed : String -> Name", "changed name = name", false)>]
+let ``a rule about one value`` (signature: string) (body: string) isKept =
+    let report =
+        reportOf
+            []
+            ("type alias Quantity = Int\ninvariant quantity -> quantity >= 0\n"
+             + "invariant quantity -> quantity <= 1000000\n"
+             + "type alias Stock = Quantity\ntype alias Line = { product : String, many : Quantity }\n"
+             + "type alias Range = ( Int, Int )\ninvariant ( from, to ) -> from <= to\n"
+             + "type alias Name = String\ninvariant name -> name /= \"\"\n"
+             + signature
+             + "\n"
+             + body
+             + "\n")
+    Assert.True((isProved "changed" report = isKept), Checks.text report)
+
+/// What a name stands for stays the same type, so a price goes where a quantity is asked, as long as its number fits.
+[<Theory>]
+[<InlineData(1000, true)>]
+[<InlineData(5000000, false)>]
+let ``a value with another name has to fit`` (highest: int) isKept =
+    let report =
+        reportOf
+            []
+            ("type alias Quantity = Int\ninvariant quantity -> quantity >= 0 && quantity <= 1000000\n"
+             + $"type alias Price = Int\ninvariant price -> price >= 0 && price <= {highest}\n"
+             + "half : Quantity -> Quantity\nhalf quantity = quantity // 2\n"
+             + "changed : Price -> Quantity\nchanged price = half price\n")
+    Assert.True((isProved "changed" report = isKept), Checks.text report)
+
+/// A function has nothing that a rule could look at, whatever its name goes through.
+[<Theory>]
+[<InlineData("type alias Change = Int -> Int\ninvariant change -> change 1 > 0", "R018")>]
+[<InlineData("type alias Own = Int -> Int\ntype alias Change = Own\ninvariant change -> change 1 > 0", "R018")>]
+[<InlineData("type alias Kept item = List item\ninvariant kept -> List.isEmpty kept", "P001")>]
+let ``no rule for a function or a type with variables`` (kind: string) code =
+    match errorsOf [ moduleOf $"module Main exposing (..)\n\n{kind}\n" ] with
+    | error :: _ -> Assert.Equal(code, error.Code)
+    | [] -> failwith "It was accepted."
+
 /// The rule belongs below the type, in the first column. What it is indented under is read as usual.
 [<Theory>]
 [<InlineData("type alias Money =\n    { owner : String, balance : Int }", "money -> money.balance >= 0", 5)>]

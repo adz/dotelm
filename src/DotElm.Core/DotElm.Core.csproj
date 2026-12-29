@@ -1,10 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <!-- Programs get this library, and those of others can be on an older .NET than the tool. -->
+    <TargetFramework>net8.0</TargetFramework>
     <Nullable>disable</Nullable>
     <RootNamespace>DotElm.Core</RootNamespace>
     <Optimize>true</Optimize>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="DotElm.Tests" />
     <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />
     <ProjectReference Include="../DotElm.Tasks/DotElm.Tasks.fsproj" />
   </ItemGroup>

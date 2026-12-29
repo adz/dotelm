@@ -1694,7 +1694,7 @@ invariantDeclaration before state =
 
         Nothing ->
             fail "invariant immediately after its type"
-                "Place invariant PATTERN -> CONDITION after a custom type or a record's alias without type variables."
+                "Place invariant PATTERN -> CONDITION after a custom type or a type alias without type variables."
                 state
 
 
@@ -1707,7 +1707,7 @@ invariantTarget before =
         (At _ (CustomType name _ _)) :: _ ->
             Just name
 
-        (At _ (TypeAlias name [] (At _ (RecordType Nothing _)))) :: _ ->
+        (At _ (TypeAlias name [] _)) :: _ ->
             Just name
 
         _ ->

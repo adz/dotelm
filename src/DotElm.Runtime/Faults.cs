@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 
 namespace DotElm;
@@ -10,6 +11,20 @@ public sealed class ElmFault(string code, string place, long range, string expec
     : Exception
 {
     readonly bool deep = Stack.IsDeep;
+
+    /// <summary>
+    /// How a call on the stack is named: its class, the assembly of that and the method, or nothing when it is not
+    /// known. A program that is compiled ahead of time has no methods to ask. Its start sets the way that .NET has for
+    /// that since version 9.
+    /// </summary>
+    public static Func<StackFrame, (string Home, string Assembly, string Method)> NameOf { get; set; } = NameOfMethod;
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "A method that is not there gives no name.")]
+    static (string, string, string) NameOfMethod(StackFrame frame) =>
+        frame.GetMethod() is { DeclaringType: { } home } method
+            ? (home.FullName, home.Assembly.FullName, method.Name)
+            : default;
+
     public string Code => code;
 
     /// <summary>The source file and the definition, such as <c>src/Main.elm Main.total</c>.</summary>
@@ -50,21 +65,20 @@ public sealed class ElmFault(string code, string place, long range, string expec
                 return calls;
             foreach (var frame in new StackTrace(this, false).GetFrames())
             {
-                var method = DiagnosticMethodInfo.Create(frame);
+                var (home, assembly, method) = NameOf(frame);
                 if (calls.Count == 6)
                     break;
                 if (
-                    method?.DeclaringTypeName is not { } home
-                    || !Host.IsImageAssembly(method.DeclaringAssemblyName)
+                    home is null
+                    || !Host.IsImageAssembly(assembly)
                     || home == "Image"
                     // The class of a function value, which only calls the function.
                     || home.StartsWith('^')
                 )
                     continue;
-                // Diagnostic names survive native linking without retaining reflection metadata.
                 var name = home.IndexOf('/') is var mark and >= 0
                     ? home[..mark] + "." + home[(mark + 1)..].Split('.', '`', '\'')[0]
-                    : home + "." + method.Name.Split('.')[0];
+                    : home + "." + method.Split('.')[0];
                 if (calls[^1] != name)
                     calls.Add(name);
             }

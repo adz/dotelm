@@ -39,6 +39,8 @@ For example, add the shop project and its libraries to a .NET project:
 <Import Project="../../../build/DotElm.targets" />
 ```
 
+The project can be for .NET 8 or later. Building it takes a .NET SDK of 10 or later, as dotelm runs on that.
+
 `ElmProject` is the folder with `elm.json`; its name becomes the assembly name. Reference each library's .NET project
 as an ordinary reference. Elm source errors are build errors. Unchanged Elm projects are not recompiled.
 

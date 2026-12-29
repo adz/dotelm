@@ -2112,7 +2112,7 @@ conditionsOf tables ( head, scope, definition ) state =
         |> withRecordRules tables head definition
 
 
-{-| Adds the invariants of the records that the signature names.
+{-| Adds the invariants of the types that the signature names.
 -}
 withRecordRules : Tables -> Head -> Core.Definition -> ( List Core.Condition, State ) -> ( List Core.Condition, State )
 withRecordRules tables head definition ( written, state ) =

@@ -39,7 +39,7 @@ let private build (project: string) (output: string) =
     Assert.True((command.ExitCode = 0), $"{project}: {problems}{text.Result}")
     Convert.ToHexString(SHA256.HashData(File.ReadAllBytes output)).ToLowerInvariant()
 
-/// An assembly refers to the .NET that the tool runs on, so the committed hashes hold for one version of it.
+/// .NET packs the source lines in an assembly, and another version of it may do that in another way.
 let private isCommitted = Environment.Version.Major = 10
 
 [<Fact>]

@@ -15,7 +15,7 @@ public sealed class Json : ElmValue
 
     Json(object held) => Held = held;
 
-    internal sealed class Fields() : OrderedDictionary<string, Json>(StringComparer.Ordinal);
+    internal sealed class Fields : InOrder<Json>;
 
     public static readonly Json Null = new(null);
 
@@ -242,7 +242,7 @@ sealed class JsonReader(string text)
             {
                 if (!Take('}'))
                 {
-                    open.Push(new Open { Fields = [], Name = Key() });
+                    open.Push(new Open { Fields = new(), Name = Key() });
                     continue;
                 }
                 value = Json.Object(new Json.Fields());
@@ -779,7 +779,7 @@ public sealed class JsonItems : ElmValue
 [ElmType("elm/json@1.1.4 Elm.Kernel.Json.ObjectBuilder")]
 public sealed class JsonFields : ElmValue
 {
-    internal readonly Json.Fields Fields = [];
+    internal readonly Json.Fields Fields = new();
 
     public override bool Same(ElmValue other, Equality work) => ReferenceEquals(this, other);
 
