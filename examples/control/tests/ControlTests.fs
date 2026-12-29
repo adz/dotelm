@@ -244,7 +244,7 @@ let ``stopping the program makes the outputs safe`` () =
     Assert.Equal(None, run tank.Value clock plant (fun plant -> plant.Reads > 5))
     Assert.True plant.Safe
 
-let private goingOn (change: string -> string) = build (_.Replace("retry = 0", "retry = 1000") >> change)
+let internal goingOn (change: string -> string) = build (_.Replace("retry = 0", "retry = 1000") >> change)
 
 [<Fact>]
 let ``reading that leaves no time for the logic is tried again`` () =
