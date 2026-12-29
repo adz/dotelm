@@ -1,4 +1,4 @@
-module Formatted exposing (answer, docPages)
+module Formatted exposing (answer, docPages, withoutImports)
 
 {-| Formats files, and checks that each one still means the same.
 -}
@@ -122,6 +122,18 @@ messages ( source, grammar ) =
 
         Err problem ->
             formatLine source "problem" $"{problem.line}: {problem.text}"
+
+
+{-| The code that a library wrote for a type, laid out, without its imports.
+-}
+withoutImports : String -> String
+withoutImports code =
+    settled 3 code (Parsing.parse code)
+        |> Tuple.first
+        |> String.lines
+        |> List.filter (\line -> not (String.startsWith "import " line || String.startsWith "module " line))
+        |> String.join "\n"
+        |> String.trim
 
 
 {-| Lays out its own result again until nothing changes, so that formatting a file twice is the same as once.
@@ -440,6 +452,9 @@ meansDeclaration declaration =
 
         InvariantDeclaration name argument body ->
             "di" ++ meansName name ++ meansLocated meansPattern argument ++ meansLocated meansExpression body
+
+        Deriving name modules ->
+            "dd" ++ meansName name ++ meansList meansName modules
 
         TypeAnnotation name annotation ->
             "da" ++ meansName name ++ meansLocated meansType annotation
@@ -900,6 +915,9 @@ declarationIdentity index declaration =
             "operator:" ++ operator
 
         InvariantDeclaration _ _ _ ->
+            "declaration:" ++ String.fromInt index
+
+        Deriving _ _ ->
             "declaration:" ++ String.fromInt index
 
         ValueDeclaration _ _ ->

@@ -27,6 +27,7 @@ let officialForTests = foldersIn "test-packages"
 
 /// The .NET code of some of them.
 let officialCode = [
+    typeof<DotElm.ChildProcess.Raw>.Assembly
     typeof<DotElm.Connection.Raw>.Assembly
     typeof<DotElm.Control.Loop>.Assembly
     typeof<DotElm.Files.Disk>.Assembly

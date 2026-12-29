@@ -1,0 +1,90 @@
+# Code written for a type
+
+A line `deriving` in a type lets a library write code for it, such as the functions that read it from JSON and write it
+as JSON. The library's function runs while the project is compiled. Nothing of it is in the finished program.
+
+```elm
+type alias Line =
+    deriving Json
+    invariant { count } -> count >= 1
+    { name : String, count : Int }
+
+
+type Payment =
+    deriving Json
+    | Cash
+    | Card String
+```
+
+The line stands right below the `=`, like `invariant`. Several libraries are separated by commas. A type that is exposed
+exposes these functions too.
+
+## JSON
+
+`dotelm install dotelm/json` adds the library. For `Line` it writes:
+
+| Function | Type | Remark |
+| --- | --- | --- |
+| `lineFrom` | `String -> Int -> Result String Line` | only for a type with rules |
+| `lineFromJson` | `Decoder Line` | refuses what breaks a rule, and says where it is in the JSON |
+| `lineToJson` | `Line -> Value` | |
+
+```elm
+text |> Json.read Shop.lineFromJson
+
+line |> Json.write Shop.lineToJson
+```
+
+| In the type | In JSON |
+| --- | --- |
+| a record | an object with the names of the fields |
+| a field with `Maybe` | can be left out; `Nothing` is written as `null` |
+| `Cash` | `"cash"` |
+| `Card "12"` | `{"card":"12"}` |
+| a case with several values | `{"split":[1,2]}` |
+| `List`, `Dict String`, a pair | a list, an object, a list of two |
+| a type of its own | that type needs `deriving Json` too; for one in another module, write its name with the module |
+
+## See the code
+
+`dotelm derived Line` shows what was written, laid out like any other code. `dotelm derived` shows it for all types.
+
+## Write a library
+
+A module with a function `derive` can be named in the line, in a package or in the project itself:
+
+```elm
+module Names exposing (derive)
+
+import Derive
+
+
+derive : Derive.Type -> Result String String
+derive { name, shape } =
+    case shape of
+        Derive.Record fields ->
+            [ $"names{name} : List String"
+            , $"names{name} ="
+            , "    [ " ++ (fields |> List.map (\field -> $"\"{field.name}\"") |> String.join ", ") ++ " ]"
+            ]
+                |> String.join "\n"
+                |> Ok
+
+        Derive.Cases _ ->
+            Err "only records have names of fields"
+```
+
+- `dotelm docs Derive` describes what it is given: the name, the fields or cases, and the rules.
+- What it gives is the text of ordinary declarations. They can import modules, whose names the whole module then has.
+- `Err` with a reason is told at the word in the line.
+
+What a library writes is checked and proved like code written by hand. A library that forgets a rule makes a program that
+is refused, and never one that is wrong.
+
+| It can't yet, or never | Because |
+| --- | --- |
+| have effects, such as reading a file | the same type always gives the same code |
+| run without end | it has a limit of steps |
+| pass the check, with `Json`, for a type with a rule that has another type with a rule inside | the prover does not see what a `Decoder` gives |
+| write code for a type with variables, such as `Page item` | not built yet |
+| use `sin`, `logBase` and their like, or `List.map3` to `List.map5` | not built yet |

@@ -15,6 +15,8 @@ increment number =
 
 See [checks.md](checks.md) for proving it.
 
+A line `deriving` in a type lets a library write code for it: [deriving.md](deriving.md).
+
 ## Accepted Elm
 
 Elm 0.19 as its own compiler accepts it. Tests compare it with the official Elm **0.19.1** compiler:

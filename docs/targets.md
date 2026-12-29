@@ -33,6 +33,7 @@ Elm called from C# or F# can also be built with that project: see `ElmProject` i
 | elm/bytes | yes | yes |
 | elm/json and file, and `Url.Parser` | yes | not yet |
 | `Terminal`, `FileSystem`, `Files` | yes | yes, including on Windows |
+| `ChildProcess` | yes | yes, including on Windows |
 | `Connection` (TCP) | yes | Linux only |
 | `Time.now`, `Time.here`, `Process.sleep` | yes | yes |
 | `Http`, concurrent Elm tasks | yes | not yet |

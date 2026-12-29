@@ -15,11 +15,13 @@ A project can use the packages that its `elm.json` lists. `dotelm install PACKAG
 | [Bytes.Encode](Bytes.Encode.md) | elm/bytes | Writes values as bytes. |
 | [Char](Char.md) | elm/core | Letters, digits and other characters. |
 | [Checksum](Checksum.md) | dotelm/messages | Numbers that show whether bytes arrived as they were sent. |
+| [ChildProcess](ChildProcess.md) | dotelm/child-process | Other programs |
 | [Connection](Connection.md) | dotelm/connection | Sends and receives bytes over TCP, for protocols of your own. |
 | [Connection.Kept](Connection.Kept.md) | dotelm/connection | Asks a device or server one thing at a time, over a kept TCP connection. |
 | [Control](Control.md) | dotelm/control | Runs control logic as a PLC does |
 | [Control.Logic](Control.Logic.md) | dotelm/control | The building blocks that a PLC has for its logic, as ordinary functions. |
 | [Debug](Debug.md) | elm/core | Shows values while you write a program, and `todo` for what is not written yet. |
+| [Derive](Derive.md) | dotelm/derive | What a library sees of a type that says `deriving`. |
 | [Dict](Dict.md) | elm/core | A dictionary mapping unique keys to values. |
 | [File](File.md) | elm/file | Files that a host lets someone choose. A program's own files are in FileSystem. |
 | [File.Download](File.Download.md) | elm/file | Gives a file to whoever uses a host's program. |
@@ -34,6 +36,7 @@ A project can use the packages that its `elm.json` lists. `dotelm install PACKAG
 | [Html.Lazy](Html.Lazy.md) | elm/html | Parts of a page that are made again only when what they show changes. |
 | [Http](Http.md) | elm/http | Send HTTP requests. |
 | [Jobs](Jobs.md) | dotelm/control | Several loops and jobs in one program, and what goes between them. |
+| [Json](Json.md) | dotelm/json | Writes the functions that read a type from JSON and write it as JSON. |
 | [Json.Decode](Json.Decode.md) | elm/json | Reads JSON into values. |
 | [Json.Encode](Json.Encode.md) | elm/json | Writes values as JSON. |
 | [List](List.md) | elm/core | Lists: map, filter, sort, fold and the like. |

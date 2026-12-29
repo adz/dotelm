@@ -982,6 +982,35 @@ let ``a program in C runs on in the memory it was given`` () =
             left place (fun folder -> ProcessStartInfo(program, [ folder ])) (utf8 "count 300000\nstop 0")
         Assert.Equal((0, ""), (code, problems)))
 
+/// One program starts `helper.c` in every way. The folder is another for each, as some of its cases leave a file.
+[<Fact>]
+let ``a program in C starts other programs as it does on NET`` () =
+    inFolder (fun place ->
+        let native = builtWith [ "-DFEW=1"; "-DSPOIL" ] place (program "Starts") ("\n" + asProgram.Value)
+        let project = Path.Combine(root, "tests/DotElm.Tests/fixtures/native")
+        let helper = Path.Combine(place, "helper")
+        run "gcc" [ "-O1"; "-w"; "-o"; helper; Path.Combine(project, "helper.c") ] |> ignore
+        let onNet folder =
+            let tool = Path.Combine(AppContext.BaseDirectory, "dotelm.dll")
+            ProcessStartInfo(
+                Environment.ProcessPath,
+                [ tool; "run"; "--project"; project; "--main"; "Starts.main"; "--"; helper; folder ]
+            )
+        let said start =
+            let start folder =
+                let work = Directory.CreateDirectory(Path.Combine(folder, "work")).FullName
+                let info: ProcessStartInfo = start work
+                info.Environment["DOTELM_KEPT"] <- "kept"
+                info.Environment["DOTELM_GONE"] <- "gone"
+                info
+            let code, output, problems, _ = left place start [||]
+            let text (hexadecimal: string) = Text.Encoding.UTF8.GetString(Convert.FromHexString hexadecimal)
+            Assert.True((code = 0), text problems)
+            (text output).Replace(helper, "HELPER").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        let expected = File.ReadAllLines(Path.Combine(project, "starts.txt"))
+        for start in [ onNet; (fun folder -> ProcessStartInfo(native, [ helper; folder ])) ] do
+            Assert.Equal<string array>(expected, said start))
+
 /// A device on this computer that does with each connection what the line that it gets says.
 let private device () =
     let listener = new Net.Sockets.TcpListener(Net.IPAddress.Loopback, 0)

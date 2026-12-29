@@ -6,6 +6,7 @@ JavaScript promises. All that is known about particular libraries comes from the
 
 import Checked exposing (..)
 import Context exposing (Language, PayloadPolicy, PortRule)
+import Deriving
 import Dict exposing (Dict)
 import Json
 import Meanings exposing (Gift, Meanings, Operator(..))
@@ -49,7 +50,7 @@ type alias Profile =
 
 
 type alias Source =
-    { home : ModuleId, path : String, text : String, tree : Parsing.Report }
+    { home : ModuleId, path : String, text : String, tree : Parsing.Report, derived : List Deriving.Written }
 
 
 
@@ -399,7 +400,12 @@ sourceIn files package folder name =
             folder ++ "/src/" ++ String.join "/" name ++ ".elm"
 
         source text =
-            { home = { package = package, name = name }, path = path, text = text, tree = Parsing.parse text }
+            { home = { package = package, name = name }
+            , path = path
+            , text = text
+            , tree = Parsing.parse text
+            , derived = []
+            }
     in
     Dict.get path files |> Result.fromMaybe path |> Result.map source
 

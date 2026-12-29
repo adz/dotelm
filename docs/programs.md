@@ -278,6 +278,7 @@ others of `elm/core`, these are used most:
 | `Terminal` | arguments, lines from standard input, output and errors |
 | `Files` | files that are never half written, lines that are kept, locks between programs |
 | `FileSystem` | reading and deleting files, folders, and what each failure means |
+| `ChildProcess` | starting other programs, with limits on time and output, and never through a shell |
 | `Web` | a web server: pages, forms and JSON ([web.md](web.md)) |
 | `Connection` | bytes over TCP, for a protocol of your own |
 | `Control`, `Modbus` | programs for equipment; `dotelm new NAME --control` makes one |
@@ -285,6 +286,8 @@ others of `elm/core`, these are used most:
 | `Time`, `Process` | the time, and waiting |
 | `Http` | requests to other computers |
 | `Schema` | one description of a type that reads and writes it as JSON, and gives a JSON Schema |
+| `Json` | functions that read a type from JSON and write it, from a line `deriving Json` in the type |
+| `Derive` | what a library sees of a type that it writes code for |
 | `Json.Decode`, `Json.Encode` | reading and writing JSON by hand |
 | `Parser`, `Regex` | taking a text apart |
 

@@ -14,6 +14,7 @@ import CoreTold
 import Dict exposing (Dict)
 import Editor
 import Effects
+import Evaluator
 import Finishing
 import Flattening
 import Formatted
@@ -112,6 +113,12 @@ compiled wanted libraries files =
 
                                 [ "core" ] ->
                                     coreOrErrors settings catalog files
+
+                                "derived" :: names ->
+                                    derived settings catalog files names
+
+                                [ "evaluated", name ] ->
+                                    read (\_ _ -> Ok Nothing) |> Result.andThen (evaluated (named name))
 
                                 "uses" :: names ->
                                     uses settings catalog libraries files names |> Result.mapError List.singleton
@@ -1072,6 +1079,52 @@ inDotNet isFinished roots main { outside } { catalog, paths, modules } =
             outside
             externals
             (sourcesOf paths short)
+
+
+{-| The code that libraries write for a type, or for all of them. A type can be given with its module.
+-}
+derived : Project.Settings -> Catalog -> List ( String, String ) -> List String -> Result (List String) String
+derived settings catalog files names =
+    let
+        isWanted ( home, { typeName } ) =
+            List.isEmpty names
+                || List.member typeName names
+                || List.member (String.join "." (home ++ [ typeName ])) names
+
+        shown ( home, { typeName, library, code } ) =
+            $"-- {String.join "." home}.{typeName}, written by {library}\n\n\n{Formatted.withoutImports code}\n"
+
+        errors =
+            everyError settings catalog files
+    in
+    case Project.derived settings catalog (List.map written files) |> List.filter isWanted of
+        [] ->
+            Err
+                [ if errors == "" then
+                    "No such type has a line with deriving."
+
+                  else
+                    errors
+                ]
+
+        found ->
+            Ok (found |> List.map shown |> String.join "\n\n")
+
+
+{-| What a value of the project is, which has to be a text, without a program: as a library's function is run for
+`deriving`. The tests compare it with what the program gives.
+-}
+evaluated : GlobalName -> Project -> Result (List String) String
+evaluated name found =
+    case Evaluator.call (Evaluator.program found.modules) name [] of
+        Ok (Evaluator.Words text) ->
+            Ok text
+
+        Ok _ ->
+            Err [ "It is no text." ]
+
+        Err reason ->
+            Err [ reason ]
 
 
 hiddenIn : Module -> List TypeName

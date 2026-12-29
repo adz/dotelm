@@ -595,7 +595,16 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
             | None ->
                 this.GenerateRuleBody name (depth + 1) layout |> ignore
                 layout
-        elif List.contains name [ "rule-clause"; "names-clause"; "needs-clause"; "ensures-clause"; "type-rule" ] then
+        elif
+            List.contains name [
+                "rule-clause"
+                "names-clause"
+                "needs-clause"
+                "ensures-clause"
+                "type-rule"
+                "deriving-line"
+            ]
+        then
             written.Newline(layout.Baseline + 3)
             this.GenerateRuleBody name (depth + 1) layout |> ignore
             layout
@@ -617,7 +626,7 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
             match item with
             | SymbolExpression(RuleSymbol name) when name = "conditions" || name = "ensures-clauses" ->
                 afterConditions <- true
-            | ZeroOrMore(SymbolExpression(RuleSymbol "type-rule")) -> afterConditions <- true
+            | ZeroOrMore(SymbolExpression(RuleSymbol("type-line" | "deriving-line"))) -> afterConditions <- true
             | _ -> ()
         current
     member private this.GenerateExpression expression depth layout =

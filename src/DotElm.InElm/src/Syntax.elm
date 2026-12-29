@@ -106,6 +106,7 @@ type Declaration
     = ValueDeclaration BindingHead (Located Expression)
     | ConditionedValue BindingHead (List (Located Condition)) (Located Expression)
     | InvariantDeclaration Name (Located Pattern) (Located Expression)
+    | Deriving Name (List Name)
     | TypeAnnotation Name (Located TypeSyntax)
     | TypeAlias Name (List Name) (Located TypeSyntax)
     | CustomType Name (List Name) (List (Located Constructor))

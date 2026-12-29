@@ -10,12 +10,6 @@
 static const char* const late = "nothing came of it in time";
 static const char* const lost = "the connection was lost";
 
-static V passed_ms(void) {
-  struct timespec t;
-  clock_gettime(CLOCK_MONOTONIC, &t);
-  return (V)t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
-
 // 1 when ready, 0 when the time has run out, -1 for a fault.
 static int wait_for(int file, short what, V until) {
   for (;;) {
@@ -67,16 +61,6 @@ static V tcp_now(V* given) {
   return succeed((V)kept, same);
 }
 
-static V copy_bytes(V a) {
-  V first = 0, *last = &first;
-  for (; a; a = P(a)[1]) {
-    V* p = P(cons(P(a)[0], 0));
-    *last = (V)p;
-    last = p + 1;
-  }
-  return first;
-}
-
 static V receive_now(V* given) {
   int file = *(int*)given[1];
   if (file < 0) return failed_because(lost);
@@ -88,7 +72,7 @@ static V receive_now(V* given) {
     if (got > 0) {
       V all = 0;
       while (got-- > 0) all = cons(bytes[got], all);
-      return succeed(all, copy_bytes);
+      return succeed(all, copy_words);
     }
     if (got == 0) return failed_because("the other side closed the connection");
     if (errno == EINTR) continue;
@@ -137,7 +121,7 @@ static V close_now(V* given) {
 
 static V passed_now(V* given) { return succeed(passed_ms(), same); }
 
-static V copy_bytes_left(V a) { return LEFT(a) ? copy_bytes(a) : a; }
+static V copy_bytes_left(V a) { return LEFT(a) ? copy_words(a) : a; }
 static const Copier with_host[] = { copy_text, 0, 0 }, with_bytes[] = { 0, copy_bytes_left, 0 }, only_words[] = { 0, 0 };
 
 static V Connection_Raw_tcp(V host, V port, V limit) {

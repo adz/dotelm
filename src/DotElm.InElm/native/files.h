@@ -1,23 +1,7 @@
 // What FileSystem.Raw asks of the system. A replacement is visible only after its new contents are complete.
 #include "tasks.h"
 
-// A failure is a pair of texts: the name of a case of FileSystem.Error, and the reason.
-static V copy_failure(V pair) {
-  if (moved(pair)) return P(pair)[0];
-  V* copy = al(2);
-  copy[0] = copy_text(P(pair)[0]);
-  copy[1] = copy_text(P(pair)[1]);
-  return move(pair, copy);
-}
-
-static V file_failure(const char* kind, V reason) {
-  V* pair = al(2);
-  pair[0] = text_of_c(kind);
-  pair[1] = reason;
-  return fail((V)pair, copy_failure);
-}
-
-static V file_problem(const char* why) { return file_failure("Io", text_of_c(why)); }
+static V file_problem(const char* why) { return failure("Io", text_of_c(why)); }
 
 static V run_itself(V closure) { return P(closure)[0]; }
 static const Code itself_code = { run_itself, 0 };
@@ -46,7 +30,7 @@ static V system_problem(void) {
   const char* kind = why == EACCES || why == EPERM || why == EISDIR ? "Unauthorized"
     : why == ENOENT || why == ENOTDIR ? "DirectoryNotFound"
     : why == ENAMETOOLONG ? "PathTooLong" : "Io";
-  return file_failure(kind, text_of_c(strerror(why)));
+  return failure(kind, text_of_c(strerror(why)));
 }
 
 // Keep the same spelling as GetFullPath on .NET, including the names of directory links.
@@ -277,7 +261,7 @@ static V missing_file(const PathUnit* path) {
   if (!folder) return system_problem();
   int has_folder = !climb(folder) || is_folder(folder);
   free(folder);
-  return file_failure(has_folder ? "FileNotFound" : "DirectoryNotFound", text_of_c("it is not there"));
+  return failure(has_folder ? "FileNotFound" : "DirectoryNotFound", text_of_c("it is not there"));
 }
 
 static V read_file(V name, int lines_only) {
@@ -356,7 +340,7 @@ static V while_locked_now(V* given) {
   int result = make_folders(path) ? -1 : try_file_lock(path, &handle);
   V answer = result < 0 ? system_problem()
     : result ? cleanup(release_file, handle, given[1])
-    : file_failure("Busy", text_of_c("another program has it"));
+    : failure("Busy", text_of_c("another program has it"));
   free(path);
   return answer;
 }

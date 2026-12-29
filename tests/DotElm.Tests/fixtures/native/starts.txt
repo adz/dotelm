@@ -1,0 +1,35 @@
+words: [a b][]["][\][a\"b][c\][d e\][*][$HOME][%PATH%][ü 😀][x	y][-n]
+variables: ü=1|not set|kept|not set|
+folder: work
+no input: 
+input: one|two ü
+large input: ({ bytes = <3000000 bytes>, truncated = False },{ bytes = <0 bytes>, truncated = False })
+input that nobody reads: ({ bytes = <0 bytes>, truncated = False },{ bytes = <0 bytes>, truncated = False })
+bytes: ({ bytes = <5 bytes>, truncated = False },"a�\0b�")
+flood: ({ bytes = <1200000 bytes>, truncated = False },{ bytes = <65536 bytes>, truncated = True })
+all errors: ({ bytes = <1200000 bytes>, truncated = False },{ bytes = <1200000 bytes>, truncated = False })
+tail: 8|out 0099999|
+tail that fits: { bytes = <12 bytes>, truncated = False }
+nothing: ({ bytes = <0 bytes>, truncated = True },{ bytes = <0 bytes>, truncated = True })
+most output: failed: OutputTooLarge HELPER wrote more than 1000 bytes of output and was stopped
+most errors: failed: ErrorsTooLarge HELPER wrote more than 1000 bytes of errors and was stopped
+just the most: ({ bytes = <120 bytes>, truncated = False },{ bytes = <120 bytes>, truncated = False })
+code: failed: ExitFailed HELPER ended with exit code 7: it broke ü
+code without words: failed: ExitFailed HELPER ended with exit code 255
+allowed code: code 7
+code 0 is refused: failed: ExitFailed HELPER ended with exit code 0
+ended by a signal: code 143
+no program: failed: StartFailed no-such-program-here could not be started: there is no such program in the folders of PATH
+no path: failed: StartFailed ./no/such/program could not be started: there is no such program
+no name: failed: StartFailed   could not be started: the program has no name
+zero: failed: StartFailed HELPER could not be started: a text with a zero character cannot be given to a program
+bad variable: failed: StartFailed HELPER could not be started: the name of a variable cannot be empty or have = in it
+no folder: failed: StartFailed HELPER could not be started: there is no folder no/such/folder
+timeout: TimedOut HELPER did not end within 200 ms and was stopped
+overall timeout: OverallTimedOut HELPER and its output did not end within 200 ms
+the nearer one: OverallTimedOut HELPER and its output did not end within 200 ms
+in time: code 0
+one that is left has the output: code 0
+one that is left has it too long: OverallTimedOut HELPER and its output did not end within 300 ms
+all that it started stops: TimedOut HELPER did not end within 200 ms and was stoppedFalse
+twenty at once are twenty in a row: [1][2][3][4][5][6][7][8][9][10][11][12][13][14][15][16][17][18][19][20]
