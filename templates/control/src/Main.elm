@@ -14,6 +14,7 @@ What each line sets: [docs/control.md](../docs/control.md), under "Running it".
 -}
 main : Task String ()
 main =
+    needs Control, Plant
     Control.run
         { every = 100
         , limit = 50

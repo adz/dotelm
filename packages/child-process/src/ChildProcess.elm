@@ -253,6 +253,7 @@ type Channel
 -}
 run : Command -> Task Error Completion
 run (Command command) =
+    needs ChildProcess
     case unusable command of
         Just reason ->
             Task.fail (StartFailed command.program reason)

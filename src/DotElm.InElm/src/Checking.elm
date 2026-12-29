@@ -14,12 +14,19 @@ import Reports exposing (Diagnostic, Related, Reports)
 import Resolve exposing (ResolvedModule)
 import ResolveTypes
 import Set
+import Unwritten
 
 
 {-| `dependency` is what importers get to see. `typed` is there whatever errors the module has.
+`unwritten` has the lines that are missing, which stop nothing that imports it.
 -}
 type alias Result =
-    { resolved : ResolvedModule, typed : Typed, dependency : Dependency, errors : List Diagnostic }
+    { resolved : ResolvedModule
+    , typed : Typed
+    , dependency : Dependency
+    , errors : List Diagnostic
+    , unwritten : List Diagnostic
+    }
 
 
 check : Context -> ResolvedModule -> Result
@@ -45,7 +52,7 @@ check context resolved =
                 (List.map .id found ++ unknown |> distinct)
 
         done dependency found =
-            { resolved = resolved, typed = typed, dependency = dependency, errors = found }
+            { resolved = resolved, typed = typed, dependency = dependency, errors = found, unwritten = [] }
     in
     if List.isEmpty errors && List.isEmpty unknown then
         let
@@ -57,7 +64,15 @@ check context resolved =
         in
         case leaks context resolved contract ++ Needs.wrong context resolved needed of
             [] ->
-                done (Ready contract) []
+                let
+                    right =
+                        done (Ready contract) []
+                in
+                if context.asksLines then
+                    { right | unwritten = Unwritten.lines context resolved typed needed }
+
+                else
+                    right
 
             leaked ->
                 done (blocked leaked) leaked

@@ -250,6 +250,7 @@ let ``the program in the guide of a new project is right, and can keep what happ
                 .ReadAllText(main)
                 .Replace("import Task ", "import Kept\nimport Task ")
                 .Replace("(answerLines Visitors.none)", "(Kept.start |> Task.andThen answerLines)")
+                .Replace("    needs Terminal\n", "    needs FileSystem, Terminal\n")
                 .Replace(line, kept)
         Assert.Contains("Kept.start |> Task.andThen answerLines", guide)
         Assert.Contains(kept, guide)

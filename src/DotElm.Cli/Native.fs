@@ -426,11 +426,13 @@ let private files project (libraries: string list) parts : Flow<Host, string, Gi
     return packages @ List.concat libraries, List.concat own
 }
 
-/// What a project has beside its sources: its rule for a type named in two imports, and the libraries that do not come
+/// What a project has beside its sources: its rules for a type named in two imports and for lines
+/// that are missing, and the libraries that do not come
 /// with the tool, by their folders and the .NET code of some. `Listed` has the names of the only packages that it may
 /// import from. Only a project that `IsLibrary` may have .NET code of its own.
 type Own = {
     RepeatedImports: Settings.RepeatedImports
+    Unwritten: Settings.Unwritten
     Folders: string list
     Code: Assembly list
     Listed: string list option
@@ -442,6 +444,7 @@ let withRules (library: Own) (wanted: string) =
     [
         wanted
         if library.RepeatedImports = Settings.RepeatedImports.LastCounts then "--last-import-counts"
+        if library.Unwritten = Settings.Unwritten.Refused then "--ask-lines"
         if library.IsLibrary then "--library"
         yield! library.Listed |> Option.map (String.concat "," >> (+) "--listed=") |> Option.toList
     ]

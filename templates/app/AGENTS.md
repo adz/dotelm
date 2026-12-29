@@ -3,6 +3,8 @@
 This is Elm, compiled by dotelm to .NET. There is no browser.
 
 - Run `dotelm test --project .` after every change. The work is done when it compiles and every test passes.
+- Before you finish, run `dotelm test --project . --fix`. It writes the signatures and the `needs` lines that are missing.
+  `needs FileSystem` says what a function can do to the world outside; `docs/language.md` has the details.
 - Before you write a program, read `docs/programs.md`.
 - Before you use a library, see what it has and which package it is in: `dotelm docs FileSystem`. A module can only be
   imported when `elm.json` lists its package, which `dotelm install dotelm/filesystem` does.

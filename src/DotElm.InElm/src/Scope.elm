@@ -1,7 +1,7 @@
 module Scope exposing
     ( Candidate(..), Scope, empty, nameOf
     , expose, exposeAll, qualify, qualifyAll, replace
-    , qualified, unqualified
+    , known, qualified, unqualified
     )
 
 {-| Everything imports bring in for one kind of name.
@@ -11,7 +11,7 @@ use few of the names that they could.
 
 @docs Candidate, Scope, empty, nameOf
 @docs expose, exposeAll, qualify, qualifyAll, replace
-@docs qualified, unqualified
+@docs known, qualified, unqualified
 
 -}
 
@@ -131,6 +131,26 @@ found name names =
         |> List.filter (\( at, _ ) -> at >= from)
         |> List.sortBy Tuple.first
         |> List.foldl (Tuple.second >> add) []
+
+
+{-| Everything that a name can mean here. What was brought in twice is there twice.
+-}
+known : Scope a -> List a
+known scope =
+    let
+        usable { candidate } =
+            case candidate of
+                Known _ info ->
+                    Just info
+
+                Unusable _ _ ->
+                    Nothing
+
+        inNames names =
+            (names.single |> Dict.values |> List.concat |> List.filterMap usable)
+                ++ (names.whole |> List.concatMap (Tuple.second >> Dict.values))
+    in
+    (scope.bare :: Dict.values scope.qualifiers) |> List.concatMap inNames
 
 
 nameOf : Candidate a -> GlobalName

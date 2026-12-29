@@ -324,6 +324,13 @@ damagedPath found =
             )
 
 
+{-| The errors without the lines that are only missing: a program is right without those.
+-}
+mistakes : State -> List Diagnostic
+mistakes state =
+    state.errors |> List.filter (.code >> String.startsWith "L" >> not)
+
+
 renameChecked :
     State
     -> State
@@ -354,9 +361,9 @@ renameChecked state afterState name old found places symbol =
                         Err ("'" ++ name ++ "' already means something where '" ++ old ++ "' is used.")
 
                     else
-                        case List.head afterState.errors of
+                        case List.head (mistakes afterState) of
                             Just error ->
-                                if List.length afterState.errors > List.length state.errors then
+                                if List.length (mistakes afterState) > List.length (mistakes state) then
                                     Err ("This would be an error: " ++ firstDiagnosticLine error)
 
                                 else

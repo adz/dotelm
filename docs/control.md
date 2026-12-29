@@ -146,6 +146,7 @@ Machines whose order matters belong in one scan. Those that are independent can 
 ```elm
 main : Task String ()
 main =
+    needs Control, Plant
     Control.run
         { every = 100
         , limit = 50

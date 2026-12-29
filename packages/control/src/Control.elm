@@ -43,6 +43,7 @@ When it is stopped it makes them safe too.
 -}
 run : Loop inputs state outputs -> Task String ()
 run loop =
+    needs Control
     Control.Loop.run loop
 
 
@@ -78,6 +79,7 @@ change it. Read it with the inputs, and the logic can decide by it when to ask a
 -}
 now : Task x Int
 now =
+    needs Control
     Control.Question.now
 
 
@@ -91,6 +93,7 @@ type alias Question answer =
 -}
 question : Task x (Question answer)
 question =
+    needs Control
     Control.Question.question
 
 
@@ -102,6 +105,7 @@ questions are stopped before the safe outputs are written. So use it for reading
 -}
 ask : Question answer -> Task String answer -> Task String ()
 ask =
+    needs Control
     Control.Question.ask
 
 
@@ -109,6 +113,7 @@ ask =
 -}
 answer : Question answer -> Task String (Maybe (Result String answer))
 answer =
+    needs Control
     Control.Question.answer
 
 

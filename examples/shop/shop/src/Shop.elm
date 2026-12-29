@@ -59,6 +59,7 @@ describe currency order =
 -}
 checkout : Currency -> Order -> Task String String
 checkout currency order =
+    needs Stock
     lines order
         |> List.map (\line -> Stock.reserve { name = line.name, count = min largest line.count })
         |> Task.sequence

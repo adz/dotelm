@@ -10,6 +10,7 @@ names, fuller missing cases and others) improved on it, so none was kept.
 | First letter | From | The table says |
 | --- | --- | --- |
 | P, R, T, E, C, G, K | the compiler: the code is not right yet | what to do |
+| L | `dotelm check`: a line is missing, and the program means the same without it | what to do |
 | F | a program that cannot go on | what was expected and not there |
 | B | a host that starts a program | what was expected and not there |
 | Q | a rule | the answer |
@@ -51,6 +52,8 @@ names, fuller missing cases and others) improved on it, so none was kept.
 | T007 | Use a type whose module has andThen, or say the type of the definition. |
 | E001 | Add the effect to the line that begins with needs. |
 | E002 | Remove the effect from the line that begins with needs. |
+| L001 | Add the signature above the definition, or let dotelm check --fix do it. |
+| L002 | Add the line that begins with needs, or let dotelm check --fix do it. |
 | C001 | Add a branch for the missing pattern. |
 | C002 | Remove this branch or make its pattern more specific. |
 | G001 | Remove an import to break the module cycle. |

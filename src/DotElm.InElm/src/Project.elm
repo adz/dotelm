@@ -53,11 +53,11 @@ type alias Written =
 
 
 {-| Only a library may have foreign modules. With `lastCounts`, naming a type again in a second import replaces what
-the name meant. The project may only import from the packages in `listed`, which has their names, and without that list
-from every one there is.
+the name meant. With `asksLines`, signatures and effects that are not written are told. The project may only
+import from the packages in `listed`, which has their names, and without that list from every one there is.
 -}
 type alias Settings =
-    { isLibrary : Bool, lastCounts : Bool, listed : Maybe (List String) }
+    { isLibrary : Bool, lastCounts : Bool, asksLines : Bool, listed : Maybe (List String) }
 
 
 {-| Every error in the order of the files, and what each module without errors offers, those of the libraries
@@ -89,12 +89,13 @@ idOfKey ( package, name ) =
 
 
 {-| `origins` says where the module declares its values. `core` is there when it is asked for and the module has no
-errors.
+errors. `unwritten` has the lines that are missing.
 -}
 type alias Done =
     { dependency : Dependency
     , origins : Dict String Related
     , errors : List Diagnostic
+    , unwritten : List Diagnostic
     , core : Maybe (Result (List String) Core.Module)
     , source : Source
     , mentions : List Mention
@@ -238,7 +239,12 @@ mistakes settings catalog written =
 
 errorsOf : List Done -> List Diagnostic
 errorsOf done =
-    done |> List.concatMap .errors |> Reports.arrange
+    case done |> List.concatMap .errors of
+        [] ->
+            done |> List.concatMap .unwritten |> Reports.arrange
+
+        found ->
+            Reports.arrange found
 
 
 {-| Every module as core, those of the libraries included, or the errors. The other list has what the compiler finds
@@ -1075,6 +1081,7 @@ stopped source targets dependency errors =
     { dependency = dependency
     , origins = Dict.empty
     , errors = errors
+    , unwritten = []
     , core = Nothing
     , source = source
     , mentions = []
@@ -1149,6 +1156,7 @@ checkOne plan before imported cycle item =
                 found.errors
                     |> GapRules.told importedPage (pageOf item.source resolved)
                     |> List.map (Deriving.told item.source.derived)
+            , unwritten = found.unwritten |> List.map (Deriving.told item.source.derived)
             , core =
                 if plan.needsCore then
                     coreOf plan before item.source context found
@@ -1190,6 +1198,7 @@ coreOf plan before source context found =
         { dependency = found.dependency
         , origins = Dict.empty
         , errors = []
+        , unwritten = []
         , core = Nothing
         , source = source
         , mentions = []
@@ -1305,6 +1314,11 @@ contextOf { settings, catalog } imported { source, visible, edges } problems syn
     , allowPorts = library == Nothing
     , allowForeign = not isPinned && (library /= Nothing || settings.isLibrary)
     , lastCounts = library /= Nothing || settings.lastCounts
+    , asksLines =
+        settings.asksLines
+            && (library == Nothing)
+            && not isPinned
+            && (List.head source.home.name /= Just "Generated")
     , portRules = portRules
     , portPayload = portPayload
     }

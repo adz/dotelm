@@ -82,6 +82,7 @@ isn't there either.
 -}
 readAllText : String -> Task Error String
 readAllText path =
+    needs FileSystem
     Raw.readAllText path |> fromRaw path
 
 
@@ -145,6 +146,7 @@ dot are left out.
 -}
 names : String -> Task Error (List String)
 names folder =
+    needs FileSystem
     Raw.names folder |> fromRaw folder
 
 
@@ -152,6 +154,7 @@ names folder =
 -}
 exists : String -> Task Error Bool
 exists path =
+    needs FileSystem
     Raw.exists path |> fromRaw path
 
 
@@ -159,6 +162,7 @@ exists path =
 -}
 deleteFile : String -> Task Error ()
 deleteFile path =
+    needs FileSystem
     Raw.deleteFile path |> fromRaw path
 
 
@@ -166,6 +170,7 @@ deleteFile path =
 -}
 getFullPath : String -> Task Error String
 getFullPath path =
+    needs FileSystem
     Raw.getFullPath path |> fromRaw path
 
 
@@ -173,6 +178,7 @@ getFullPath path =
 -}
 getParent : String -> Task Error (Maybe String)
 getParent path =
+    needs FileSystem
     Raw.getParent path |> fromRaw path
 
 

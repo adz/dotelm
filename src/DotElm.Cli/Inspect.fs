@@ -21,6 +21,8 @@ type Outcome =
 type State = {
     Project: string
     Library: Native.Own
+    /// The same, with what the project says of missing lines. Only a check asks for them.
+    ToCheck: Native.Own
     Assemblies: Assembly list
     Sources: SourceFile list
     Surroundings: Surroundings
@@ -63,7 +65,8 @@ let start
     | Ok sources ->
         Ok {
             Project = project
-            Library = library
+            Library = { library with Unwritten = Settings.Unwritten.NotAsked }
+            ToCheck = library
             Assemblies = assemblies
             Sources = sources
             Surroundings = surroundings
@@ -286,7 +289,7 @@ let private check (state: State) (checker: Everything.Checker) : Outcome =
         object' [
             "diagnostics", array' (diagnostics |> List.map (diagnosticJson state))
             "passed", truth passed
-            "report", text (Everything.text answer)
+            "report", text (Everything.text state.Project answer)
             "missing", text missing
         ]
     )
@@ -591,7 +594,7 @@ let private answer
 type Session(start: State, runner: Evaluate.Runner) =
     let mutable state = start
     let reader = Project.checksReader start.Project
-    let checker = new Everything.Checker(start.Project, start.Library, start.Assemblies, start.Surroundings)
+    let checker = new Everything.Checker(start.Project, start.ToCheck, start.Assemblies, start.Surroundings)
     let mutable seen: SourceFile list option = None
     let mutable checkedCount = 0L
     let refresh () =

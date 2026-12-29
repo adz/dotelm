@@ -21,6 +21,7 @@ type alias Storage =
 -}
 real : Storage
 real =
+    needs Files
     { read = \path -> Files.readText path |> Task.mapError describe
     , write = \path text -> Files.writeText path (Just text) |> Task.mapError describe
     , list = \folder -> Files.files folder |> Task.mapError describe

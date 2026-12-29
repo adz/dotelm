@@ -146,6 +146,7 @@ HTTPS, such as Caddy or nginx, before it when others can reach it.
 -}
 serve : String -> Int -> List Route -> Task String ()
 serve address number routes =
+    needs Terminal, Web
     Web.Raw.serve address
         number
         (\method target headers content ->

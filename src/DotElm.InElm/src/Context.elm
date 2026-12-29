@@ -15,7 +15,8 @@ import Syntax exposing (Import)
 names, and `defaults` what every module imports. `primitives` has the language's own types. `added` has values that the
 library catalog gives this module. `kernelViews` has what a definition may use from the kernel: first the definition,
 then the kernel name. With `lastCounts`, naming a type or an operator in an import replaces what the name meant, as in
-the official compiler. `origins` says where other modules declare their values. `headers` has types
+the official compiler. With `asksLines`, a missing signature is told.
+`origins` says where other modules declare their values. `headers` has types
 that no source declares, and `hidden` the modules whose types may not be in what this one exposes.
 -}
 type alias Context =
@@ -38,6 +39,7 @@ type alias Context =
     , allowPorts : Bool
     , allowForeign : Bool
     , lastCounts : Bool
+    , asksLines : Bool
     , portRules : List PortRule
     , portPayload : PayloadPolicy
     }

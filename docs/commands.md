@@ -63,13 +63,14 @@ dotelm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--forma
 ## check
 
 ```text
-dotelm check --project DIR [--watch] [--all] [--alone] [--library DIR]... [--assembly FILE]...
+dotelm check --project DIR [--watch] [--all] [--alone] [--fix] [--library DIR]... [--assembly FILE]...
     Says whether the program is right: its types, its rules and its tests in one answer, and then which changes to it no
     rule or test would notice. With --watch it answers again whenever a file is saved. Exits with 1 when something is
     wrong. A rule that is tested but not proved is told, and stops only a release. What was proved and tested before is
     remembered in DIR/obj, and changes are tried only in what is new; with --all they are tried in the whole program.
     A checker stays in the background for ten minutes, which makes the next answer quick and looks for missing rules
-    meanwhile: check again to see them. With --alone none stays, and one command does it all.
+    meanwhile: check again to see them. With --alone none stays, and one command does it all. With --fix it first writes
+    the signatures and the needs that are missing (L001, L002).
 dotelm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]...
     Only the types of DIR/src, with the running compiler or from nothing. Exits with 1 when the code has errors.
 ```
@@ -212,8 +213,9 @@ dotelm serve --project DIR --pipe NAME [--library DIR]... [--assembly FILE]...
 ## test
 
 ```text
-dotelm test --project DIR [--test ID] [--seed N] [--count N] [--format text|json]
+dotelm test --project DIR [--test ID] [--seed N] [--count N] [--format text|json] [--fix]
     Runs exposed Test.Test values under tests/ with the bundled upstream package in isolated, bounded workers.
+    With --fix it first writes the signatures and the needs that are missing.
 ```
 
 ## upgrade

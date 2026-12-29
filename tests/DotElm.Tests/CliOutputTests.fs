@@ -151,6 +151,7 @@ let ``what .NET builds beside the tests is no part of the project`` () =
         // For a whole check the compiler finds the files by itself.
         let own: Native.Own = {
             RepeatedImports = Settings.RepeatedImports.Refused
+            Unwritten = Settings.Unwritten.NotAsked
             Folders = []
             Code = []
             Listed = None

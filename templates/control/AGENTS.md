@@ -4,6 +4,8 @@ This is Elm, compiled by dotelm to .NET. There is no browser.
 
 - Run `dotelm check --project .` after every change. When it says `OK`, run it once more: it then tells which rules
   are missing. The `dotelm` MCP server in `.mcp.json` has the same check as a tool.
+- Add `--fix` when it tells of missing lines (L001, L002). It writes the signatures and the `needs` lines, such as
+  `needs Control`, which say what a function can do to the world outside.
 - Before you use a library, see what it has and which package it is in: `dotelm docs Modbus`. A module can only be
   imported when `elm.json` lists its package, which `dotelm install dotelm/modbus` does.
 - For settings, let `main` take a record: `main : Settings -> Task String ()`. `dotelm run` fills it from

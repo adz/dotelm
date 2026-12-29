@@ -22,6 +22,7 @@ let private errors (manifest: string) (text: string) =
         let value flow = flow |> Host.run |> Result.defaultWith (fun problem -> failwith $"%A{problem}")
         let library: Native.Own = {
             RepeatedImports = Settings.RepeatedImports.Refused
+            Unwritten = Settings.Unwritten.NotAsked
             Folders = []
             Code = []
             Listed = Catalogs.listed folder [] |> value

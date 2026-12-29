@@ -52,6 +52,13 @@ total shapes =
 name { width } = width
 """
 
+/// The same with every line that a check asks for.
+let private signed =
+    main
+        .Replace("\nsmile =", "\nsmile : String\nsmile =")
+        .Replace("\ntotal shapes", "\ntotal : List Shape -> Float\ntotal shapes")
+        .Replace("\nname {", "\nname : { r | width : width } -> width\nname {")
+
 type private EditorSession(files: (string * string) list, arguments: string list, parameters: string -> obj) =
     let folder = Directory.CreateTempSubdirectory("dotelm #").FullName
     do
@@ -128,8 +135,16 @@ let private labels (items: JsonElement) = [
 [<Fact>]
 let ``commented conditions publish a nonfatal notice at their source line`` () =
     use session =
-        ready [ "Main.elm", "module Main exposing (identity)\nidentity number =\n--@     ensures False\n    number" ]
-    Assert.Equal<(string * string list) list>([ "Main.elm", [ "2:0 N001" ] ], session.Errors 1)
+        ready [
+            "Main.elm",
+            "module Main exposing (identity)\nidentity : a -> a\nidentity number =\n--@     ensures False\n    number"
+        ]
+    Assert.Equal<(string * string list) list>([ "Main.elm", [ "3:0 N001" ] ], session.Errors 1)
+
+[<Fact>]
+let ``a missing line is told with its place`` () =
+    use session = ready [ "Main.elm", "module Main exposing (half)\nhalf n = n // 2\n" ]
+    Assert.Equal<(string * string list) list>([ "Main.elm", [ "1:0 L001" ] ], session.Errors 1)
 
 [<Fact>]
 let ``hover includes the function conditions rather than only its type`` () =
@@ -475,7 +490,7 @@ let ``completion works in the middle of a change`` () =
 
 [<Fact>]
 let ``errors follow the text as it is typed, and files as they come and go`` () =
-    use session = ready both
+    use session = ready [ "Shapes.elm", shapes; "Main.elm", signed ]
     let editor = session.Editor
     let path name = Path.Combine(session.Folder, "src", name)
     editor.Open("src/Shapes.elm", shapes)
@@ -485,7 +500,7 @@ let ``errors follow the text as it is typed, and files as they come and go`` () 
         "src/Shapes.elm",
         shapes.Replace("double : number -> number\ndouble x = x * 2", "double : a -> String\ndouble x = \"\"")
     )
-    Assert.Equal<(string * string list) list>([ "Main.elm", [ "12:42 T001" ] ], session.Errors 1)
+    Assert.Equal<(string * string list) list>([ "Main.elm", [ "14:42 T001" ] ], session.Errors 1)
     // A file that cannot be read. What is said is about the text on the screen and not the one on the disk. Who uses it is
     // told nothing, because what it offers is not known.
     editor.Change("src/Shapes.elm", shapes + "\nbroken = (1\n")
@@ -496,7 +511,7 @@ let ``errors follow the text as it is typed, and files as they come and go`` () 
     // What can still be read is still answered.
     Assert.StartsWith(
         "```elm\narea : Shapes.Shape -> Float",
-        textOf (editor.Ask("textDocument/hover", session.At("Main.elm", main, "area", 2, 1)))
+        textOf (editor.Ask("textDocument/hover", session.At("Main.elm", signed, "area", 2, 1)))
     )
     editor.Change("src/Shapes.elm", shapes)
     Assert.Equal<(string * string list) list>([ "Shapes.elm", [] ], session.Errors 1)

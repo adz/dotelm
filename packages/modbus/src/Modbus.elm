@@ -151,6 +151,7 @@ other, so what they bring can be some milliseconds apart.
 -}
 read : Device -> Input a -> Task String a
 read from wanted =
+    needs Connection
     let
         (Tags.Input places _) =
             wanted
@@ -277,6 +278,7 @@ It fails and sends nothing when their addresses are not neighbours of one kind, 
 -}
 write : Device -> List Setting -> Task String ()
 write to settings =
+    needs Connection
     case Tags.parts settings of
         first :: second :: _ ->
             Task.fail
@@ -297,6 +299,7 @@ order of their addresses. When one fails, those before it stay written.
 -}
 writeInParts : Device -> List Setting -> Task String ()
 writeInParts to settings =
+    needs Connection
     case Tags.twice settings of
         Just ( one, other ) ->
             Task.fail
@@ -381,6 +384,7 @@ shown place =
 -}
 readCoils : Device -> Int -> Int -> Task String (List Bool)
 readCoils from address count =
+    needs Connection
     let
         asked =
             { address = address, count = count }
@@ -404,6 +408,7 @@ readCoils from address count =
 -}
 readInputs : Device -> Int -> Int -> Task String (List Bool)
 readInputs from address count =
+    needs Connection
     let
         asked =
             { address = address, count = count }
@@ -427,6 +432,7 @@ readInputs from address count =
 -}
 readRegisters : Device -> Int -> Int -> Task String (List Int)
 readRegisters from address count =
+    needs Connection
     let
         asked =
             { address = address, count = count }
@@ -450,6 +456,7 @@ readRegisters from address count =
 -}
 readInputRegisters : Device -> Int -> Int -> Task String (List Int)
 readInputRegisters from address count =
+    needs Connection
     let
         asked =
             { address = address, count = count }
@@ -473,6 +480,7 @@ readInputRegisters from address count =
 -}
 writeCoils : Device -> Int -> List Bool -> Task String ()
 writeCoils to address values =
+    needs Connection
     let
         count =
             List.length values
@@ -499,6 +507,7 @@ writeCoils to address values =
 -}
 writeRegisters : Device -> Int -> List Int -> Task String ()
 writeRegisters to address values =
+    needs Connection
     let
         count =
             List.length values
