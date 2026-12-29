@@ -4,9 +4,9 @@ title: The Elm side of simulated devices
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:26Z'
-updated_date: '2026-12-29T12:25:33Z'
+updated_date: '2026-12-29T12:56:02Z'
 field_updated_at:
-  content: '2026-12-29T12:25:33.890Z'
+  content: '2026-12-29T12:56:02.639Z'
 labels:
   - simulation
   - owner-decides
@@ -39,4 +39,14 @@ Tests that replay one exact order of events cover time, processes, disk, network
 Asked 2026-12-29T12:25:33Z
 
 > May a library say in Elm how a pretend device answers, so that a test replays it in exact order? The design is shown first. Recommended: yes, as the serial line and the failing disk need it.
+
+Answered 2026-12-29T12:56:02Z
+
+> Asked again below, in plainer words.
+
+### Q2
+
+Asked 2026-12-29T12:56:02Z
+
+> A program that reads a scale can only be tested with the real scale, or with a stand-in in C# or F#. Shall I write a short design, with an example, for writing such a stand-in in Elm, so that a test can also try late answers and a cut line? Only tests use it. Recommended: yes.
 <!-- SECTION:QUESTIONS:END -->
