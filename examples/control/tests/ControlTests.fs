@@ -753,7 +753,7 @@ let ``the settings invariant is proved for the logic rules`` () =
         Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
         File.WriteAllText(Path.Combine(folder.FullName, "elm.json"), "{}")
         File.WriteAllText(Path.Combine(folder.FullName, "src/Tank.elm"), recipeTank)
-        let code, output, errors = capture [ "prove"; "--project"; folder.FullName; "--full"; "--format"; "json" ]
+        let code, output, errors = capture [ "prove"; "--project"; folder.FullName; "--format"; "json" ]
         Assert.True((code = 0), $"{code}: {output}{errors}")
         Assert.Contains("fromBounds/Settings.invariant1", output)
         Assert.Contains("scan/ensures1", output)

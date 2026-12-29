@@ -46,9 +46,16 @@ let ``a build tells what each step took, and makes the same program`` () =
         | (0, "build", all) :: parts ->
             Assert.All(parts, fun (depth, _, _) -> Assert.Equal(2, depth))
             let names = [ for _, name, _ in parts -> name ]
-            Assert.Equal<string list>([ "the compiler in Elm (2 times)"; "its .NET code"; "writing the file" ], names)
-            // Each may be rounded up by half a millisecond.
-            Assert.InRange(parts |> List.sumBy (fun (_, _, time) -> time), 1, all + parts.Length)
+            // The notices ask the compiler beside the build, so either of the first two can start first.
+            Assert.Equal<string list>(
+                [ "its .NET code"; "the compiler in Elm (2 times)"; "writing the file" ],
+                List.sort names
+            )
+            Assert.Equal("writing the file", List.last names)
+            let time names = parts |> List.sumBy (fun (_, name, time) -> if List.contains name names then time else 0)
+            // Each may be rounded up by half a millisecond. These two follow each other, and at most two steps overlap.
+            Assert.InRange(time [ "its .NET code"; "writing the file" ], 0, all + 2)
+            Assert.InRange(time names, 1, 2 * all + parts.Length)
         | other -> failwith $"{other}"
     finally
         folder.Delete true

@@ -226,7 +226,7 @@ let ``it is proved that an old temperature never heats`` () =
         Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
         File.WriteAllText(Path.Combine(folder.FullName, "elm.json"), "{}")
         File.WriteAllText(Path.Combine(folder.FullName, "src/Tank.elm"), tankText)
-        let prove = [ "prove"; "--project"; folder.FullName; "--full"; "--format"; "json" ]
+        let prove = [ "prove"; "--project"; folder.FullName; "--format"; "json" ]
         let code, output, errors = capture prove
         Assert.True((code = 0), $"{code}: {output}{errors}")
         Assert.Contains("scan/ensures1", output)
