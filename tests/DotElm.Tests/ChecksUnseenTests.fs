@@ -14,7 +14,11 @@ let ``a guarded value handed to a function argument still appears`` () =
         run [
             source
                 "Table"
-                ("module Table exposing (Booking(..), Table, badCallback, goodCallback)\ntype Table =\n    invariant (Table used size) -> used <= size\n    | Table Int Int\ntype Booking = Reserved Table | Declined String\ngoodCallback : (Table -> b) -> Table -> b\ngoodCallback use table = use table\nbadCallback : (Table -> b) -> Int -> b\nbadCallback use n = use (Table n 1)\n")
+                ("module Table exposing (Booking(..), Table, badCallback, goodCallback)\ntype Table =\n    \
+                 invariant (Table used size) -> used <= size\n    | Table Int Int\n\
+                 type Booking = Reserved Table | Declined String\ngoodCallback : (Table -> b) -> Table -> b\n\
+                 goodCallback use table = use table\nbadCallback : (Table -> b) -> Int -> b\n\
+                 badCallback use n = use (Table n 1)\n")
         ]
     let names = report.Answers |> List.map (fun a -> a.Property.Name)
     Assert.Contains("badCallback/Table.invariant1", names)
@@ -30,7 +34,12 @@ let ``laws assume the rules of their guarded arguments`` () =
         run [
             source
                 "Table"
-                ("module Table exposing (Table, add, taken)\ntype Table =\n    invariant (Table used size) -> used <= size\n    invariant (Table used size) -> used >= 0 && size <= 100\n    | Table Int Int\ntaken : Table -> Int\ntaken (Table used _) = used\nadd : Int -> Table -> Table\nadd n ((Table used size) as t) = if n >= 0 && n <= size - used then Table (used + n) size else t\n")
+                ("module Table exposing (Table, add, taken)\ntype Table =\n    \
+                 invariant (Table used size) -> used <= size\n    \
+                 invariant (Table used size) -> used >= 0 && size <= 100\n    | Table Int Int\n\
+                 taken : Table -> Int\ntaken (Table used _) = used\nadd : Int -> Table -> Table\n\
+                 add n ((Table used size) as t) = if n >= 0 && n <= size - used then Table (used + n) size else t\n\
+                 ")
             {
                 source
                     "Laws"
@@ -49,10 +58,13 @@ let ``one contradictory type leaves other types alone`` () =
         run [
             source
                 "Impossible"
-                ("module Impossible exposing (Thing, make)\ntype Thing =\n    invariant (Thing number) -> number > 5\n    invariant (Thing number) -> number < 5\n    | Thing Int\nmake : Thing -> Thing\nmake t = t\n")
+                ("module Impossible exposing (Thing, make)\ntype Thing =\n    \
+                 invariant (Thing number) -> number > 5\n    invariant (Thing number) -> number < 5\n    \
+                 | Thing Int\nmake : Thing -> Thing\nmake t = t\n")
             source
                 "Table"
-                ("module Table exposing (Table, open)\ntype Table =\n    invariant (Table number) -> number >= 0\n    | Table Int\nopen : Table\nopen = Table 0\n")
+                ("module Table exposing (Table, open)\ntype Table =\n    \
+                 invariant (Table number) -> number >= 0\n    | Table Int\nopen : Table\nopen = Table 0\n")
         ]
     let openAnswer = report.Answers |> List.find (fun a -> a.Property.Name = "open/Table.invariant1")
     Assert.Equal(Checks.Verdict.Proved, openAnswer.Verdict)
@@ -76,7 +88,12 @@ let ``string char and float literals a rule does not look at do not stop the pro
         run [
             source
                 "Room"
-                ("module Room exposing (Booking(..), Room, describe, good)\ntype Room =\n    invariant (Room used size) -> used <= size\n    | Room Int Int\ntype Booking = Reserved Room | Declined String\ngood : Room -> Booking\ngood (Room used size) = if used < size then Reserved (Room (used + 1) size) else Declined \"full\"\ndescribe : Room -> { tag : Char, ratio : Float, room : Room }\ndescribe r = { tag = 'x', ratio = 0.5, room = r }\n")
+                ("module Room exposing (Booking(..), Room, describe, good)\ntype Room =\n    \
+                 invariant (Room used size) -> used <= size\n    | Room Int Int\n\
+                 type Booking = Reserved Room | Declined String\ngood : Room -> Booking\n\
+                 good (Room used size) = if used < size then Reserved (Room (used + 1) size) else Declined \"full\"\n\
+                 describe : Room -> { tag : Char, ratio : Float, room : Room }\n\
+                 describe r = { tag = 'x', ratio = 0.5, room = r }\n")
         ]
     let answer name = report.Answers |> List.find (fun a -> a.Property.Name = name)
     Assert.Equal(Checks.Verdict.Proved, (answer "good/Room.invariant1").Verdict)
@@ -88,7 +105,12 @@ let ``a caller preserving another module's proved rules is proved`` () =
         run [
             source
                 "Table"
-                ("module Table exposing (Table, add)\ntype Table =\n    invariant (Table used size) -> used <= size\n    invariant (Table used size) -> used >= 0 && size <= 100\n    | Table Int Int\nadd : Int -> Table -> Table\nadd n ((Table used size) as t) = if n >= 0 && n <= size - used then Table (used + n) size else t\n")
+                ("module Table exposing (Table, add)\ntype Table =\n    \
+                 invariant (Table used size) -> used <= size\n    \
+                 invariant (Table used size) -> used >= 0 && size <= 100\n    | Table Int Int\n\
+                 add : Int -> Table -> Table\n\
+                 add n ((Table used size) as t) = if n >= 0 && n <= size - used then Table (used + n) size else t\n\
+                 ")
             source
                 "Desk"
                 ("module Desk exposing (twice)\nimport Table exposing (Table)\ntwice : Int -> Table -> Table\ntwice n t = Table.add n (Table.add n t)\n")
@@ -102,7 +124,11 @@ let ``uninspected text inputs do not block result rules or their premises`` () =
         run [
             source
                 "Card"
-                "module Card exposing (Card, good, bad)\ntype Card =\n    invariant (Card _ number) -> number >= 0\n    | Card String Int\ngood : String -> Card -> Result String Card\ngood label (Card _ n) = if n >= 0 then Ok (Card label n) else Err \"negative\"\nbad : String -> Int -> Result String Card\nbad label n = Ok (Card label n)\n"
+                "module Card exposing (Card, good, bad)\ntype Card =\n    \
+                 invariant (Card _ number) -> number >= 0\n    | Card String Int\n\
+                 good : String -> Card -> Result String Card\n\
+                 good label (Card _ n) = if n >= 0 then Ok (Card label n) else Err \"negative\"\n\
+                 bad : String -> Int -> Result String Card\nbad label n = Ok (Card label n)\n"
         ]
     let find name = report.Answers |> List.find (fun a -> a.Property.Name = name)
     Assert.Equal(Checks.Verdict.Proved, (find "good/Card.invariant1").Verdict)
@@ -196,7 +222,11 @@ let ``guarded recursive inputs also use public construction chains`` () =
         run [
             source
                 "Chain"
-                "module Chain exposing (Chain, seed, grow, length)\ntype Chain =\n    invariant value -> case value of\n        End -> False\n        Link number _ -> number == 77\n    | End | Link Int Chain\nseed : Chain\nseed = Link 77 End\ngrow : Chain -> Chain\ngrow value = Link 77 value\nlength : Chain -> Int\nlength value = case value of\n    End -> 0\n    Link _ rest -> 1 + length rest\n"
+                "module Chain exposing (Chain, seed, grow, length)\ntype Chain =\n    \
+                 invariant value -> case value of\n        End -> False\n        \
+                 Link number _ -> number == 77\n    | End | Link Int Chain\nseed : Chain\nseed = Link 77 End\n\
+                 grow : Chain -> Chain\ngrow value = Link 77 value\nlength : Chain -> Int\n\
+                 length value = case value of\n    End -> 0\n    Link _ rest -> 1 + length rest\n"
             {
                 source
                     "Laws"
@@ -218,7 +248,10 @@ let ``zero admissible recursive cases is stated plainly rather than counted as p
         run [
             source
                 "Chain"
-                "module Chain exposing (Chain, length)\ntype Chain =\n    invariant value -> case value of\n        End -> False\n        Link number _ -> number == 456\n    | End | Link Int Chain\nlength : Chain -> Int\nlength value = case value of\n    End -> 0\n    Link _ rest -> 1 + length rest\n"
+                "module Chain exposing (Chain, length)\ntype Chain =\n    invariant value -> case value of\n        \
+                 End -> False\n        Link number _ -> number == 456\n    | End | Link Int Chain\n\
+                 length : Chain -> Int\nlength value = case value of\n    End -> 0\n    \
+                 Link _ rest -> 1 + length rest\n"
             {
                 source
                     "Laws"
@@ -233,7 +266,8 @@ let ``zero admissible recursive cases is stated plainly rather than counted as p
 let private contractChain implementation relay = [
     source
         "Cell"
-        ("module Cell exposing (Cell, make, zero)\ntype Cell =\n    invariant (Cell number) -> number >= 0\n    | Cell Int\nzero : Cell\nzero = Cell 0\nmake : Int -> Cell\nmake n = "
+        ("module Cell exposing (Cell, make, zero)\ntype Cell =\n    invariant (Cell number) -> number >= 0\n    \
+         | Cell Int\nzero : Cell\nzero = Cell 0\nmake : Int -> Cell\nmake n = "
          + implementation
          + "\n")
     source
@@ -252,7 +286,8 @@ let ``forwarding proofs compose current proved contracts without expanding imple
     let sources = [
         source
             "Cell"
-            ($"module Cell exposing (Cell, step)\ntype Cell =\n    invariant (Cell number) -> number >= 0\n    | Cell Int\nstep : Int -> Cell -> Cell\nstep n cell = {body}\n")
+            ($"module Cell exposing (Cell, step)\ntype Cell =\n    invariant (Cell number) -> number >= 0\n    \
+             | Cell Int\nstep : Int -> Cell -> Cell\nstep n cell = {body}\n")
         source
             "Relay"
             "module Relay exposing (forward)\nimport Cell exposing (Cell)\nforward : Int -> Cell -> Cell\nforward n cell = Cell.step n (Cell.step n (Cell.step n (Cell.step n cell)))\n"
@@ -338,7 +373,9 @@ let ``a refuted value without arguments omits the arguments part`` () =
         run [
             source
                 "Room"
-                ("module Room exposing (Room, bad)\ntype Room =\n    invariant (Room used size) -> used <= size\n    | Room Int Int\nbad : Room\nbad = Room 11 10\n")
+                ("module Room exposing (Room, bad)\ntype Room =\n    \
+                 invariant (Room used size) -> used <= size\n    | Room Int Int\nbad : Room\nbad = Room 11 10\n\
+                 ")
         ]
     let answer = report.Answers |> List.find (fun a -> a.Property.Name = "bad/Room.invariant1")
     Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)

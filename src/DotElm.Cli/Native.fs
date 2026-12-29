@@ -626,7 +626,7 @@ let talk
     }
 
 /// Makes the program `out` of the project, or gives the errors in it. `main` is a `Terminal.Command`.
-let build project (library: Own) main out destination selected : Flow<Host, string, Result<unit, Diagnostic list>> = flow {
+let build project (library: Own) main out system selected : Flow<Host, string, Result<unit, Diagnostic list>> = flow {
     match! ready project library (Project.foldersOf Project.Part.Program) with
     | Error problems -> return Error problems
     | Ok(compiler, given, own) ->
@@ -645,7 +645,7 @@ let build project (library: Own) main out destination selected : Flow<Host, stri
             let out = Path.GetFullPath out
             do! FileSystem.createDirectory (Path.GetDirectoryName out) |> Flow.mapError string
             let compilers =
-                match destination, selected with
+                match system, selected with
                 | Some "win-x64", _ -> systems["win-x64"]
                 | _, Some name -> [
                     { Command = name; Options = (if name = "ftlc" then [ "-g" ] else []); IsNew = false }

@@ -181,11 +181,14 @@ let ``same named invariant types in different modules keep both obligations`` ()
     let owner =
         source
             "First"
-            "module First exposing (Box, make)\nimport Second\ntype Box =\n    invariant (Box number) -> number >= 0\n    | Box Int\nmake : (Box, Second.Box)\nmake = (Box (-1), Second.zero)"
+            "module First exposing (Box, make)\nimport Second\ntype Box =\n    \
+             invariant (Box number) -> number >= 0\n    | Box Int\nmake : (Box, Second.Box)\n\
+             make = (Box (-1), Second.zero)"
     let other =
         source
             "Second"
-            "module Second exposing (Box, zero)\ntype Box =\n    invariant (Box number) -> number >= 0\n    | Box Int\nzero : Box\nzero = Box 0"
+            "module Second exposing (Box, zero)\ntype Box =\n    invariant (Box number) -> number >= 0\n    \
+             | Box Int\nzero : Box\nzero = Box 0"
     let report = Proofs.run [ owner; other ]
     let answers =
         report.Answers
@@ -523,7 +526,8 @@ let ``caller proofs follow provider validity and only reuse current answers`` ()
     let sources value = [
         source
             "Box"
-            ("module Box exposing (Box, make)\ntype Box =\n    invariant (Box number) -> number >= 0\n    | Box Int\nmake : Int -> Box\nmake _ = Box "
+            ("module Box exposing (Box, make)\ntype Box =\n    invariant (Box number) -> number >= 0\n    \
+             | Box Int\nmake : Int -> Box\nmake _ = Box "
              + value)
         source
             "Client"
@@ -554,7 +558,10 @@ let ``several ruled types do not invent unrelated result obligations`` () =
         Proofs.run [
             source
                 "Types"
-                "module Types exposing (First, Second, first, second)\ntype First =\n    invariant (First number) -> number >= 0\n    | First Int\ntype Second =\n    invariant (Second flag) -> flag\n    | Second Bool\nfirst : First\nfirst = First 1\nsecond : Second\nsecond = Second True"
+                "module Types exposing (First, Second, first, second)\ntype First =\n    \
+                 invariant (First number) -> number >= 0\n    | First Int\ntype Second =\n    \
+                 invariant (Second flag) -> flag\n    | Second Bool\nfirst : First\nfirst = First 1\n\
+                 second : Second\nsecond = Second True"
         ]
     Assert.Equal<string list>(
         [ "first/First.invariant1"; "second/Second.invariant1" ],
@@ -565,7 +572,9 @@ let ``several ruled types do not invent unrelated result obligations`` () =
 let ``contradictory rules cannot vacuously prove any producer`` () =
     let report =
         run
-            "type Account =\n    invariant (Account number) -> number > 0\n    invariant (Account number) -> number < 0\n    | Account Int\nopen = Account 0\ngood account = account\nbad account = account\nwrap account = account"
+            "type Account =\n    invariant (Account number) -> number > 0\n    \
+             invariant (Account number) -> number < 0\n    | Account Int\nopen = Account 0\n\
+             good account = account\nbad account = account\nwrap account = account"
     Assert.NotEmpty report.Answers
     Assert.DoesNotContain(report.Answers, fun answer -> answer.Verdict = Checks.Verdict.Proved)
     Assert.Contains(report.Answers, fun answer -> answer.Diagnostic.Found.Contains "contradict")

@@ -575,6 +575,12 @@ let private unusable project (sources: SourceFile list) =
     else
         None
 
+let private isWrong (said: Resident.Said list) =
+    said
+    |> List.exists (function
+        | Resident.Code code -> code <> 0
+        | _ -> false)
+
 /// Answers for as long as someone asks. Its files are read again for each question.
 let private stay (options: Options) surroundings (place: Remembered.Place) =
     let project, library = options["--project"], libraryOf options
@@ -600,15 +606,7 @@ let private stay (options: Options) surroundings (place: Remembered.Place) =
                     first <- check.First()
                     first
                 // What the command before this said about the same files. It is found again before the search.
-                let isRefuted =
-                    match searched with
-                    | Some(those, found) ->
-                        those = sources
-                        && found
-                           |> List.exists (function
-                               | Resident.Code code -> code <> 0
-                               | _ -> false)
-                    | None -> false
+                let isRefuted = searched |> Option.exists (fun (those, found) -> those = sources && isWrong found)
                 let before = if everywhere || isRefuted then None else (firstAnswer options sources).Find()
                 let answer () =
                     match before with
@@ -620,9 +618,8 @@ let private stay (options: Options) surroundings (place: Remembered.Place) =
                     let isSameTool = memoryOf options |> Option.exists (fun now -> now.Key = place.Key)
                     let keep = if isSameTool then last.Keep else ignore
                     if before.IsSome then answerNow () |> ignore
-                    let isWrong = first |> List.exists _.IsCode
                     // What is not right after all is told to whoever asks next.
-                    let found = if isWrong then Some first else check.More go
+                    let found = if isWrong first then Some first else check.More go
                     found
                     |> Option.iter (fun found ->
                         searched <- Some(sources, found)

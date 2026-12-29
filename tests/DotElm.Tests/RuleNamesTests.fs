@@ -21,7 +21,8 @@ let private verdicts rules =
 [<Theory>]
 [<InlineData("    returns ( _, outputs )\n    ensures not outputs.heater || level >= 30\n", true)>]
 [<InlineData("    returns ( _, outputs )\n    ensures not outputs.heater || level >= 31\n", false)>]
-[<InlineData("    let\n        low = level < 30\n    let\n        ( _, now ) = result\n    ensures not (low && now.heater)\n",
+[<InlineData("    let\n        low = level < 30\n    let\n        ( _, now ) = result\n    \
+ ensures not (low && now.heater)\n",
              true)>]
 [<InlineData("    returns pair\n    ensures (Tuple.second pair).inlet == Tuple.first pair\n", true)>]
 [<InlineData("    let\n        ( _, { heater } ) =\n            result\n    ensures not heater || level > 29\n", true)>]

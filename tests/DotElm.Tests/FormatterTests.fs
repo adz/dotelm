@@ -21,7 +21,8 @@ let ``formatting moves condition comments and adds type separation`` () =
 [<Fact>]
 let ``formatting lays out a condition like other Elm`` () =
     let input =
-        "module Account exposing (Account, keep)\ntype Account =\n    invariant (Account number) -> number>=0\n    | Account Int\nkeep number =\n  requires\n    number>0\n  ensures result==number\n  number\n"
+        "module Account exposing (Account, keep)\ntype Account =\n    invariant (Account number) -> number>=0\n    \
+         | Account Int\nkeep number =\n  requires\n    number>0\n  ensures result==number\n  number\n"
     let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Problem)
     Assert.Equal(None, outcome.Left)
@@ -34,7 +35,8 @@ let ``formatting lays out a condition like other Elm`` () =
 [<Fact>]
 let ``condition formatting permits the same exposing sort as ordinary Elm`` () =
     let input =
-        "module Account exposing (keep, Account)\ntype Account =\n    invariant _ -> True\n    | Account Int\nkeep number =\n    ensures result == number\n    number\n"
+        "module Account exposing (keep, Account)\ntype Account =\n    invariant _ -> True\n    | Account Int\n\
+         keep number =\n    ensures result == number\n    number\n"
     let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Left)
     Assert.Equal(None, outcome.Problem)
@@ -69,7 +71,9 @@ let ``a type keeps its rules and its first bar`` (written: string) (expected: st
 [<Fact>]
 let ``formatting an invariant keeps the following definition's documentation attached`` () =
     let input =
-        "module Account exposing (Account, make)\ntype Account =\n    invariant (Account number) -> number >= 0\n    | Account Int\n\n{-| Make an account. -}\nmake : Int -> Account\nmake number =\n    requires number >= 0\n    Account number\n"
+        "module Account exposing (Account, make)\ntype Account =\n    \
+         invariant (Account number) -> number >= 0\n    | Account Int\n\n{-| Make an account. -}\n\
+         make : Int -> Account\nmake number =\n    requires number >= 0\n    Account number\n"
     let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Problem)
     Assert.Equal(None, outcome.Left)

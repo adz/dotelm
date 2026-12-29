@@ -121,7 +121,10 @@ let ``source conditions supply proof obligations with condition names and text``
         Proofs.run [
             source
                 "Account"
-                "module Account exposing (Account, make)\ntype Account =\n    invariant (Account amount) -> amount >= 0\n    | Account Int\nmake : Int -> Account\nmake amount =\n    requires amount >= 0\n    ensures result == Account amount\n    Account amount\n"
+                "module Account exposing (Account, make)\ntype Account =\n    \
+                 invariant (Account amount) -> amount >= 0\n    | Account Int\nmake : Int -> Account\n\
+                 make amount =\n    requires amount >= 0\n    ensures result == Account amount\n    \
+                 Account amount\n"
         ]
     Assert.Contains(
         report.Answers,

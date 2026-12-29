@@ -170,7 +170,8 @@ let ``a review since an unknown commit says so`` () =
         Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
         File.WriteAllText(
             Path.Combine(folder.FullName, "src/Counter.elm"),
-            "module Counter exposing (Counter, make)\ntype Counter =\n    invariant (Counter number) -> number >= 0\n    | Counter Int\nmake : Counter\nmake = Counter 1"
+            "module Counter exposing (Counter, make)\ntype Counter =\n    \
+             invariant (Counter number) -> number >= 0\n    | Counter Int\nmake : Counter\nmake = Counter 1"
         )
         git folder.FullName [ "init"; "-q" ]
         let path = Path.Combine(folder.FullName, "review.md")

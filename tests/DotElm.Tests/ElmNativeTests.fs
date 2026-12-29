@@ -918,14 +918,6 @@ let ``the build command makes a native program`` () =
         let code, said = onlyIn tools "out/shop"
         Assert.True((code = 0), said)
         Assert.Equal("42 cents", run (Path.Combine(folder, "out/shop")) [])
-        let cross system out =
-            dotelm folder [ "build"; "--project"; "shop"; "--target"; "c"; "--for"; system; "--out"; out ]
-        let code, said = cross "win-arm64" "out/refused.exe"
-        Assert.Equal(2, code)
-        Assert.Contains("--for win-x64", said)
-        let code, said = cross "win-x64" "out/shop.exe"
-        Assert.True((code = 0), said)
-        Assert.StartsWith("4D5A", Convert.ToHexString(File.ReadAllBytes(Path.Combine(folder, "out/shop.exe"))))
         command "Terminal.write (String.reverse 1)" |> refused "T001"
         main "main =\n    3" |> refused "Main.main is something else"
         command "Terminal.write \"\""
@@ -934,6 +926,25 @@ let ``the build command makes a native program`` () =
         command "Terminal.write (Json.Encode.encode 0 Json.Encode.null)"
         |> _.Replace("import Euro", "import Json.Encode")
         |> refused "A program through C cannot use this yet: elm/json.")
+
+[<Fact>]
+let ``the build command makes a program for Windows on Linux`` () =
+    inFolder (fun folder ->
+        let code, said = dotelm folder [ "new"; "shop" ]
+        Assert.True((code = 0), said)
+        File.WriteAllText(
+            Path.Combine(folder, "shop/src/Main.elm"),
+            "module Main exposing (main)\n\nimport Task\nimport Terminal\n\n\n"
+            + "main =\n    Terminal.command (Terminal.write \"\" |> Task.map (\\_ -> 0))\n"
+        )
+        let cross system out =
+            dotelm folder [ "build"; "--project"; "shop"; "--target"; "c"; "--for"; system; "--out"; out ]
+        let code, said = cross "win-arm64" "out/refused.exe"
+        Assert.Equal(2, code)
+        Assert.Contains("--for win-x64", said)
+        let code, said = cross "win-x64" "out/shop.exe"
+        Assert.True((code = 0), said)
+        Assert.StartsWith("4D5A", Convert.ToHexString(File.ReadAllBytes(Path.Combine(folder, "out/shop.exe")))))
 
 /// Every one of 300,000 steps makes something new, in 1 MB.
 [<Fact>]

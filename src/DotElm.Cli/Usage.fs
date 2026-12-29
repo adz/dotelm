@@ -55,10 +55,9 @@ dotelm build --project DIR --as exe [--aot] --out FILE [--release] [--main Main.
     parts the first time, and --aot needs gcc or clang as well.
 dotelm build --project DIR --target c --out FILE [--for win-x64 | --cc gcc|clang|ftlc]
              [--release] [--main Main.main] [--library DIR]...
-    Makes one file that runs by itself, through C, without any .NET. On Linux it needs gcc or clang, or the compiler after
-    --cc. For Windows on x64, made there or on Linux with --for win-x64, it needs Zig. The value
-    after --main is a Terminal.Command. A part of the library that these programs do not have yet is an error that
-    names it.
+    Makes one file that runs by itself, through C, without any .NET. On Linux it needs gcc or clang, or the compiler
+    after --cc. For Windows on x64, made there or on Linux with --for win-x64, it needs Zig. The value after --main is a
+    Terminal.Command. A part of the library that these programs do not have yet is an error that names it.
 dotelm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
     Checks, builds and loads a development image in the running compiler. The last good version stays when a build
     fails.
