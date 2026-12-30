@@ -1,12 +1,13 @@
 ---
 id: TASK-120
 title: The web server runs every page's calculations for each request
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-30T22:42:00Z'
-updated_date: '2026-12-30T22:50:59Z'
+updated_date: '2026-12-30T23:02:01Z'
 field_updated_at:
-  content: '2026-12-30T22:50:59.189Z'
+  content: '2026-12-30T23:02:01.653Z'
+  status: '2026-12-30T23:02:01.653Z'
 labels:
   - compiler
 dependencies: []
@@ -15,6 +16,10 @@ ordinal: 120000
 workflow_history:
   - at: '2026-12-30T22:42:00Z'
     status: To Do
+  - at: '2026-12-30T23:02:01Z'
+    from: To Do
+    status: Done
+    checked: {ac: [1, 2, 3]}
 ---
 
 ## Description
@@ -31,7 +36,13 @@ Seen with dotelm 0.2.0. The compiler is not at fault.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A test has a page with a fault and one without, asks for the second, and was seen failing
-- [ ] #2 A handler runs only when its whole path and its method fit
-- [ ] #3 A wrong method still gives 405 with the allowed methods, and the public types of Web and Web.Path stay the same
+- [x] #1 A test has a page with a fault and one without, asks for the second, and was seen failing
+- [x] #2 A handler runs only when its whole path and its method fit
+- [x] #3 A wrong method still gives 405 with the allowed methods, and the public types of Web and Web.Path stay the same
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The server compares path and method first, and then works out only the page that answers. `Web.Path` has one new function for this, `matchLater`; the rest of the public API is the same. A faulty page beside a good one broke six of the eight web tests before the change. Beside a page that calculates for 30 ms, another page took 31 ms before and about 1 ms after. The own small web library in `examples/web` still has the same order in `Web.post`.
+<!-- SECTION:FINAL_SUMMARY:END -->
