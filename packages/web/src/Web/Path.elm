@@ -1,4 +1,4 @@
-module Web.Path exposing (Path, int, link, match, rest, s, slash, string, top)
+module Web.Path exposing (Path, int, link, match, matchLater, rest, s, slash, string, top)
 
 {-| Paths that both match requests and make links, so that a link always leads somewhere.
 
@@ -19,7 +19,7 @@ import Url
 -}
 type Path a b
     = Path
-        { match : a -> List String -> Maybe ( b, List String )
+        { match : (() -> a) -> List String -> Maybe ( () -> b, List String )
         , build : (List String -> b) -> a
         }
 
@@ -85,7 +85,7 @@ file.
 rest : Path (List String -> a) a
 rest =
     Path
-        { match = \value segments -> Just ( value segments, [] )
+        { match = \value segments -> Just ( \() -> value () segments, [] )
         , build = \done parts -> done parts
         }
 
@@ -97,7 +97,7 @@ segment read write =
             \value segments ->
                 case segments of
                     first :: others ->
-                        read first |> Maybe.map (\part -> ( value part, others ))
+                        read first |> Maybe.map (\part -> ( \() -> value () part, others ))
 
                     [] ->
                         Nothing
@@ -128,7 +128,15 @@ link (Path path) =
 {-| What the parts of a whole path give, if it matches. A slash at the end is part of no path.
 -}
 match : Path a b -> a -> String -> Maybe b
-match (Path path) value text =
+match path value text =
+    matchLater path (\() -> value) text |> Maybe.map (\result -> result ())
+
+
+{-| The same for a value that is work to get, such as the page that a handler makes. It is worked out only when you call
+what comes back, so not at all for a path that does not match.
+-}
+matchLater : Path a b -> (() -> a) -> String -> Maybe (() -> b)
+matchLater (Path path) value text =
     segmentsOf text
         |> Maybe.andThen (path.match value)
         |> Maybe.andThen

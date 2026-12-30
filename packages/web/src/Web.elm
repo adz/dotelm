@@ -72,7 +72,7 @@ import Web.Raw
 {-| A method and a path, and what answers them.
 -}
 type Route
-    = Route String (Request -> String -> Maybe (Task Answer Answer))
+    = Route String (Request -> String -> Maybe (() -> Task Answer Answer))
 
 
 {-| What someone asked.
@@ -130,7 +130,7 @@ delete =
 
 route : String -> Path parts (Task Answer Answer) -> (Request -> parts) -> Route
 route method path handler =
-    Route method (\request asked -> Path.match path (handler request) asked)
+    Route method (\request asked -> Path.matchLater path (\() -> handler request) asked)
 
 
 {-| Answers requests at an address and a port until the program is stopped. The first route that fits counts.
@@ -205,11 +205,13 @@ answer routes ((Request { method }) as request) =
                 fitting
                     |> List.filter (\( wanted, _ ) -> wanted == method || (wanted == "GET" && method == "HEAD"))
                     |> List.head
-                    |> Maybe.map (\( _, work ) -> work |> Task.onError Task.succeed)
+                    |> Maybe.map (\( _, work ) -> work () |> Task.onError Task.succeed)
                     |> Maybe.withDefault (Task.succeed (wrongMethod (List.map Tuple.first fitting)))
 
 
-fits : Request -> Route -> Maybe ( String, Task Answer Answer )
+{-| The work of a route comes back as a function, so that only the route that answers does any.
+-}
+fits : Request -> Route -> Maybe ( String, () -> Task Answer Answer )
 fits ((Request { path }) as request) (Route method run) =
     run request path |> Maybe.map (Tuple.pair method)
 

@@ -42,6 +42,15 @@ match : Path a b -> a -> String -> Maybe b
 
 What the parts of a whole path give, if it matches. A slash at the end is part of no path.
 
+## matchLater
+
+```elm
+matchLater : Path a b -> (() -> a) -> String -> Maybe (() -> b)
+```
+
+The same for a value that is work to get, such as the page that a handler makes. It is worked out only when you call
+what comes back, so not at all for a path that does not match.
+
 ## rest
 
 ```elm

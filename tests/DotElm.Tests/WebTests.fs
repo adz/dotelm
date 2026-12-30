@@ -39,6 +39,9 @@ main =
         , Web.post sum add
         , Web.get (Path.s "broken") (\_ -> Task.fail (Web.problem "the disk is full"))
         , Web.get (Path.s "fault" |> Path.slash Path.int) (\_ number -> deep number |> Task.succeed)
+        , Web.get (Path.s "always") (\_ -> deep 1 |> Task.succeed)
+        , Web.get (Path.s "pair") asked
+        , Web.post (Path.s "pair") (\_ -> deep 1 |> Task.succeed)
         , Web.get (Path.s "slow") (\_ -> Process.sleep 60000 |> Task.map (\_ -> Web.text "late"))
         , Web.get (Path.s "asked") asked
         , Web.get (Path.s "style.css") (\_ -> styled |> Task.succeed)
@@ -289,6 +292,24 @@ let ``what goes wrong in one answer stays there`` () =
         let! pages = Tasks.Task.WhenAll [ for _ in 1..200 -> client.GetStringAsync "/orders/7" ]
         Assert.Equal(1, pages |> Array.distinct |> Array.length)
         Assert.False late.IsCompleted
+    })
+
+/// Every page is asked for beside `/always`, which fails as soon as it is worked out.
+[<Fact>]
+let ``only the page that was asked for is worked out`` () =
+    withServer (fun client -> task {
+        let get = send client "GET"
+        for link in [ "/asked"; "/pair" ] do
+            let! status, text, _ = get link "" "" []
+            Assert.Equal((link, 200, "-|-|-|-"), (link, status, text))
+        let! unknown, _, _ = get "/fault/1/more" "" "" []
+        Assert.Equal(404, unknown)
+        let! wrongMethod, _, response = send client "PUT" "/always" "" "" []
+        Assert.Equal((405, "GET"), (wrongMethod, response.Content.Headers.Allow |> String.concat ", "))
+        let! broken, _, _ = get "/always" "" "" []
+        Assert.Equal(500, broken)
+        let! still, _, _ = get "/asked" "" "" []
+        Assert.Equal(200, still)
     })
 
 [<Fact>]
