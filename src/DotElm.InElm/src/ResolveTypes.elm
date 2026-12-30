@@ -88,8 +88,20 @@ declare home declarations imported reports =
                 |> List.foldl
                     (\name now -> information [] name now |> Tuple.second)
                     { declared = declared, reports = next, free = Dict.empty, hasRules = False }
+
+        forwardsRules info =
+            case info.shape of
+                Alias _ ->
+                    not (List.isEmpty info.parameters)
+
+                _ ->
+                    False
     in
-    ( if state.hasRules || not (Dict.isEmpty state.declared.invariants) then
+    ( if
+        state.hasRules
+            || not (Dict.isEmpty state.declared.invariants)
+            || List.any forwardsRules (Dict.values state.declared.types)
+      then
         (withRules state).declared
 
       else
@@ -580,9 +592,9 @@ ruled written state info =
         ( WrittenCases cases, Union _ ) ->
             let
                 parts =
-                    cases |> List.map one
+                    cases |> List.map (one >> List.concatMap (withGiven []))
             in
-            if List.isEmpty info.parameters && List.any (List.isEmpty >> not) parts then
+            if List.any (List.isEmpty >> not) parts then
                 { info | rules = [ Inside info.name ], parts = parts }
 
             else
@@ -645,6 +657,9 @@ rulesIn scope (At _ syntax) state =
         RecordType _ fields ->
             fields |> List.concatMap (\(At _ (TypeField (At _ label) kind)) -> inside (InField label) kind)
 
+        FunctionType input output ->
+            inside InInput input ++ inside InOutput output
+
         _ ->
             []
 
@@ -687,6 +702,12 @@ withGiven given rule =
 
         InArgument index inner ->
             withGiven given inner |> List.map (InArgument index)
+
+        InInput inner ->
+            withGiven given inner |> List.map InInput
+
+        InOutput inner ->
+            withGiven given inner |> List.map InOutput
 
 
 own : String -> State -> GlobalName
@@ -825,6 +846,7 @@ open expanding name written state =
         info =
             { name = own name state
             , parameters = List.map Tuple.first parameters
+            , parameterNames = List.map (\(At _ text) -> text) written.parameters
             , shape = Opaque
             , rules = []
             , parts = []

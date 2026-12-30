@@ -247,7 +247,83 @@ let ``a function for any type is no proof for its items`` (body: string) =
         )
     Assert.True(isNotProved "all" report, Checks.text report)
 
-/// What a decoder for a type with a rule gives is not known to keep it. That is no fault of the prover (Q003).
+[<Theory>]
+[<InlineData(1, true)>]
+[<InlineData(0, false)>]
+let ``a decoder must keep the named rule of its payload`` count keeps =
+    let report =
+        reportOf (
+            """lineDecoder : Decode.Decoder Line
+lineDecoder =
+    Decode.succeed (Line "tea" COUNT)
+"""
+                .Replace("COUNT", string count)
+        )
+    let answer = answersFor "lineDecoder" report |> List.exactlyOne
+    Assert.Contains("Line.invariant1", answer.Property.Name)
+    Assert.Contains("`count >= 1`", answer.Diagnostic.Found)
+    Assert.Equal(keeps, answer.Verdict = Checks.Verdict.Proved && answer.Bound.IsNone)
+
+[<Theory>]
+[<InlineData("""Decode.map2 (\name count -> Line name (max 1 count)) Decode.string Decode.int""", true)>]
+[<InlineData("""Decode.map2 Line Decode.string Decode.int""", false)>]
+[<InlineData("""Decode.oneOf [ Decode.fail "no", Decode.lazy (\_ -> Decode.succeed (Line "tea" 1)) ]""", true)>]
+[<InlineData("""Decode.oneOf [ Decode.fail "first", Decode.succeed (Line "tea" 0) ]""", false)>]
+[<InlineData("""
+    Decode.int |> Decode.andThen (\count ->
+        if count >= 1 then Decode.succeed (Line "tea" count) else Decode.fail "count")""",
+             true)>]
+[<InlineData("""Decode.int |> Decode.andThen (\_ -> Decode.succeed (Line "tea" 0))""", false)>]
+[<InlineData("""Decode.lazy (\_ -> Decode.oneOf [ Decode.succeed (Line "tea" 0), lineDecoder ])""", false)>]
+let ``a decoder must keep the rule on every path`` expression keeps =
+    let report = reportOf ("\nlineDecoder : Decode.Decoder Line\nlineDecoder =\n    " + expression + "\n")
+    Assert.True((isProved "lineDecoder" report = keeps), Checks.text report)
+
+[<Fact>]
+let ``an open record cannot hide a wrong argument to a generic producer`` () =
+    let report =
+        reportOf
+            """
+decodeField : { rest | fallback : item } -> Decode.Decoder item
+decodeField fields =
+    Decode.succeed fields.fallback
+
+lineDecoder : Decode.Decoder Line
+lineDecoder =
+    decodeField { fallback = Line "tea" 0, unused = True }
+"""
+    let answer = answersFor "lineDecoder" report |> List.exactlyOne
+    Assert.True((answer.Verdict <> Checks.Verdict.Proved), Checks.text report)
+
+[<Theory>]
+[<InlineData("Task String Line", "Task.succeed", 1, true)>]
+[<InlineData("Task Line String", "Task.fail", 1, true)>]
+[<InlineData("Task Line Line", "Task.succeed", 0, false)>]
+[<InlineData("Task Line Line", "Task.fail", 0, false)>]
+let ``the named rule follows the success and failure positions separately`` kind make count keeps =
+    let text =
+        lines.Replace("import Json.Encode as Encode", "import Json.Encode as Encode\nimport Task exposing (Task)")
+    let definition = $"\nmade : {kind}\nmade =\n    {make} (Line \"tea\" {count})\n"
+    let report = Proofs.run [ source "Lines" (text + definition) ]
+    Assert.True((isProved "made" report = keeps), Checks.text report)
+
+[<Fact>]
+let ``the generated decoder keeps the rule`` () =
+    let text =
+        """module Lines exposing (..)
+
+import Json
+
+type alias Line =
+    deriving Json
+    invariant { count } -> count >= 1
+    { name : String, count : Int }
+"""
+    let report = Proofs.run [ source "Lines" text ]
+    Assert.True(isProved "lineFromJson" report, Checks.text report)
+
+/// What a decoder for a type with a rule is known to keep is not a fact about extracting its payload.
+/// The extractor's ordinary result proof does not yet use the payload promise.
 [<Fact>]
 let ``a decoder of a type with a rule is not proved to keep it`` () =
     let report =
@@ -468,3 +544,277 @@ let ``a rule on a type with cases is kept the same way`` (signature: string) (bo
         Assert.True(isProved name report, Checks.text report)
     else
         Assert.True(isNotProved name report, Checks.text report)
+
+[<Theory>]
+[<InlineData("check")>]
+[<InlineData("prove")>]
+[<InlineData("build")>]
+let ``an unchecked decoder rule blocks the command even with a release exception`` command =
+    let folder = System.IO.Directory.CreateTempSubdirectory "dotelm-kept-"
+    let write name (text: string) = System.IO.File.WriteAllText(System.IO.Path.Combine(folder.FullName, name), text)
+    let decoder =
+        """
+lineDecoder : Decode.Decoder Line
+lineDecoder =
+    Decode.succeed (Line "tea" 0)
+"""
+    let exceptionFile =
+        """[
+    { "property": "Lines.lineDecoder/Line.invariant1 of result, type argument 1", "reason": "reviewed" }
+]"""
+    try
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder.FullName, "src")) |> ignore
+        write "src/Lines.elm" (lines + decoder)
+        write "release-exceptions.json" exceptionFile
+        let options =
+            match command with
+            | "check" -> [ "--alone" ]
+            | "build" -> [ "--release"; "--out"; System.IO.Path.Combine(folder.FullName, "Lines.dll") ]
+            | _ -> []
+        let code, output, errors = VerificationTests.invoke ([ command; "--project"; folder.FullName ] @ options)
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("lineDecoder", output + errors)
+        Assert.Contains("error Q002", output + errors)
+    finally
+        folder.Delete true
+
+[<Fact>]
+let ``named result diagnostics show the written rule and the task outcome`` () =
+    let fixture = System.IO.Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "kept", "Reading.elm")
+    let report = Proofs.run [ source "Reading" (System.IO.File.ReadAllText fixture) ]
+    let diagnostic name code =
+        let answer = answersFor name report |> List.exactlyOne
+        Assert.Equal(code, answer.Diagnostic.Code)
+        Assert.Contains("`count >= 1`", answer.Diagnostic.Found)
+        Assert.DoesNotContain("type argument", answer.Diagnostic.Found)
+        Assert.DoesNotContain("leaf", answer.Diagnostic.Found)
+        Assert.DoesNotContain("arbitrary-function model", answer.Diagnostic.Found)
+        answer.Diagnostic.Found
+    Assert.Contains("wrongThen", diagnostic "wrongThen" "Q002")
+    Assert.Contains("line = { count = 0, name = \"\" }", diagnostic "wrongThen" "Q002")
+    Assert.Contains("nothing shows that wrongPipe", diagnostic "wrongPipe" "Q006")
+    Assert.Contains("as its error", diagnostic "wrongError" "Q002")
+    Assert.Contains("as its result", diagnostic "wrongArgument" "Q002")
+    Assert.DoesNotContain(" with ", diagnostic "wrongError" "Q002")
+    for name in [ "rightList"; "rightField"; "rightChecked"; "rightThen"; "lineFromJson" ] do
+        Assert.True(isProved name report, Checks.text report)
+    for name in
+        [
+            "wrongUpdate"
+            "wrongThen"
+            "wrongThroughPlain"
+            "wrongThroughUnsigned"
+            "wrongList"
+            "wrongMaybe"
+            "wrongOrElse"
+            "wrongError"
+            "wrongFlag"
+            "wrongLet"
+            "wrongLazy"
+            "wrongPipe"
+            "wrongBox"
+            "wrongArgument"
+            "wrongPair"
+        ] do
+        let answers = answersFor name report
+        Assert.NotEmpty answers
+        Assert.All(answers, fun answer -> Assert.NotEqual(Checks.Verdict.Proved, answer.Verdict))
+    Assert.Empty(answersFor "wrongPlain" report)
+
+let private moreAppCases =
+    """
+wrongLoad : Cmd Msg
+wrongLoad =
+    rightLoad (Task.succeed { name = "", count = 0 })
+
+wrongUnused =
+    let
+        discarded =
+            rightCount (Decode.succeed { name = "", count = 0 })
+    in
+    0
+
+unspecifiedCount =
+    rightCount
+
+wrongLambda : Task Never (List Int) -> Cmd Msg
+wrongLambda task =
+    Task.perform (\items -> Added { name = "", count = List.length items }) task
+
+rightForward : Bool -> Decoder Line -> Int
+rightForward use =
+    if use then
+        \decoder -> rightCount decoder
+
+    else
+        \_ -> 0
+
+rightGuarded : Int -> Int
+rightGuarded count =
+    if count >= 1 then
+        rightCount (Decode.succeed { name = "", count = count })
+
+    else
+        0
+
+wrongGuarded : Int -> Int
+wrongGuarded count =
+    if count < 1 then
+        rightCount (Decode.succeed { name = "", count = count })
+
+    else
+        0
+
+wrongSibling : ( Decoder Line, Decoder Line )
+wrongSibling =
+    ( Decode.succeed { name = "", count = 1 }, Decode.succeed { name = "", count = 0 } )
+"""
+
+[<Fact>]
+let ``result callbacks and opaque arguments keep their named rules`` () =
+    let fixture = System.IO.Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "kept", "App.elm")
+    let report = Proofs.run [ source "App" (System.IO.File.ReadAllText fixture + moreAppCases) ]
+    let hasVerdict verdict name =
+        match answersFor name report with
+        | [] -> false
+        | answers -> List.forall (fun (answer: Checks.Answer) -> answer.Verdict = verdict) answers
+    let kept = hasVerdict Checks.Verdict.Proved
+    let refused = hasVerdict Checks.Verdict.Refused
+    let problems =
+        [
+            "rightLoad", kept "rightLoad"
+            "rightAttempt", kept "rightAttempt"
+            "rightPipe", kept "rightPipe"
+            "rightInUpdate", kept "rightInUpdate"
+            "rightHelper", kept "rightHelper"
+            "rightCount", List.isEmpty (answersFor "rightCount" report)
+            "rightForward", kept "rightForward"
+            "rightGuarded", kept "rightGuarded"
+            "wrongLoad", refused "wrongLoad"
+            "wrongUnused", refused "wrongUnused"
+            "wrongGuarded", refused "wrongGuarded"
+            "wrongSibling",
+            (match answersFor "wrongSibling" report with
+             | [ answer ] -> answer.Verdict = Checks.Verdict.Refused && answer.Diagnostic.Code = "Q002"
+             | _ -> false)
+            "unspecifiedCount",
+            answersFor "unspecifiedCount" report
+            |> List.exists (fun answer ->
+                answer.Verdict = Checks.Verdict.Unknown
+                && answer.Diagnostic.Code = "Q006"
+                && answer.Diagnostic.Range.Start.Line = 101)
+            "wrongLambda",
+            answersFor "wrongLambda" report
+            |> List.exists (fun answer ->
+                answer.Verdict = Checks.Verdict.Refused
+                && answer.Diagnostic.Found.Contains("the check can only cover small inputs here")
+                && answer.Diagnostic.Hint.Contains("a name and a signature"))
+            "wrongAttempt", refused "wrongAttempt"
+            "wrongCmd", refused "wrongCmd"
+            "wrongUse", refused "wrongUse"
+            "wrongCount", not (List.isEmpty (answersFor "wrongCount" report)) && isNotProved "wrongCount" report
+            "message wording",
+            answersFor "wrongCmd" report
+            |> List.exists (fun answer ->
+                answer.Diagnostic.Found.Contains("wrongCmd can make a Msg that breaks a rule of what it holds")
+                && answer.Diagnostic.Found.Contains("`count >= 1`"))
+            "related refusals",
+            report.Answers
+            |> List.forall (fun answer -> not (answer.Diagnostic.Found.Contains("another rule of this definition")))
+        ]
+        |> List.choose (fun (name, matches) -> if matches then None else Some name)
+    Assert.True(List.isEmpty problems, String.concat ", " problems + "\n" + Checks.text report)
+
+[<Theory>]
+[<InlineData("( Decode.Decoder Line, Int )", "( Decode.succeed (Line \"\" COUNT), 1 )")>]
+[<InlineData("{ decoder : Decode.Decoder Line }", "{ decoder = Decode.succeed (Line \"\" COUNT) }")>]
+[<InlineData("List (Decode.Decoder Line)", "[ Decode.succeed (Line \"\" COUNT) ]")>]
+[<InlineData("Maybe (Decode.Decoder Line)", "Just (Decode.succeed (Line \"\" COUNT))")>]
+[<InlineData("Box (Decode.Decoder Line)", "Box (Decode.succeed (Line \"\" COUNT))")>]
+[<InlineData("{ make : () -> Decode.Decoder Line }", "{ make = \\_ -> Decode.succeed (Line \"\" COUNT) }")>]
+let ``a decoder inside another value has its rule checked`` (kind: string) (body: string) =
+    let wrapper =
+        """
+type Box item
+    = Box item
+
+made : KIND
+made =
+    BODY
+"""
+    let report count = reportOf (wrapper.Replace("KIND", kind).Replace("BODY", body.Replace("COUNT", count)))
+    let right = report "1"
+    let wrong = report "0"
+    Assert.True(isProved "made" right, Checks.text right)
+    let refused = answersFor "made" wrong |> List.exactlyOne
+    Assert.Equal(Checks.Verdict.Refused, refused.Verdict)
+    Assert.Contains("`count >= 1`", refused.Diagnostic.Found)
+
+[<Fact>]
+let ``a decoder cannot supply a callback with a rule it was not asked to keep`` () =
+    let report =
+        reportOf
+            """
+fix : Line -> Line
+fix line =
+    { line | name = "fixed" }
+
+plainDecoder : Decode.Decoder { name : String, count : Int }
+plainDecoder =
+    Decode.succeed { name = "", count = 0 }
+
+made : Decode.Decoder Line
+made =
+    Decode.map fix plainDecoder
+"""
+    Assert.Contains(
+        report.Answers,
+        fun answer -> answer.Property.Name.StartsWith("made/") && answer.Verdict = Checks.Verdict.Refused
+    )
+
+[<Fact>]
+let ``an opaque argument rule is not silently assumed`` () =
+    let report =
+        reportOf
+            """
+use : Decode.Decoder Line -> Int
+use decoder =
+    0
+
+call : Int
+call =
+    use (Decode.succeed (Line "" 0))
+"""
+    Assert.Empty(answersFor "use" report)
+    let refused = answersFor "call" report |> List.exactlyOne
+    Assert.Equal(Checks.Verdict.Refused, refused.Verdict)
+    Assert.Equal("Q002", refused.Diagnostic.Code)
+    Assert.Contains("`count >= 1`", refused.Diagnostic.Found)
+
+[<Theory>]
+[<InlineData("Wrapped", "Wrapped (Decode.succeed (Line \"\" 0))")>]
+[<InlineData("Generic Int", "Generic 7 (Decode.succeed (Line \"\" 0))")>]
+[<InlineData("Recursive", "Later (Decode.succeed (Now (Line \"\" 0)))")>]
+let ``a named decoder in the case of a custom type is not silently left out`` (kind: string) (body: string) =
+    let wrapper =
+        """
+type Wrapped
+    = Wrapped (Decode.Decoder Line)
+
+
+type Generic item
+    = Generic item (Decode.Decoder Line)
+
+
+type Recursive
+    = Later (Decode.Decoder Recursive)
+    | Now Line
+
+made : KIND
+made =
+    BODY
+"""
+    let report = reportOf (wrapper.Replace("KIND", kind).Replace("BODY", body))
+    let refused = answersFor "made" report |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Refused)
+    Assert.NotEmpty refused
+    Assert.Contains("`count >= 1`", (List.head refused).Diagnostic.Found)

@@ -360,6 +360,7 @@ let private verdictName verdict =
     match verdict with
     | Checks.Verdict.Proved -> "proved"
     | Checks.Verdict.Refuted -> "refuted"
+    | Checks.Verdict.Refused -> "refused"
     | Checks.Verdict.Unknown -> "unknown"
 
 let private answerJson (answer: Checks.Answer) : JsonNode =

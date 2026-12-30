@@ -240,6 +240,12 @@ invariants world rule =
         InArgument _ inner ->
             invariants world inner
 
+        InInput inner ->
+            invariants world inner
+
+        InOutput inner ->
+            invariants world inner
+
         _ ->
             []
 

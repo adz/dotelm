@@ -97,6 +97,7 @@ let private readFinding (from: BinaryReader) : Verification.Finding =
         Shrink = None
         Diff = None
         ExceptionReason = None
+        Refused = false
     }
 
 let private suite (out: BinaryWriter) (basis: UInt128, passed: Verification.Passed) =

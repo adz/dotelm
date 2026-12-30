@@ -7,12 +7,14 @@ open DotElm.Cli.Sources
 type Verdict =
     | Proved
     | Refuted
+    | Refused
     | Unknown
 
     override this.ToString() =
         match this with
         | Proved -> "Proved"
         | Refuted -> "Refuted"
+        | Refused -> "Refused"
         | Unknown -> "Unknown"
 
     /// As it stands in a sentence.
@@ -37,9 +39,21 @@ type Answer = {
 
 type Report = { Answers: Answer list; Replayed: int; Reused: int; Notice: string option }
 
+let refusalText (diagnostic: Diagnostic) =
+    let place = diagnostic.Range.Start
+    let indent (text: string) = text.Split '\n' |> Array.map (fun line -> "    " + line) |> String.concat "\n"
+    $"{diagnostic.Path}:{place.Line}:{place.Column}: error {diagnostic.Code}\n"
+    + indent diagnostic.Found
+    + "\n"
+    + indent diagnostic.Hint
+
 let text (report: Report) =
     let notice = report.Notice |> Option.map (fun n -> n + "\n") |> Option.defaultValue ""
-    notice + (report.Answers |> List.map _.Diagnostic |> Diagnostics.text)
+    let refused, ordinary = report.Answers |> List.partition (fun answer -> answer.Verdict = Verdict.Refused)
+    let refusals = refused |> List.map _.Diagnostic |> Diagnostics.arrange |> List.map refusalText
+    notice
+    + Diagnostics.text (List.map _.Diagnostic ordinary)
+    + String.concat "" (List.map (fun text -> text + "\n") refusals)
 let json lineAt (report: Report) =
     let notice =
         report.Notice

@@ -242,6 +242,7 @@ let answerOf (line: string) : Checks.Answer =
             match fields[2] with
             | "proved" -> Checks.Verdict.Proved
             | "refuted" -> Checks.Verdict.Refuted
+            | "refused" -> Checks.Verdict.Refused
             | _ -> Checks.Verdict.Unknown
         Counterexample = optional id fields[18]
         Samples = int fields[14]

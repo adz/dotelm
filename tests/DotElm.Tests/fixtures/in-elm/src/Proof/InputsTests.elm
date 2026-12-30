@@ -237,6 +237,8 @@ chainTypes =
         [ ( typeName chainName
           , { name = chainName
             , parameters = []
+            , parameterNames = []
+            , partRules = []
             , cases =
                 [ ( endCase, [] )
                 , ( linkCase, [ Inputs.intType, chainType ] )
@@ -516,6 +518,8 @@ recursiveSampled =
                 [ ( typeName cycleName
                   , { name = cycleName
                     , parameters = []
+                    , parameterNames = []
+                    , partRules = []
                     , cases = [ ( cycleCase, [ cycleType ] ) ]
                     }
                   )

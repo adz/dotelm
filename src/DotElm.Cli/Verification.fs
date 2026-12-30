@@ -42,6 +42,7 @@ type Finding = {
     Shrink: string option
     Diff: string option
     ExceptionReason: string option
+    Refused: bool
 }
 /// What is known of a test whose cases all passed.
 type Passed = { Results: Finding list; Slowest: int64 }
@@ -106,9 +107,15 @@ let private requestError report =
     |> Option.orElse (if report.Results.IsEmpty then Some "No tests or obligations found." else None)
 
 let exitCode report =
-    if (requestError report).IsSome then 2
-    elif not report.Complete || report.Results |> List.exists (fun item -> not (succeeds item.Diagnostic.Code)) then 1
-    else 0
+    if (requestError report).IsSome then
+        2
+    elif
+        not report.Complete
+        || report.Results |> List.exists (fun item -> item.Refused || not (succeeds item.Diagnostic.Code))
+    then
+        1
+    else
+        0
 
 let private releaseBlocks report =
     let resultBlocks item =
@@ -120,7 +127,10 @@ let private releaseBlocks report =
             if sampled then true
             elif unknown code then item.Kind = Kind.Proof && reviewed
             else succeeds code && item.ExceptionReason.IsNone
-        if accepted then None else Some(item.Diagnostic.Id + ": " + code + ": " + item.Diagnostic.Found)
+        if accepted && not item.Refused then
+            None
+        else
+            Some(item.Diagnostic.Id + ": " + code + ": " + item.Diagnostic.Found)
     [
         yield! requestError report |> Option.toList
         if not report.Complete then "Verification did not complete."

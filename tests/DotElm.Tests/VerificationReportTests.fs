@@ -26,6 +26,7 @@ let internal finding kind code identifier = {
     Shrink = Some "best found; 4 attempts"
     Diff = None
     ExceptionReason = None
+    Refused = false
 }
 
 let internal report results = {

@@ -7,7 +7,7 @@ A variable inside a module has a number and is bound once. A site is a place in 
 
 -}
 
-import Checked exposing (GlobalName, ModuleId, Scheme, Type, TypeName, VariableInfo)
+import Checked exposing (GlobalName, ModuleId, Scheme, Signature, Type, TypeName, VariableInfo)
 import Dict exposing (Dict)
 import Set exposing (Set)
 import Syntax exposing (ConditionKind, Located, Range, TypeSyntax)
@@ -117,7 +117,12 @@ type alias Definition =
 
 
 type alias TypeDefinition =
-    { name : GlobalName, parameters : List VariableInfo, cases : List ( Case, List Type ) }
+    { name : GlobalName
+    , parameters : List VariableInfo
+    , parameterNames : List String
+    , cases : List ( Case, List Type )
+    , partRules : List (List Checked.Rule)
+    }
 
 
 {-| `number` counts the conditions of one kind that a function has, from 1. `isFromName` is for one that nobody wrote:
@@ -151,6 +156,8 @@ types whose constructors it keeps to itself.
 type alias Module =
     { home : ModuleId
     , annotations : Dict TypeName (Located TypeSyntax)
+    , signatures : Dict TypeName Signature
+    , ruleTexts : Dict TypeName String
     , conditions : List Condition
     , invariants : List Invariant
     , types : List TypeDefinition

@@ -435,6 +435,7 @@ build drafts profileEntries =
                                 [ ( kind
                                   , { name = { home = home, name = last }
                                     , parameters = unknowns (List.length parameters)
+                                    , parameterNames = parameters
                                     , shape = Intrinsic
                                     , rules = []
                                     , parts = []
@@ -478,6 +479,7 @@ typesOf one =
             ( home.name ++ [ name ]
             , { name = { home = home, name = name }
               , parameters = unknowns count
+              , parameterNames = []
               , shape = Opaque
               , rules = []
               , parts = []

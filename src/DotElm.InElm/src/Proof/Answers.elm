@@ -15,6 +15,7 @@ import Proof.Contracts as Contracts
 import Proof.Emptiness as Emptiness
 import Proof.Induction as Induction
 import Proof.Inputs as Inputs
+import Proof.Kept as Kept
 import Proof.Model as Model exposing (..)
 import Proof.Opened as Opened
 import Proof.Primitives as Primitives
@@ -63,6 +64,11 @@ type alias Stopped =
 
 prove : World -> Modules -> Asking Report
 prove world modules =
+    ordinary world modules |> Asking.andThen (Kept.add world modules)
+
+
+ordinary : World -> Modules -> Asking Report
+ordinary world modules =
     let
         opened =
             openedIn world modules

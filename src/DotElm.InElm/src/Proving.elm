@@ -141,6 +141,9 @@ lineOf paths answer =
                 Refuted ->
                     "refuted"
 
+                Refused ->
+                    "refused"
+
                 Unknown ->
                     "unknown"
 

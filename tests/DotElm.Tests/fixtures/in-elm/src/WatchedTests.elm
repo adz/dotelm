@@ -55,6 +55,8 @@ emptyModule : String -> Module
 emptyModule name =
     { home = moduleIdOf name
     , annotations = Dict.empty
+    , signatures = Dict.empty
+    , ruleTexts = Dict.empty
     , conditions = []
     , invariants = []
     , types = []

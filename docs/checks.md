@@ -20,7 +20,7 @@ increment number =
 | Code | Answer | What it means |
 | --- | --- | --- |
 | Q001 | Proved | No input that the proof knows of gives `False` or a fault |
-| Q002 | Fails | The shown case failed in compiled code, or a rule does not hold for every possible .NET result |
+| Q002 | Fails | The shown case failed in compiled code, or the proof found a possible failure against a result from .NET or at a step that makes a value of a named type |
 | Q004 | Tested, not proved | No case that was run failed, and no proof was found |
 | Q006 | Not checked | Nothing ran, or no case met what the rule requires. The answer says why. Write a test of what the rule says |
 | Q007 | Proved, but not about your code | It would hold whatever the code did: the check uses no function from `src/`, or the `ensures` never mentions `result` |
@@ -31,9 +31,11 @@ increment number =
 - **`Int` is always 64 bits in a proof,** and a result that does not fit is a fault.
 - **Failures in Elm code are run again.** Their arguments are made as small as they can be, and run again in compiled
   code. A solver example that does not fail there is told as a prover bug. For a rule that rests on an untested .NET
-  result, the refusal instead shows a possible result, not a run of that code.
+  result, the refusal instead shows a possible result, not a run of that code. A refusal at a step that makes a value
+  of a named type is about that step and its possible inputs, not a replay of the whole program.
 - **Cases that pass are never a proof.** For lists the answer can say "proved up to 3 list elements".
-- **`dotelm check` counts Q006 as `NOT CHECKED`,** and Q007 as proved.
+- **`dotelm check` counts Q006 as `NOT CHECKED`,** except when it refuses a named type rule that it could not
+  check. That Q006 is an error, and a release exception cannot waive it. Q007 counts as proved.
 
 ## Which rules to write
 
@@ -505,14 +507,24 @@ It is found in more than the name itself:
   tuples, `List`, `Maybe`, `Result`, `Array` and `Dict`, and custom types without type variables, such as a `Msg`.
 - A signature that says `Model` therefore keeps the rule of every `Account` in it. Messages say which one is wrong:
   `Account.invariant1 of result.accounts`.
-- What a `Program` gives `update` and `view` was made by `init` or `update`, and those are asked.
+- What a `Program` gives its callbacks comes from the first model, later models and messages. The check asks what
+  those callbacks make together, so a callback can count on the rules of the model and messages that it receives.
+- A named result payload, such as `Account` in `Decoder Account` or `Task String Account`, is checked where it is
+  made. The check follows free type variables by position in calls to Elm and reviewed primitives, including
+  through a callback and into the fields of a message. It uses a named callback's proved result rules only when
+  the arguments meet the rules of its signature. A result rule that cannot be checked still refuses the
+  definition.
+- An opaque argument with a named rule is checked wherever it is passed to a written call, even when the caller has
+  no result rule of its own. If the function is passed on and no proof checks what it receives, the use is told as
+  Q006 `NOT CHECKED` rather than an error.
 
 It is not asked of:
 
 - A definition without a signature, a signature inside a `let`, or a type that is written without the name, as `Int` or
   the fields of a record. As soon as its value goes to a place that says the name, it is asked there.
-- A name inside another type, such as `Decoder Account` or `Task String Account`. **Nothing checks what comes from
-  outside this way.** Decode into a plain record, and check it before calling it an `Account`:
+- A value extracted from an opaque type. Checking where a payload is made says nothing about success,
+  termination, freedom from faults, or the value extracted by a later call.
+- What comes from unreviewed .NET code is not trusted. Read a plain record and check it before calling it an `Account`:
 
 ```elm
 right : { owner : String, balance : Int } -> Maybe Account

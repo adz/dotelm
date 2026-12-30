@@ -452,6 +452,8 @@ cloneModule names owner cloned =
         | home = cloned
         , types = []
         , conditions = []
+        , signatures = Dict.empty
+        , ruleTexts = Dict.empty
         , invariants = []
         , definitions =
             owner.definitions

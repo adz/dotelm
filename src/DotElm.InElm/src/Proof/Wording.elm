@@ -37,8 +37,7 @@ reasonText reason =
             "z3 could not decide the query within its time limit"
 
         FunctionModelUnconfirmed ->
-            "arbitrary-function model admits a failure; no sampled concrete function reproduced it; "
-                ++ "try a smaller property"
+            "the proof found a possible failure for a function, but none of the functions tried failed"
 
         Unsupported detail ->
             detail
@@ -69,6 +68,9 @@ diagnostic owner site name verdict reason before =
 
                 Refuted ->
                     ( "Q002", "refuted", refutedHint )
+
+                Refused ->
+                    ( "Q006", "not checked", usualHint )
 
                 Unknown ->
                     ( "Q003", "unknown", usualHint )
@@ -386,6 +388,9 @@ lastWord { verdict, reason, met } =
 
         ( Refuted, _ ) ->
             ( "Q002", "fails", refutedHint )
+
+        ( Refused, _ ) ->
+            ( "Q006", "not checked", "Make the value in a separate step that checks the rule." )
 
         ( Unknown, Just (ProverBug _) ) ->
             ( "Q003", "unknown", "Report the prover bug; the sampled cases are not a proof." )

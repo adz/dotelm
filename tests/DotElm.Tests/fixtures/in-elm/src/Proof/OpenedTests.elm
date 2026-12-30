@@ -183,6 +183,8 @@ moduleOf : List Definition -> List Condition -> Module
 moduleOf definitions conditions =
     { home = moduleId
     , annotations = Dict.empty
+    , signatures = Dict.empty
+    , ruleTexts = Dict.empty
     , conditions = conditions
     , invariants = []
     , types = []

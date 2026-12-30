@@ -203,13 +203,15 @@ moduleOf : String -> List Definition -> Module
 moduleOf name definitions =
     { home = { package = "app", name = [ name ] }
     , annotations = Dict.empty
+    , signatures = Dict.empty
+    , ruleTexts = Dict.empty
     , conditions = []
     , invariants = []
     , aliases = []
     , hidden = []
     , types =
         if name == "App" then
-            [ { name = global "App" "Shelf", parameters = [], cases = [] } ]
+            [ { name = global "App" "Shelf", parameters = [], parameterNames = [], cases = [], partRules = [] } ]
 
         else
             []

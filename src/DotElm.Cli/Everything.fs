@@ -32,6 +32,7 @@ let private proof (answer: Checks.Answer) : Verification.Finding = {
     Shrink = None
     Diff = None
     ExceptionReason = None
+    Refused = answer.Verdict = Checks.Verdict.Refused
 }
 
 /// An error in the code, whichever part found it.
@@ -47,6 +48,7 @@ let private mistake (diagnostic: Diagnostic) : Verification.Finding = {
     Shrink = None
     Diff = None
     ExceptionReason = None
+    Refused = false
 }
 
 /// The answer for a project with these errors, in which nothing can be proved or tested yet.
@@ -295,6 +297,9 @@ let private explain (item: Verification.Finding) =
     [
         match heading with
         | None -> ()
+        | Some _ when item.Refused ->
+            Checks.refusalText found
+            ""
         | Some heading ->
             $"{found.Path}:{found.Range.Start.Line}:{found.Range.Start.Column}: {heading}"
             yield! Verification.indented found.Found
@@ -318,7 +323,8 @@ let text (project: string) (answer: Answer) =
             (item.Kind = Verification.Kind.Proof) = kind && List.contains item.Diagnostic.Code codes)
         |> List.length
     let proved, open' = count true [ "Q001"; "Q007" ], count true [ "Q004" ]
-    let unchecked = count true [ "Q006" ]
+    let unchecked =
+        results |> List.filter (fun item -> item.Diagnostic.Code = "Q006" && not item.Refused) |> List.length
     let passed = count false [ "V001"; "Q004" ]
     let wrong = results.Length - proved - open' - unchecked - passed
     let good = Verification.exitCode answer.Report = 0

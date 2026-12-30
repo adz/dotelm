@@ -134,6 +134,9 @@ verdictWord verdict =
         Refuted ->
             "refuted"
 
+        Refused ->
+            "refused"
+
         Unknown ->
             "unknown"
 

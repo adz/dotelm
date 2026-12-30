@@ -38,6 +38,12 @@ ran out of time is not kept.
 5. **One item** (`Items`), for rules about whole lists: see below.
 6. **Induction** (`Induction`), for other rules about lists and types that contain themselves.
 7. **Lemmas** (`Lemmas`): what is open is tried again with the rules that were proved.
+8. **Named payloads** (`Kept`): where a result's type hides part of the value, follow its rules through the code that
+   makes it. Free type variables carry rules from what a call gives to what it takes. Check the rules of a definition
+   together: a callback can use the rules of the values it receives, and the other parts must establish those rules.
+   Open a written constructor to check the rules of its case. Ask for opaque argument rules at written calls,
+   including calls outside the path to a ruled result, with the caller's received rules. Reuse an ordinary named
+   result proof only after asking for the rules of the arguments; do not use a bounded proof.
 
 A counterexample is only told after the compiled program failed with those very values. When it does not fail, the
 answer is unknown and says that the prover is wrong. A rule that relies on what untested .NET code returns is refused

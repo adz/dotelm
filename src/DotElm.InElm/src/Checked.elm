@@ -80,6 +80,7 @@ type TypeShape
 type alias TypeInfo =
     { name : GlobalName
     , parameters : List VariableInfo
+    , parameterNames : List String
     , shape : TypeShape
     , rules : List Rule
     , parts : List (List Rule)
@@ -97,6 +98,8 @@ type Rule
     | InField String Rule
     | InItem Int Rule
     | InArgument Int Rule
+    | InInput Rule
+    | InOutput Rule
 
 
 {-| The rules for each argument of a function, and for its result.

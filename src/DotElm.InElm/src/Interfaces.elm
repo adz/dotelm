@@ -156,6 +156,7 @@ create context resolved typed needed =
             ( key
             , { name = { home = { package = package, name = home }, name = name }
               , parameters = parametersOf context resolved key
+              , parameterNames = []
               , shape = Opaque
               , rules = []
               , parts = []
@@ -404,6 +405,12 @@ ruleParts rule =
 
         InArgument index inner ->
             ("argument" ++ String.fromInt index) :: ruleParts inner
+
+        InInput inner ->
+            "input" :: ruleParts inner
+
+        InOutput inner ->
+            "output" :: ruleParts inner
 
 
 sideText : Associativity -> String

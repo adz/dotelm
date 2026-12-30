@@ -71,6 +71,7 @@ type alias ForeignExample =
 type Verdict
     = Proved
     | Refuted
+    | Refused
     | Unknown
 
 

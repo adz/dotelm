@@ -133,6 +133,127 @@ let ``an app keeps the rules of its model`` (paid: string) isKept =
     let proved = report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved)
     Assert.True((proved = isKept), Checks.text report)
 
+[<Theory>]
+[<InlineData("Sub Msg", "Sub.none", true)>]
+[<InlineData("Cmd Msg", "Cmd.none", true)>]
+[<InlineData("Cmd Msg", "Cmd.map Added (Task.perform identity (Task.succeed (Account \"\" 1)))", true)>]
+[<InlineData("Cmd Msg", "Task.perform Added (Task.succeed (Account \"\" 1))", true)>]
+[<InlineData("Cmd Msg", "Task.perform Added (Task.succeed (Account \"\" (-1)))", false)>]
+[<InlineData("Cmd Msg", "Cmd.map (\\_ -> Added (Account \"\" (-1))) (Task.perform identity (Task.succeed ()))", false)>]
+let ``commands and subscriptions keep the rules inside messages`` kind body keeps =
+    let program =
+        """
+type Msg = Added Account | Idle
+
+made : KIND
+made =
+    BODY
+"""
+    let text = accounts.Replace("type alias Account", "import Task\n\ntype alias Account")
+    let report = Proofs.run [ source "Accounts" (text + program.Replace("KIND", kind).Replace("BODY", body)) ]
+    if keeps then
+        Assert.True(isProved "made" report, Checks.text report)
+    else
+        Assert.Contains(
+            report.Answers,
+            fun answer ->
+                answer.Property.Name.StartsWith("made/")
+                && answer.Verdict = Checks.Verdict.Refused
+                && answer.Diagnostic.Code = "Q002"
+        )
+
+[<Theory>]
+[<InlineData("start", "step", true)>]
+[<InlineData("\\_ -> ( { balance = 1 }, Cmd.none )", "\\_ model -> ( model, Cmd.none )", true)>]
+[<InlineData("\\_ -> ( { balance = -1 }, Cmd.none )", "step", false)>]
+[<InlineData("start", "\\_ model -> ( { model | balance = -1 }, Cmd.none )", false)>]
+[<InlineData("badStart", "step", false)>]
+[<InlineData("start", "badStep", false)>]
+let ``a program keeps the invariant of the model itself`` start step keeps =
+    let program =
+        """
+type alias Model =
+    invariant { balance } -> balance >= 0
+    { balance : Int }
+
+type Msg = Added Account
+
+start : () -> ( Model, Cmd Msg )
+start _ =
+    ( { balance = 1 }, Cmd.none )
+
+step : Msg -> Model -> ( Model, Cmd Msg )
+step _ model =
+    ( model, Cmd.none )
+
+BAD_CALLBACK
+main : Program () Model Msg
+main =
+    Platform.worker { init = START, update = STEP, subscriptions = \_ -> Sub.none }
+"""
+    let badCallback =
+        match start, step with
+        | "badStart", _ ->
+            """badStart : () -> ( Model, Cmd Msg )
+badStart _ =
+    ( { balance = -1 }, Cmd.none )
+"""
+        | _, "badStep" ->
+            """badStep : Msg -> Model -> ( Model, Cmd Msg )
+badStep _ _ =
+    ( { balance = -1 }, Cmd.none )
+"""
+        | _ -> ""
+    let report =
+        reportOf [] (program.Replace("BAD_CALLBACK", badCallback).Replace("START", start).Replace("STEP", step))
+    if keeps then
+        Assert.True(isProved "main" report, Checks.text report)
+        Assert.All(report.Answers, fun answer -> Assert.Equal(Checks.Verdict.Proved, answer.Verdict))
+    else
+        let main = report.Answers |> List.filter (fun answer -> answer.Property.Name.StartsWith("main/"))
+        Assert.True(not (List.isEmpty main), Checks.text report)
+        Assert.All(main, fun answer -> Assert.Equal(Checks.Verdict.Refused, answer.Verdict))
+        Assert.Contains(main, fun answer -> answer.Diagnostic.Code = "Q002")
+
+[<Fact>]
+let ``a proved model result does not make intermediate models right`` () =
+    let program =
+        """
+type alias Model =
+    invariant { balance } -> balance >= 0
+    { balance : Int }
+
+type Msg = Added Account
+
+emit : (model -> msg) -> model -> model -> ( model, Cmd msg )
+emit toMessage first intermediate =
+    ( first, Task.perform toMessage (Task.succeed intermediate) )
+
+start : () -> ( Model, Cmd Msg )
+start _ =
+    emit (\model -> Added (Account "" (min 1000000 model.balance))) { balance = 1 } { balance = -1 }
+
+main : Program () Model Msg
+main =
+    Platform.worker
+        { init = start
+        , update = \_ model -> ( model, Cmd.none )
+        , subscriptions = \_ -> Sub.none
+        }
+"""
+    let text = accounts.Replace("type alias Account", "import Task\n\ntype alias Account")
+    let report = Proofs.run [ source "Accounts" (text + program) ]
+    Assert.Contains(
+        report.Answers,
+        fun answer -> answer.Property.Name = "start/ensures1" && answer.Verdict = Checks.Verdict.Proved
+    )
+    let main = report.Answers |> List.filter (fun answer -> answer.Property.Name.StartsWith("main/"))
+    Assert.True(
+        not (List.isEmpty main)
+        && List.forall (fun (answer: Checks.Answer) -> answer.Verdict = Checks.Verdict.Refused) main,
+        Checks.text report
+    )
+
 /// Nothing is known of what a text has in it, but it is one text or another, and the same each time.
 [<Theory>]
 [<InlineData("changed : Person -> Person", "changed person = { person | age = 3 }", true)>]

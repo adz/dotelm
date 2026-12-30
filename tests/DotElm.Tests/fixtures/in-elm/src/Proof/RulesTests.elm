@@ -363,6 +363,8 @@ moduleOf :
 moduleOf package moduleName invariants definitions exports =
     { home = { package = package, name = [ moduleName ] }
     , annotations = Dict.empty
+    , signatures = Dict.empty
+    , ruleTexts = Dict.empty
     , conditions = []
     , invariants = invariants
     , types = []
@@ -379,6 +381,8 @@ moduleWithInvariants : String -> List Invariant -> List Definition -> List Strin
 moduleWithInvariants moduleName invariants definitions exports =
     { home = homeOf moduleName
     , annotations = Dict.empty
+    , signatures = Dict.empty
+    , ruleTexts = Dict.empty
     , conditions = []
     , invariants = invariants
     , types = []
@@ -395,6 +399,8 @@ moduleWithPackage : String -> String -> List Invariant -> List Definition -> Mod
 moduleWithPackage package moduleName invariants definitions =
     { home = { package = package, name = [ moduleName ] }
     , annotations = Dict.empty
+    , signatures = Dict.empty
+    , ruleTexts = Dict.empty
     , conditions = []
     , invariants = invariants
     , types = []

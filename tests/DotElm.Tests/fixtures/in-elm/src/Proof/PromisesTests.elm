@@ -56,6 +56,8 @@ owner : Module
 owner =
     { home = moduleId "M"
     , annotations = Dict.empty
+    , signatures = Dict.empty
+    , ruleTexts = Dict.empty
     , conditions = []
     , invariants = []
     , types = []

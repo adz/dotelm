@@ -27,7 +27,7 @@ exposes these functions too.
 | Function | Type | Remark |
 | --- | --- | --- |
 | `lineFrom` | `String -> Int -> Result String Line` | only for a type with rules |
-| `lineFromJson` | `Decoder Line` | refuses what breaks a rule, and says where it is in the JSON |
+| `lineFromJson` | `Decoder Line` | checks the rules before giving a `Line`; bad input is reported at its JSON path |
 | `lineToJson` | `Line -> Value` | |
 
 ```elm

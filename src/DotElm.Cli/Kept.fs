@@ -95,6 +95,7 @@ let private recordingFinding
         Shrink = None
         Diff = None
         ExceptionReason = None
+        Refused = false
     }
 
 let private identifierOf (file: KeptFile) = $"{file.Logic}/{file.Name}"

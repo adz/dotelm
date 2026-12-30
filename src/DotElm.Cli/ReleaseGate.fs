@@ -51,21 +51,20 @@ let read (project: string) : Flow<Host, string, Map<string, string>> = flow {
 let judge (answers: Checks.Answer list) (exceptions: Map<string, string>) : Result<string list, string list> =
     let line (answer: Checks.Answer) = $"{qualified answer.Property}: {answer.Diagnostic.Found}"
     let failing = answers |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Refuted) |> List.map line
-    let open' =
-        answers
-        |> List.filter (fun answer ->
-            answer.Verdict <> Checks.Verdict.Refuted && answer.Verdict <> Checks.Verdict.Proved)
+    let refused = answers |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Refused)
+    let refusals = refused |> List.map (_.Diagnostic >> Checks.refusalText)
+    let open' = answers |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Unknown)
     let unapproved =
         open'
         |> List.filter (fun answer -> not (exceptions.ContainsKey(qualified answer.Property)))
         |> List.map (fun answer -> line answer + $" (not proved; prove it, or list it in {FileName} with a reason)")
-    let stillOpen = open' |> List.map (fun answer -> qualified answer.Property) |> Set.ofList
+    let stillOpen = open' @ refused |> List.map (fun answer -> qualified answer.Property) |> Set.ofList
     let stale =
         exceptions
         |> Map.toList
         |> List.filter (fun (property, _) -> not (stillOpen.Contains property))
         |> List.map (fun (property, _) -> $"{property}: listed in {FileName} but no longer unproved; remove it")
-    match failing @ unapproved @ stale with
+    match failing @ refusals @ unapproved @ stale with
     | [] ->
         Ok(
             open'

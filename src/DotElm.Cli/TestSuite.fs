@@ -47,6 +47,7 @@ let private finding kind identifier path range code found basis = {
     Shrink = None
     Diff = None
     ExceptionReason = None
+    Refused = false
 }
 
 let private empty (settings: Options) (selection: string option) = {

@@ -2055,6 +2055,20 @@ lowerModule source =
                 RecordRules.partsOf place (Dict.values source.types) afterPlace.locals
                     |> Tuple.mapSecond (\next -> { afterPlace | locals = next })
 
+        ruleTexts =
+            defined
+                |> List.concatMap Tuple.second
+                |> List.filter (\head -> RecordRules.isRule head.binder.name)
+                |> List.map
+                    (\head ->
+                        let
+                            (Resolved.Expr _ range _ _) =
+                                head.body
+                        in
+                        ( typeName (globalOf tables head), textAt range source.text )
+                    )
+                |> Dict.fromList
+
         ( invariants, done ) =
             afterParts
                 |> each (invariantOf tables scope)
@@ -2067,6 +2081,13 @@ lowerModule source =
             |> List.filterMap
                 (\head -> head.written |> Maybe.map (Tuple.pair (typeName (globalOf tables head))))
             |> Dict.fromList
+    , signatures =
+        defined
+            |> List.concatMap Tuple.second
+            |> List.filter (\head -> not (List.all List.isEmpty (head.rules.gives :: head.rules.takes)))
+            |> List.map (\head -> ( typeName (globalOf tables head), head.rules ))
+            |> Dict.fromList
+    , ruleTexts = ruleTexts
     , conditions = List.concat conditions
     , invariants = invariants
     , types = Dict.values source.types |> List.filterMap (typeDefinition tables)
@@ -2287,7 +2308,13 @@ typeDefinition tables info =
             )
 
         with cases =
-            Just { name = info.name, parameters = info.parameters, cases = cases }
+            Just
+                { name = info.name
+                , parameters = info.parameters
+                , parameterNames = info.parameterNames
+                , cases = cases
+                , partRules = info.parts
+                }
     in
     case info.shape of
         Checked.Alias _ ->

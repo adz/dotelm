@@ -1,4 +1,4 @@
-module RecordRules exposing (conditions, isRule, partsOf)
+module RecordRules exposing (conditions, isRule, keeps, meant, partsOf)
 
 {-| What a signature promises by naming a type alias that has invariants: a condition for each part of an
 argument or of the result that keeps one.
@@ -144,6 +144,12 @@ meant place rule =
         InArgument _ inner ->
             meant place inner
 
+        InInput inner ->
+            meant ("argument of " ++ place) inner
+
+        InOutput inner ->
+            meant ("result of " ++ place) inner
+
 
 {-| Asks one invariant of every value that lies there. `Nothing` where a type doesn't let its values be looked at.
 -}
@@ -161,7 +167,7 @@ keeps site number rule ((Expr kind _ _) as value) next =
             in
             Just ( call site function [] [ value ] bool, next )
 
-        ( Inside name, _ ) ->
+        ( Inside name, Checked.Named _ [] ) ->
             Just ( call site (partsName name) [] [ value ] bool, next )
 
         ( InField label inner, Checked.Record fields _ ) ->
@@ -299,7 +305,9 @@ partsOf : Int -> List TypeInfo -> Int -> ( List ( Bool, List Core.Definition ), 
 partsOf site types next =
     let
         ( made, last ) =
-            Checked.each (partsFunction site) (types |> List.filter (.parts >> List.isEmpty >> not)) next
+            Checked.each (partsFunction site)
+                (types |> List.filter (\info -> List.isEmpty info.parameters && not (List.isEmpty info.parts)))
+                next
 
         needs known info =
             info.parts
@@ -343,6 +351,12 @@ insideOf rule =
             insideOf inner
 
         InArgument _ inner ->
+            insideOf inner
+
+        InInput inner ->
+            insideOf inner
+
+        InOutput inner ->
             insideOf inner
 
         Holds _ _ ->

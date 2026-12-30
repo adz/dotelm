@@ -77,7 +77,7 @@ names, fuller missing cases and others) improved on it, so none was kept.
 | Q002 | Fails |
 | Q003 | Prover bug |
 | Q004 | Tested, not proved |
-| Q006 | Not checked |
+| Q006 | Not checked; an error if a named type rule could not be checked |
 | Q007 | Proved, but it does not depend on the code |
 | V001 | Executed unit passed or approved snapshot matched |
 | V002 | Expectation failed |

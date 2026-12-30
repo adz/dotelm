@@ -110,6 +110,9 @@ verdictWord verdict =
         Model.Refuted ->
             "refuted"
 
+        Model.Refused ->
+            "refused"
+
         Model.Unknown ->
             "unknown"
 

@@ -686,6 +686,8 @@ plainModule :
 plainModule moduleName conditions definitions exports =
     { home = homeOf moduleName
     , annotations = Dict.empty
+    , signatures = Dict.empty
+    , ruleTexts = Dict.empty
     , conditions = conditions
     , invariants = []
     , types = []

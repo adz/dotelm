@@ -47,7 +47,8 @@ prove world before after =
             touchedIn before after
 
         hasTypeRules =
-            Dict.values after |> List.any (.invariants >> List.isEmpty >> not)
+            Dict.values after
+                |> List.any (\owner -> not (List.isEmpty owner.invariants && Dict.isEmpty owner.signatures))
     in
     if hasTypeRules then
         Answers.prove world after
