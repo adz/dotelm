@@ -4,13 +4,13 @@
 set -euo pipefail
 
 named() { # named CLASSES BEFORE BETWEEN
-  local filter="" name
-  for name in $1; do filter="$filter${filter:+$3}FullyQualifiedName$2.$name."; done
-  echo "$filter"
+	local filter="" name
+	for name in $1; do filter="$filter${filter:+$3}FullyQualifiedName$2.$name."; done
+	echo "$filter"
 }
 
 if [ "$1" = rest ]; then
-  named "$first $second $third $native" '!~' '&'
+	named "$first $second $third $native" '!~' '&'
 else
-  named "${!1}" '~' '|'
+	named "${!1}" '~' '|'
 fi
