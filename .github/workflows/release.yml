@@ -82,6 +82,10 @@ jobs:
             echo "The tag is $GITHUB_REF_NAME, and Directory.Build.props has the version $version" >&2
             exit 1
           }
+          [ -s "dev-docs/releases/$GITHUB_REF_NAME.md" ] || {
+            echo "dev-docs/releases/$GITHUB_REF_NAME.md is missing, which is the text of the release page" >&2
+            exit 1
+          }
       - name: The very SDK of global.json
         # The computers of GitHub have newer ones, whose packages are not those of the lock files. In a folder of its
         # own no build takes parts of another.
@@ -258,6 +262,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dotelm-*
@@ -266,5 +271,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --notes-file "dev-docs/releases/$GITHUB_REF_NAME.md" \
             --title "dotelm $GITHUB_REF_NAME" \
             dotelm-linux-x64.tar.gz dotelm-linux-arm64.tar.gz dotelm-win-x64.zip

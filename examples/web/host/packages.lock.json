@@ -50,8 +50,8 @@
       "dotelm.core": {
         "type": "Project",
         "dependencies": {
-          "DotElm.Runtime": "[0.1.0, )",
-          "DotElm.Tasks": "[0.1.0, )"
+          "DotElm.Runtime": "[0.2.0, )",
+          "DotElm.Tasks": "[0.2.0, )"
         }
       },
       "dotelm.runtime": {
@@ -61,15 +61,15 @@
         "type": "Project",
         "dependencies": {
           "Axial": "[0.21.1, )",
-          "DotElm.Runtime": "[0.1.0, )",
+          "DotElm.Runtime": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
       "example.web": {
         "type": "Project",
         "dependencies": {
-          "DotElm.Core": "[0.1.0, )",
-          "DotElm.Runtime": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
+          "DotElm.Runtime": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )",
           "Microsoft.Data.Sqlite": "[11.0.1, )",
           "SQLitePCLRaw.bundle_e_sqlite3": "[3.0.5, )"

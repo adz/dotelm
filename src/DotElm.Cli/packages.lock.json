@@ -102,7 +102,7 @@
         "type": "Project",
         "dependencies": {
           "Axial.Process": "[0.21.1, )",
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
@@ -110,7 +110,7 @@
         "type": "Project",
         "dependencies": {
           "Axial.Network": "[0.21.1, )",
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
@@ -119,22 +119,22 @@
         "dependencies": {
           "Axial.Console": "[0.21.1, )",
           "Axial.FileSystem": "[0.21.1, )",
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
       "dotelm.core": {
         "type": "Project",
         "dependencies": {
-          "DotElm.Runtime": "[0.1.0, )",
-          "DotElm.Tasks": "[0.1.0, )"
+          "DotElm.Runtime": "[0.2.0, )",
+          "DotElm.Tasks": "[0.2.0, )"
         }
       },
       "dotelm.files": {
         "type": "Project",
         "dependencies": {
           "Axial.FileSystem": "[0.21.1, )",
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
@@ -152,7 +152,7 @@
       "dotelm.simulate": {
         "type": "Project",
         "dependencies": {
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
@@ -160,7 +160,7 @@
         "type": "Project",
         "dependencies": {
           "Axial.Console": "[0.21.1, )",
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
@@ -168,21 +168,21 @@
         "type": "Project",
         "dependencies": {
           "Axial": "[0.21.1, )",
-          "DotElm.Runtime": "[0.1.0, )",
+          "DotElm.Runtime": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
       "dotelm.terminal": {
         "type": "Project",
         "dependencies": {
-          "DotElm.Core": "[0.1.0, )"
+          "DotElm.Core": "[0.2.0, )"
         }
       },
       "dotelm.web": {
         "type": "Project",
         "dependencies": {
           "Axial.Console": "[0.21.1, )",
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },

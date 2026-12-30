@@ -34,7 +34,8 @@ installing.
 
 ### A release
 
-Give `Directory.Build.props` the new version, and push a tag with the same one, such as `v0.1.0`.
+Give `Directory.Build.props`, `Mcp.fs` and the lock files the new version, write the text of the release page in
+`dev-docs/releases/`, and push a tag with the same version, such as `v0.1.0`.
 `.github/workflows/release.yml` then runs the tests, but for the one that needs the corpus. It makes the packages for
 Linux and Windows, unpacks each on its own system, asks all of them the same (`scripts/answers.sh`), and upgrades them.
 It wraps the same packages as a .NET tool (`scripts/wrap-nuget.sh`), and installs and runs that on each system too.

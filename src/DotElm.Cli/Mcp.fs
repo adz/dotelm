@@ -140,7 +140,7 @@ let private greeting (parameters: JsonNode) =
     object' [
         "protocolVersion", text requested
         "capabilities", object' [ "tools", object' [] ]
-        "serverInfo", object' [ "name", text "dotelm"; "version", text "0.1.0" ]
+        "serverInfo", object' [ "name", text "dotelm"; "version", text "0.2.0" ]
     ]
 
 let private answer (session: Inspect.Session) (parameters: JsonNode) =

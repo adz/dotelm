@@ -155,18 +155,18 @@
           "Axial.FileSystem": "[0.21.1, )",
           "Axial.Network": "[0.21.1, )",
           "Axial.Telemetry": "[0.21.1, )",
-          "DotElm.Assembler": "[0.1.0, )",
-          "DotElm.ChildProcess": "[0.1.0, )",
-          "DotElm.Connection": "[0.1.0, )",
-          "DotElm.Control": "[0.1.0, )",
-          "DotElm.Core": "[0.1.0, )",
-          "DotElm.Files": "[0.1.0, )",
-          "DotElm.Programs": "[0.1.0, )",
-          "DotElm.Runtime": "[0.1.0, )",
-          "DotElm.Simulate": "[0.1.0, )",
-          "DotElm.Start": "[0.1.0, )",
-          "DotElm.Terminal": "[0.1.0, )",
-          "DotElm.Web": "[0.1.0, )",
+          "DotElm.Assembler": "[0.2.0, )",
+          "DotElm.ChildProcess": "[0.2.0, )",
+          "DotElm.Connection": "[0.2.0, )",
+          "DotElm.Control": "[0.2.0, )",
+          "DotElm.Core": "[0.2.0, )",
+          "DotElm.Files": "[0.2.0, )",
+          "DotElm.Programs": "[0.2.0, )",
+          "DotElm.Runtime": "[0.2.0, )",
+          "DotElm.Simulate": "[0.2.0, )",
+          "DotElm.Start": "[0.2.0, )",
+          "DotElm.Terminal": "[0.2.0, )",
+          "DotElm.Web": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
@@ -177,7 +177,7 @@
         "type": "Project",
         "dependencies": {
           "Axial.Process": "[0.21.1, )",
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
@@ -185,7 +185,7 @@
         "type": "Project",
         "dependencies": {
           "Axial.Network": "[0.21.1, )",
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
@@ -194,15 +194,15 @@
         "dependencies": {
           "Axial.Console": "[0.21.1, )",
           "Axial.FileSystem": "[0.21.1, )",
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
       "dotelm.core": {
         "type": "Project",
         "dependencies": {
-          "DotElm.Runtime": "[0.1.0, )",
-          "DotElm.Tasks": "[0.1.0, )"
+          "DotElm.Runtime": "[0.2.0, )",
+          "DotElm.Tasks": "[0.2.0, )"
         }
       },
       "dotelm.debughost": {
@@ -212,7 +212,7 @@
         "type": "Project",
         "dependencies": {
           "Axial.FileSystem": "[0.21.1, )",
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
@@ -230,7 +230,7 @@
       "dotelm.simulate": {
         "type": "Project",
         "dependencies": {
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
@@ -238,7 +238,7 @@
         "type": "Project",
         "dependencies": {
           "Axial.Console": "[0.21.1, )",
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
@@ -246,28 +246,28 @@
         "type": "Project",
         "dependencies": {
           "Axial": "[0.21.1, )",
-          "DotElm.Runtime": "[0.1.0, )",
+          "DotElm.Runtime": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
       "dotelm.terminal": {
         "type": "Project",
         "dependencies": {
-          "DotElm.Core": "[0.1.0, )"
+          "DotElm.Core": "[0.2.0, )"
         }
       },
       "dotelm.web": {
         "type": "Project",
         "dependencies": {
           "Axial.Console": "[0.21.1, )",
-          "DotElm.Core": "[0.1.0, )",
+          "DotElm.Core": "[0.2.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
       "example.files": {
         "type": "Project",
         "dependencies": {
-          "DotElm.Core": "[0.1.0, )"
+          "DotElm.Core": "[0.2.0, )"
         }
       },
       "Axial": {
