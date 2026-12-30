@@ -1,13 +1,13 @@
 ---
 id: TASK-2
 title: Derived Decoder and Task keep the rule of a type
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-29T12:04:22Z'
-updated_date: '2026-12-29T21:18:03Z'
+updated_date: '2026-12-30T03:39:58Z'
 field_updated_at:
-  content: '2026-12-29T12:10:57.171Z'
-  status: '2026-12-29T21:18:03.497Z'
+  status: '2026-12-30T03:39:58.896Z'
+  content: '2026-12-30T03:39:58.896Z'
 labels:
   - json
   - prover
@@ -22,6 +22,10 @@ workflow_history:
   - at: '2026-12-29T21:18:03Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-30T03:39:58Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3]}
 ---
 
 ## Description
@@ -32,7 +36,13 @@ A signature with Decoder Line or Task e Line has to mean that only right lines c
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A derived decoder refuses a value that breaks the invariant instead of warning
-- [ ] #2 A derived task refuses it too
-- [ ] #3 A test covers both
+- [x] #1 A derived decoder refuses a value that breaks the invariant instead of warning
+- [x] #2 A derived task refuses it too
+- [x] #3 A test covers both
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A value inside another type, as in Decoder Line, Task e Line or Cmd Msg, keeps the rule of its type. What breaks it is refused where it is made, and an argument is asked at the call. An app counts on the rules of its model and messages. What the check cannot follow is refused, with what to write instead.
+<!-- SECTION:FINAL_SUMMARY:END -->

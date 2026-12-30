@@ -4,10 +4,10 @@ title: Close the prover gaps with derived elm/json code
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:22Z'
-updated_date: '2026-12-29T14:27:53Z'
+updated_date: '2026-12-30T03:39:58Z'
 field_updated_at:
   status: '2026-12-29T13:23:47.582Z'
-  content: '2026-12-29T14:27:53.350Z'
+  content: '2026-12-30T03:39:58.974Z'
 labels:
   - prover
   - json
@@ -44,4 +44,6 @@ The prover does not follow a rule through elm/json's decoders, through a functio
 Half done in the branch feature/prover-gaps, not on GitHub. The prover's own tests and every wrong program there behave as they should; 9 right programs are not proved yet. Next: an arbitrary value of a type that contains itself is one of which nothing is known (namedValue in Proof/Values.elm), and then List.map-like calls with a rule on the items.
 
 Published: calls of elm/json give any value of their type, and a function given to Encode.list or through >> is asked for the items only. Two JSON values were taken to be equal, which is fixed. Still open: a derived Decoder of a type with a rule, which is TASK-2, and functions that call themselves, which is TASK-116.
+
+Rules are kept inside other types now (TASK-2). Still open for the first criterion: the result of Json.read with a derived reader counts as tested, not as proved.
 <!-- SECTION:NOTES:END -->

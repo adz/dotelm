@@ -4,9 +4,9 @@ title: A control loop in C called from .NET
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:27Z'
-updated_date: '2026-12-29T12:25:32Z'
+updated_date: '2026-12-30T02:01:55Z'
 field_updated_at:
-  content: '2026-12-29T12:25:32.211Z'
+  content: '2026-12-30T02:01:55.061Z'
 labels:
   - control
   - native
@@ -41,4 +41,8 @@ Try a control loop in C called from .NET, with the heated tank, and measure whet
 Asked 2026-12-29T12:25:32Z
 
 > May this be tried? A small loop in C reads and writes at fixed times, and .NET calculates beside it. If its scans are not on time, it stops there. Recommended: yes, because scan times are what .NET alone can't promise.
+
+Answered 2026-12-30T02:01:55Z
+
+> yes you should do it
 <!-- SECTION:QUESTIONS:END -->
