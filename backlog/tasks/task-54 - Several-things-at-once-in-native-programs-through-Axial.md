@@ -4,9 +4,9 @@ title: Several things at once in native programs through Axial
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:28Z'
-updated_date: '2026-12-29T12:25:34Z'
+updated_date: '2026-12-30T13:13:46Z'
 field_updated_at:
-  content: '2026-12-29T12:25:34.137Z'
+  content: '2026-12-30T13:13:46.399Z'
 labels:
   - native
   - axial
@@ -40,4 +40,8 @@ Several things at once in native programs through Axial, as the trial of 29 Dec 
 Asked 2026-12-29T12:25:34Z
 
 > May native programs get waiting and several things at once by using Axial, compiled ahead of time? The trial added 3.7 MB and 1.75 microseconds for each effect. Recommended: yes, rather than writing that part again in C.
+
+Answered 2026-12-30T13:13:46Z
+
+> Yes as first cut
 <!-- SECTION:QUESTIONS:END -->

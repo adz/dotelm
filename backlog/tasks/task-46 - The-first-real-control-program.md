@@ -4,9 +4,9 @@ title: The first real control program
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:27Z'
-updated_date: '2026-12-29T12:25:32Z'
+updated_date: '2026-12-30T13:09:32Z'
 field_updated_at:
-  content: '2026-12-29T12:25:32.670Z'
+  content: '2026-12-30T13:09:32.514Z'
 labels:
   - control
   - owner-decides
@@ -48,4 +48,8 @@ Asked 2026-12-29T12:25:32Z
 Asked 2026-12-29T12:25:32Z
 
 > How fast must its scan be: 100, 10 or 1 ms? Recommended: 100 ms to begin with.
+
+Answered 2026-12-30T13:09:32Z
+
+> 10 or its not worth it for C. 100 for dotnet
 <!-- SECTION:QUESTIONS:END -->
