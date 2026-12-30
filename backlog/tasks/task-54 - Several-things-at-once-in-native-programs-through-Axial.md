@@ -4,9 +4,9 @@ title: Several things at once in native programs through Axial
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:28Z'
-updated_date: '2026-12-30T13:13:46Z'
+updated_date: '2026-12-30T23:49:12Z'
 field_updated_at:
-  content: '2026-12-30T13:13:46.399Z'
+  content: '2026-12-30T23:49:12.412Z'
 labels:
   - native
   - axial
@@ -24,6 +24,27 @@ workflow_history:
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
 Several things at once in native programs through Axial, as the trial of 29 Dec showed is possible. The owner decides the design before anything is built.
+
+### Point for the design: memory and a stack for each request
+
+Proposed on 31 Dec, not agreed. Each request, or other work that runs beside others, gets its own memory and its own stack, as a process has in Erlang.
+
+| | .NET today | Native, with memory for each request |
+|---|---|---|
+| Recursion without end | Can stop the whole program at each collection (TASK-121) | Holds up only its own request, if work shares the cores fairly |
+| End of a request | Its garbage waits for a collection | Its memory goes back at once |
+| Limit | One for all | Can be set for each request |
+
+Native programs already take memory in a row and copy what is kept between two steps, and data never changes, so requests can read the same data without locks.
+
+To be settled:
+
+- What outlives a request, such as a cache: copied out or kept in a shared place, and when it can go.
+- A failure ends only its request, and closes its files and connections.
+- Fairness: compiled code has to give way during a long calculation.
+- Axial compiled ahead of time keeps .NET's collector, so this covers only the Elm side.
+
+First step: one small server that shows it, measured beside the same server on .NET.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
