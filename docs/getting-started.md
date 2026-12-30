@@ -42,6 +42,26 @@ On Windows, unpack `dotelm-win-x64.zip` anywhere and put its folder on the PATH 
 
 `dotelm upgrade` puts the newest release in its place.
 
+### On NixOS, or with Nix
+
+The flake of this repository makes dotelm from its source, for Linux on x64. It brings its own .NET, prover and C
+compiler, so nothing else is needed. The first time takes some minutes, most of it downloading.
+
+| To do this | Run or write |
+| --- | --- |
+| Try it | `nix run github:adz/dotelm -- --version` |
+| Install it for you alone | `nix profile add github:adz/dotelm` |
+| Stay with one state of the repository | `github:adz/dotelm/COMMIT` in place of `github:adz/dotelm` |
+| Have it in a system or Home Manager flake | the input below, and `dotelm.packages.x86_64-linux.default` in the list of packages |
+
+```nix
+inputs.dotelm.url = "github:adz/dotelm";
+```
+
+The release 0.2.0 has no flake yet, so this takes the newest state of the repository; `flake.lock` keeps it until you
+run `nix flake update`. There is an overlay too, `dotelm.overlays.default`. Nix puts a newer version in its place, not
+`dotelm upgrade`. For `dotelm build --as exe`, set `DOTNET_ROOT` to a .NET SDK: what comes with it only runs programs.
+
 ### Making it from this repository
 
 Whoever only uses dotelm can skip this. On Linux you need the .NET SDK that `global.json` names, gcc or clang, and a

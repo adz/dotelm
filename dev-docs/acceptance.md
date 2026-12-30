@@ -10,6 +10,11 @@ brings every tool, and links z3 and elm-format into `tools/`. `mise run check`, 
 are `check`, `affected` and `format` there, and run the same scripts. `devenv test` checks that the versions are those that
 the repository names.
 
+`flake.nix` makes dotelm itself for users of Nix, without a network. `nix/tools.nix` has the versions that it shares with
+`devenv.nix`, and `nix/packages.json` the .NET packages it needs. After a change of a version in `Directory.Packages.props`
+or of the .NET SDK, run `scripts/nix-packages.sh`. `nix flake check` makes the package and tries it on a new project. The
+full check does not do that, so run it before a release.
+
 Either way, `dotnet tool restore` once brings the formatters for F# and C#. The scores and one formatter test read the
 setting `DOTELM_CORPUS`, a folder that is not part of this repository. It stays out of git, in `mise.local.toml` or
 `devenv.local.nix`; ask the owner for it.
