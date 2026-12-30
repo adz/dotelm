@@ -419,19 +419,31 @@ reader grammar message =
         kind =
             signature message (body ++ [ $"Reader {typeName message}" ])
     in
-    $"read{message.name} : {kind}\nread{message.name}{parameters message "read"} =\n"
-        ++ indented 4 (readParts grammar message message.parts ++ framed message.marks)
+    $"read{message.name} : {kind}\nread{message.name}{parameters message "read"} ="
+        ++ framed message.marks (readParts grammar message message.parts)
 
 
-{-| What reads the marks around a frame.
+{-| The steps of a reader, inside what reads the marks around a frame. A single step needs no `do`.
 -}
-framed : Marks -> String
-framed marks =
-    if List.isEmpty marks.ends then
-        ""
+framed : Marks -> List String -> String
+framed marks steps =
+    let
+        around =
+            if List.isEmpty marks.ends then
+                ""
 
-    else
-        $"\n    |> Message.framed {marksOf marks}"
+            else
+                $"\n    Message.framed {marksOf marks}"
+    in
+    case ( steps, around ) of
+        ( [ step ], "" ) ->
+            "\n" ++ indented 4 step
+
+        ( _, "" ) ->
+            " do\n" ++ indented 4 (String.join "\n" steps)
+
+        _ ->
+            around ++ " <| do\n" ++ indented 8 (String.join "\n" steps)
 
 
 marksOf : Marks -> String
@@ -534,55 +546,59 @@ readField grammar field =
             $"{one} |> Message.untilEnd {quoted field.name} {most}"
 
 
-{-| Each field is read inside a function of the one before it, so that it can use all that is known.
+{-| The steps that read a message, one for each field. The last one gives the value.
 -}
-readParts : Grammar -> Message -> List Part -> String
+readParts : Grammar -> Message -> List Part -> List String
 readParts grammar message parts =
     case parts of
         [] ->
             shown message
                 |> List.map (\field -> $"{field.name} = {field.name}")
                 |> String.join ", "
-                |> (\fields -> $"Message.succeed {{ {fields} }}")
+                |> (\fields -> [ $"Message.succeed {{ {fields} }}" ])
 
         (OneField field) :: (Switch name branches) :: _ ->
-            readSwitch grammar message field name branches
+            [ readSwitch grammar message field name branches ]
 
         (Switch _ _) :: rest ->
             readParts grammar message rest
 
         (OneField field) :: rest ->
-            case checksumOf field of
-                Just ( elm, named ) ->
-                    let
-                        start =
-                            List.head named |> Maybe.withDefault ""
-                    in
-                    $"Message.checksum {quoted field.name} {bytesOf grammar field} {orderOf grammar field} {elm} {start}Start\n"
-                        ++ andThen "_" (readParts grammar message rest)
+            readStep grammar message field rest ++ readParts grammar message rest
 
-                Nothing ->
-                    let
-                        argument =
-                            if isUsed message field.name rest then
-                                field.name
 
-                            else
-                                "_"
+{-| The step for one field. `rest` is what follows it. Where a checksum begins, the place is remembered first.
+-}
+readStep : Grammar -> Message -> Field -> List Part -> List String
+readStep grammar message field rest =
+    case ( checksumOf field, checksumFrom message field.name ) of
+        ( Just ( elm, named ), _ ) ->
+            let
+                start =
+                    List.head named |> Maybe.withDefault ""
 
-                        read =
-                            readField grammar field ++ "\n" ++ andThen argument (readParts grammar message rest)
-                    in
-                    if checksumFrom message field.name == Nothing then
-                        read
+                number =
+                    $"{quoted field.name} {bytesOf grammar field} {orderOf grammar field}"
+            in
+            [ $"_ <- Message.checksum {number} {elm} {start}Start" ]
+
+        ( Nothing, found ) ->
+            let
+                name =
+                    if isUsed message field.name rest then
+                        field.name
 
                     else
-                        "Message.position\n" ++ andThen $"{field.name}Start" read
+                        "_"
 
+                read =
+                    $"{name} <- {readField grammar field}"
+            in
+            if found == Nothing then
+                [ read ]
 
-andThen : String -> String -> String
-andThen argument more =
-    $"    |> Message.andThen\n        (\\{argument} ->\n{indented 12 more}\n        )"
+            else
+                [ $"{field.name}Start <- Message.position", read ]
 
 
 readSwitch : Grammar -> Message -> Field -> String -> List Branch -> String

@@ -12,30 +12,13 @@ type alias Tcp body =
 
 readTcp : Reader body -> Reader (Tcp body)
 readTcp readBody =
-    Message.unsigned "transaction" 2 BigEndian
-        |> Message.andThen
-            (\transaction ->
-                Message.unsigned "protocol" 2 BigEndian
-                    |> Message.exactly "protocol" 0
-                    |> Message.andThen
-                        (\_ ->
-                            Message.unsigned "length" 2 BigEndian
-                                |> Message.range "length" 2 254
-                                |> Message.andThen
-                                    (\length ->
-                                        Message.unsigned "unit" 1 BigEndian
-                                            |> Message.andThen
-                                                (\unit ->
-                                                    readBody
-                                                        |> Message.sized "body" (length - 1)
-                                                        |> Message.andThen
-                                                            (\body ->
-                                                                Message.succeed { transaction = transaction, unit = unit, body = body }
-                                                            )
-                                                )
-                                    )
-                        )
-            )
+    do
+        transaction <- Message.unsigned "transaction" 2 BigEndian
+        _ <- Message.unsigned "protocol" 2 BigEndian |> Message.exactly "protocol" 0
+        length <- Message.unsigned "length" 2 BigEndian |> Message.range "length" 2 254
+        unit <- Message.unsigned "unit" 1 BigEndian
+        body <- readBody |> Message.sized "body" (length - 1)
+        Message.succeed { transaction = transaction, unit = unit, body = body }
 
 
 writeTcp : (body -> Writer) -> Tcp body -> Writer
@@ -59,21 +42,11 @@ type alias ReadCoils =
 
 readReadCoils : Reader ReadCoils
 readReadCoils =
-    Message.unsigned "function" 1 BigEndian
-        |> Message.exactly "function" 1
-        |> Message.andThen
-            (\_ ->
-                Message.unsigned "address" 2 BigEndian
-                    |> Message.andThen
-                        (\address ->
-                            Message.unsigned "count" 2 BigEndian
-                                |> Message.range "count" 1 2000
-                                |> Message.andThen
-                                    (\count ->
-                                        Message.succeed { address = address, count = count }
-                                    )
-                        )
-            )
+    do
+        _ <- Message.unsigned "function" 1 BigEndian |> Message.exactly "function" 1
+        address <- Message.unsigned "address" 2 BigEndian
+        count <- Message.unsigned "count" 2 BigEndian |> Message.range "count" 1 2000
+        Message.succeed { address = address, count = count }
 
 
 writeReadCoils : ReadCoils -> Writer
@@ -136,21 +109,11 @@ type alias ReadInputs =
 
 readReadInputs : Reader ReadInputs
 readReadInputs =
-    Message.unsigned "function" 1 BigEndian
-        |> Message.exactly "function" 2
-        |> Message.andThen
-            (\_ ->
-                Message.unsigned "address" 2 BigEndian
-                    |> Message.andThen
-                        (\address ->
-                            Message.unsigned "count" 2 BigEndian
-                                |> Message.range "count" 1 2000
-                                |> Message.andThen
-                                    (\count ->
-                                        Message.succeed { address = address, count = count }
-                                    )
-                        )
-            )
+    do
+        _ <- Message.unsigned "function" 1 BigEndian |> Message.exactly "function" 2
+        address <- Message.unsigned "address" 2 BigEndian
+        count <- Message.unsigned "count" 2 BigEndian |> Message.range "count" 1 2000
+        Message.succeed { address = address, count = count }
 
 
 writeReadInputs : ReadInputs -> Writer
@@ -213,21 +176,11 @@ type alias ReadRegisters =
 
 readReadRegisters : Reader ReadRegisters
 readReadRegisters =
-    Message.unsigned "function" 1 BigEndian
-        |> Message.exactly "function" 3
-        |> Message.andThen
-            (\_ ->
-                Message.unsigned "address" 2 BigEndian
-                    |> Message.andThen
-                        (\address ->
-                            Message.unsigned "count" 2 BigEndian
-                                |> Message.range "count" 1 125
-                                |> Message.andThen
-                                    (\count ->
-                                        Message.succeed { address = address, count = count }
-                                    )
-                        )
-            )
+    do
+        _ <- Message.unsigned "function" 1 BigEndian |> Message.exactly "function" 3
+        address <- Message.unsigned "address" 2 BigEndian
+        count <- Message.unsigned "count" 2 BigEndian |> Message.range "count" 1 125
+        Message.succeed { address = address, count = count }
 
 
 writeReadRegisters : ReadRegisters -> Writer
@@ -290,21 +243,11 @@ type alias ReadInputRegisters =
 
 readReadInputRegisters : Reader ReadInputRegisters
 readReadInputRegisters =
-    Message.unsigned "function" 1 BigEndian
-        |> Message.exactly "function" 4
-        |> Message.andThen
-            (\_ ->
-                Message.unsigned "address" 2 BigEndian
-                    |> Message.andThen
-                        (\address ->
-                            Message.unsigned "count" 2 BigEndian
-                                |> Message.range "count" 1 125
-                                |> Message.andThen
-                                    (\count ->
-                                        Message.succeed { address = address, count = count }
-                                    )
-                        )
-            )
+    do
+        _ <- Message.unsigned "function" 1 BigEndian |> Message.exactly "function" 4
+        address <- Message.unsigned "address" 2 BigEndian
+        count <- Message.unsigned "count" 2 BigEndian |> Message.range "count" 1 125
+        Message.succeed { address = address, count = count }
 
 
 writeReadInputRegisters : ReadInputRegisters -> Writer
@@ -367,31 +310,13 @@ type alias WriteCoils =
 
 readWriteCoils : Reader WriteCoils
 readWriteCoils =
-    Message.unsigned "function" 1 BigEndian
-        |> Message.exactly "function" 15
-        |> Message.andThen
-            (\_ ->
-                Message.unsigned "address" 2 BigEndian
-                    |> Message.andThen
-                        (\address ->
-                            Message.unsigned "count" 2 BigEndian
-                                |> Message.range "count" 1 1968
-                                |> Message.andThen
-                                    (\count ->
-                                        Message.unsigned "bytes" 1 BigEndian
-                                            |> Message.exactly "bytes" ((count + 7) // 8)
-                                            |> Message.andThen
-                                                (\bytes ->
-                                                    Message.unsigned "packed" 1 BigEndian
-                                                        |> Message.repeat "packed" bytes
-                                                        |> Message.andThen
-                                                            (\packed ->
-                                                                Message.succeed { address = address, count = count, packed = packed }
-                                                            )
-                                                )
-                                    )
-                        )
-            )
+    do
+        _ <- Message.unsigned "function" 1 BigEndian |> Message.exactly "function" 15
+        address <- Message.unsigned "address" 2 BigEndian
+        count <- Message.unsigned "count" 2 BigEndian |> Message.range "count" 1 1968
+        bytes <- Message.unsigned "bytes" 1 BigEndian |> Message.exactly "bytes" ((count + 7) // 8)
+        packed <- Message.unsigned "packed" 1 BigEndian |> Message.repeat "packed" bytes
+        Message.succeed { address = address, count = count, packed = packed }
 
 
 writeWriteCoils : WriteCoils -> Writer
@@ -457,31 +382,13 @@ type alias WriteRegisters =
 
 readWriteRegisters : Reader WriteRegisters
 readWriteRegisters =
-    Message.unsigned "function" 1 BigEndian
-        |> Message.exactly "function" 16
-        |> Message.andThen
-            (\_ ->
-                Message.unsigned "address" 2 BigEndian
-                    |> Message.andThen
-                        (\address ->
-                            Message.unsigned "count" 2 BigEndian
-                                |> Message.range "count" 1 123
-                                |> Message.andThen
-                                    (\count ->
-                                        Message.unsigned "bytes" 1 BigEndian
-                                            |> Message.exactly "bytes" (count * 2)
-                                            |> Message.andThen
-                                                (\_ ->
-                                                    Message.unsigned "values" 2 BigEndian
-                                                        |> Message.repeat "values" count
-                                                        |> Message.andThen
-                                                            (\values ->
-                                                                Message.succeed { address = address, values = values }
-                                                            )
-                                                )
-                                    )
-                        )
-            )
+    do
+        _ <- Message.unsigned "function" 1 BigEndian |> Message.exactly "function" 16
+        address <- Message.unsigned "address" 2 BigEndian
+        count <- Message.unsigned "count" 2 BigEndian |> Message.range "count" 1 123
+        _ <- Message.unsigned "bytes" 1 BigEndian |> Message.exactly "bytes" (count * 2)
+        values <- Message.unsigned "values" 2 BigEndian |> Message.repeat "values" count
+        Message.succeed { address = address, values = values }
 
 
 writeWriteRegisters : WriteRegisters -> Writer
@@ -546,17 +453,10 @@ type alias Bits =
 
 readBits : Int -> Reader Bits
 readBits count =
-    Message.unsigned "bytes" 1 BigEndian
-        |> Message.exactly "bytes" ((count + 7) // 8)
-        |> Message.andThen
-            (\bytes ->
-                Message.unsigned "packed" 1 BigEndian
-                    |> Message.repeat "packed" bytes
-                    |> Message.andThen
-                        (\packed ->
-                            Message.succeed { packed = packed }
-                        )
-            )
+    do
+        bytes <- Message.unsigned "bytes" 1 BigEndian |> Message.exactly "bytes" ((count + 7) // 8)
+        packed <- Message.unsigned "packed" 1 BigEndian |> Message.repeat "packed" bytes
+        Message.succeed { packed = packed }
 
 
 writeBits : Int -> Bits -> Writer
@@ -574,17 +474,10 @@ type alias Registers =
 
 readRegisters : Int -> Reader Registers
 readRegisters count =
-    Message.unsigned "bytes" 1 BigEndian
-        |> Message.exactly "bytes" (count * 2)
-        |> Message.andThen
-            (\_ ->
-                Message.unsigned "values" 2 BigEndian
-                    |> Message.repeat "values" count
-                    |> Message.andThen
-                        (\values ->
-                            Message.succeed { values = values }
-                        )
-            )
+    do
+        _ <- Message.unsigned "bytes" 1 BigEndian |> Message.exactly "bytes" (count * 2)
+        values <- Message.unsigned "values" 2 BigEndian |> Message.repeat "values" count
+        Message.succeed { values = values }
 
 
 writeRegisters : Int -> Registers -> Writer
@@ -601,17 +494,10 @@ type alias Written =
 
 readWritten : Int -> Int -> Reader Written
 readWritten sentAddress sentCount =
-    Message.unsigned "address" 2 BigEndian
-        |> Message.exactly "address" sentAddress
-        |> Message.andThen
-            (\_ ->
-                Message.unsigned "count" 2 BigEndian
-                    |> Message.exactly "count" sentCount
-                    |> Message.andThen
-                        (\_ ->
-                            Message.succeed {}
-                        )
-            )
+    do
+        _ <- Message.unsigned "address" 2 BigEndian |> Message.exactly "address" sentAddress
+        _ <- Message.unsigned "count" 2 BigEndian |> Message.exactly "count" sentCount
+        Message.succeed {}
 
 
 writeWritten : Int -> Int -> Written -> Writer
@@ -628,12 +514,9 @@ type alias Refused =
 
 readRefused : Reader Refused
 readRefused =
-    Message.unsigned "reason" 1 BigEndian
-        |> Message.map reasonFromInt
-        |> Message.andThen
-            (\reason ->
-                Message.succeed { reason = reason }
-            )
+    do
+        reason <- Message.unsigned "reason" 1 BigEndian |> Message.map reasonFromInt
+        Message.succeed { reason = reason }
 
 
 writeRefused : Refused -> Writer

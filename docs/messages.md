@@ -70,6 +70,18 @@ A field with `=` is not in the type, as there is nothing to choose. A field that
 
 `Message.arriving` gives what `Connection.receiveUntil` needs, so a connection can wait for a whole message.
 
+The reader in the module has a step for each field, in the order of the grammar:
+
+```elm
+readReadHoldingRegisters : Reader ReadHoldingRegisters
+readReadHoldingRegisters =
+    do
+        _ <- Message.unsigned "function" 1 BigEndian |> Message.exactly "function" 3
+        address <- Message.unsigned "address" 2 BigEndian
+        count <- Message.unsigned "count" 2 BigEndian |> Message.range "count" 1 125
+        Message.succeed { address = address, count = count }
+```
+
 A problem names the field and the byte: ``At byte 1, in `bytes`: 4 can't be there.``
 
 ## Put a frame around the messages
