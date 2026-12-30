@@ -16,9 +16,22 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
+  # Five computers share the tests, so that a release doesn't wait for one of them. Whatever no part names is in the rest.
   tests:
+    name: tests, part ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [first, second, third, native, rest]
+    env:
+      first: NewTests ItemProofTests ProvingAgainTests TestingAgainTests
+      second: ResidentTests ExeTests InspectTests ChecksTests GenerateTests RecordRuleTests ReplayTests
+      third: >-
+        CheckTests SimulateTests KeptRuleTests ReachTests ChecksOpenedTests DerivingTests SimulatedDiskTests EditorTests
+        VerificationSelectionTests TestWorkerTests MutationTests
+      native: ElmNativeTests InElmTests AssembledTests
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The very SDK of global.json
@@ -52,8 +65,10 @@ jobs:
         run: |
           set -o pipefail
           code=0
+          filter="$(scripts/tests-of-part.sh "${{ matrix.part }}")"
+          echo "$filter"
           dotnet test DotElm.slnx --no-build --no-restore -v q -m:1 -nr:false --logger "console;verbosity=minimal" \
-            --filter "FullyQualifiedName!~corpus" 2>&1 | tee tests.txt || code=$?
+            --filter "($filter)&FullyQualifiedName!~corpus" 2>&1 | tee tests.txt || code=$?
           # What failed is told on the page of the run, which everybody can read. The log needs an account.
           failed="$(grep -A 12 '^ *Failed ' tests.txt | cut -c1-300 | head -300 || true)"
           failed="${failed//'%'/'%25'}"

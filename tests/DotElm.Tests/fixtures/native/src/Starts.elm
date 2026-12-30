@@ -171,9 +171,10 @@ together helper folder =
         read name =
             FileSystem.readAllText (file name) |> Task.mapError FileSystem.describe
 
-        -- Whether the file is there after longer than the program needs to make it.
+        -- Whether the file is there after longer than the program needs to make it. That is 2 seconds, so that a busy
+        -- machine stops the program in time.
         later name said =
-            Process.sleep 700
+            Process.sleep 2300
                 |> Task.andThen (\_ -> there name)
                 |> Task.map (\found -> said ++ ", " ++ isThere found)
 
@@ -207,11 +208,11 @@ together helper folder =
             )
       )
     , ( "stopped after the work"
-      , during (start [ "with", "later", "400", file "stopped" ]) (Process.sleep 50 |> Task.map (\_ -> "worked"))
+      , during (start [ "with", "later", "2000", file "stopped" ]) (Process.sleep 50 |> Task.map (\_ -> "worked"))
             |> Task.andThen (later "stopped")
       )
     , ( "stopped after a failure"
-      , during (start [ "later", "400", file "failed" ]) (Task.fail "the work failed")
+      , during (start [ "later", "2000", file "failed" ]) (Task.fail "the work failed")
             |> Task.onError (later "failed")
       )
     , ( "one within another"

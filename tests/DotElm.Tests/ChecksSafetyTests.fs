@@ -77,7 +77,8 @@ let ``value mediated recursion and explosive equality cannot kill or hang the ch
         use child = Process.Start start
         let output = child.StandardOutput.ReadToEndAsync()
         let errors = child.StandardError.ReadToEndAsync()
-        let finished = child.WaitForExit 10000
+        // It takes 3 seconds on a free machine, and more than 10 on a busy one of GitHub.
+        let finished = child.WaitForExit 60000
         if not finished then
             child.Kill(true)
             child.WaitForExit()
