@@ -110,6 +110,23 @@ let ``it says the same as the tool, also after the settings of the project chang
         Assert.Equal(0, check () |> (fun (code, _, _) -> code))
         waitUntil "a new checker" (fun () -> File.Exists(Resident.noteOf project) && note () <> first))
 
+/// The note of the checker is in obj/, so a copy of the folder has it too.
+[<Fact>]
+let ``a copy of a project is not answered by the checker of the first`` () =
+    inFolder (fun project ->
+        let program = besideTool project
+        write project "module Shelf exposing (one)\n\n\none : Int\none =\n    ensures result == 1\n    1\n"
+        let code, _, _ = run program [] [ "check"; "--project"; project ]
+        Assert.Equal(0, code)
+        waitUntil "a checker that stays" (fun () -> File.Exists(Resident.noteOf project))
+        inFolder (fun copy ->
+            Directory.CreateDirectory(Path.GetDirectoryName(Resident.noteOf copy)) |> ignore
+            File.Copy(Resident.noteOf project, Resident.noteOf copy)
+            write copy "module Shelf exposing (one)\n\n\none : Int\none =\n    ensures result == 1\n    2\n"
+            let code, output, _ = run program [] [ "check"; "--project"; copy ]
+            Assert.Contains("this rule is broken", output)
+            Assert.Equal(1, code)))
+
 [<Fact>]
 let ``every other command is the tool's, with its arguments, input and exit code`` () =
     inFolder (fun folder ->
