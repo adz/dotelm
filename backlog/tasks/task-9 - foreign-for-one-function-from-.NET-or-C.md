@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - X13
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T08:59:01Z'
+updated_date: '2026-12-31T09:01:18Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T07:59:43.696Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T08:59:01.583Z'
+  content: '2026-12-31T09:01:18.612Z'
 labels:
   - language
   - native
@@ -49,6 +49,10 @@ Add foreign for one function from .NET or C. The compiler compares the declared 
 
 <!-- SECTION:NOTES:BEGIN -->
 Agreed on 31 Dec: a foreign function must give a `Task`. The only way out is the word `pure` in its declaration, so that every such claim can be seen. It holds for libraries written by hand too, where nothing asks for the claim now. How far the claim itself can be checked is a task of its own.
+
+Agreed on 31 Dec: the form of question 6 for .NET. `dotnet` and `native` stand in the function, `pure` below the `=`, and only a library may have them. Questions 2 to 5 are replaced by it. How `native` names a header is question 7.
+
+Tried on 31 Dec with gcc and the real `math.h`: a `_Generic` check in the made C passes for `sqrt` as `Float -> Float`, and stops with our own message for `Int -> Int` and for a name the header does not have.
 <!-- SECTION:NOTES:END -->
 
 ## Questions & answers
@@ -167,4 +171,24 @@ Asked 2026-12-31T08:59:01Z
 > ```
 >
 > `dotnet` and `native` take the place of `foreign`, one line for each platform. They have a meaning only there, below the `=` in a library, and stay ordinary names elsewhere. How `native` names a header is decided when C is built.
+
+### Q7
+
+Asked 2026-12-31T09:01:18Z
+
+> Is this how C headers should work? Recommended: yes.
+>
+> ```elm
+> import native "math.h" as Math
+> import native "sqlite3.h" as Sqlite
+>
+>
+> squareRoot : Float -> Float
+> squareRoot =
+>     pure
+>     dotnet System.Math.Sqrt
+>     native Math.sqrt
+> ```
+>
+> A `native` name always comes from an import with its header, because a name in C does not say where it is from. The C compiler compares the type with the header. What has to be linked stands once in the `elm.json` of the library: `"native": { "libraries": ["sqlite3"], "sources": ["src/fast.c"] }`. First only numbers and Bool.
 <!-- SECTION:QUESTIONS:END -->
