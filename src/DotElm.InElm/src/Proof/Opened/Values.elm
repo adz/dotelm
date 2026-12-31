@@ -40,10 +40,12 @@ import Core exposing (Case, Constant(..), Step(..))
 import Dict exposing (Dict)
 import Proof.Model
 import Proof.Opened.Big
+import Proof.Opened.Placed
 import Proof.Opened.Sorts
 import Proof.Opened.Types
     exposing
-        ( Closure(..)
+        ( Bound(..)
+        , Closure(..)
         , Evaluation
         , Library
         , Shape(..)
@@ -1007,8 +1009,39 @@ describeClosure closure state =
                             in
                             Ok ( ( key ++ "(" ++ String.join "," keys ++ ")", allHeld ), afterItems )
 
-        LambdaClosure _ _ _ ->
-            fail "a function written in place, given to a function that calls itself" state
+        LambdaClosure scope parameters body ->
+            let
+                valueOf local =
+                    case Dict.get local scope.locals of
+                        Just (BoundValue value) ->
+                            Just value
+
+                        _ ->
+                            Nothing
+            in
+            case Proof.Opened.Placed.inPlace scope.given parameters body of
+                Just { key, taken } ->
+                    let
+                        values =
+                            List.filterMap valueOf taken
+                    in
+                    if List.length values == List.length taken then
+                        case eachWork describe values state of
+                            Err stop ->
+                                Err stop
+
+                            Ok ( described, after ) ->
+                                let
+                                    ( keys, held ) =
+                                        List.unzip described
+                                in
+                                Ok ( ( key ++ "(" ++ String.join "," keys ++ ")", List.concat held ), after )
+
+                    else
+                        fail "a function written in place that needs a local value of any type" state
+
+                Nothing ->
+                    fail "a function written in place with one that calls itself" state
 
 
 sameDescribed : ( String, List Value ) -> ( String, List Value ) -> Bool

@@ -232,21 +232,6 @@ read text =
     let report = reportOf text
     Assert.True(isNotProved "read" report, Checks.text report)
 
-/// Of one for any type nothing is known yet, and that is never called a proof.
-[<Theory>]
-[<InlineData("all items = together items")>]
-[<InlineData("all items = Ok [ { name = \"\", count = 0 } ]")>]
-let ``a function for any type is no proof for its items`` (body: string) =
-    let report =
-        reportOf (
-            together
-            + """all : List (Result String Line) -> Result String (List Line)
-"""
-            + body
-            + "\n"
-        )
-    Assert.True(isNotProved "all" report, Checks.text report)
-
 [<Theory>]
 [<InlineData(1, true)>]
 [<InlineData(0, false)>]
@@ -724,6 +709,12 @@ let ``no reader or writer beside the derived ones gets around a rule`` () =
 let ``what a type carries has to be given what it needs`` () =
     let _, right, wrong = judged [ "Carried"; "Carriers" ]
     Assert.Equal((12, 37), (right, wrong))
+
+/// For a list of any length: with the rule in the signature, and through a function for every type.
+[<Fact>]
+let ``a function that calls itself keeps the rule of the items`` () =
+    let _, right, wrong = judged [ "Together" ]
+    Assert.Equal((5, 13), (right, wrong))
 
 let private moreAppCases =
     """

@@ -214,6 +214,95 @@ trueIsInAppend n a b =
     isIn n (append a b) == (isIn n a || isIn n b)
 """
 
+/// Functions written in place: two are one function only when they are made of the same and hold the same.
+let private inPlace =
+    """module InPlace exposing (..)
+
+
+implies : Bool -> Bool -> Bool
+implies first second =
+    not first || second
+
+
+trueSame : Int -> List Int -> Bool
+trueSame limit items =
+    implies (List.all (\number -> number < limit) items) (List.all (\other -> other < limit) items)
+
+
+falseOther : Int -> Int -> List Int -> Bool
+falseOther low high items =
+    implies (List.all (\number -> number < low) items) (List.all (\number -> number < high) items)
+
+
+falseTurned : Int -> Int -> List Int -> Bool
+falseTurned low high items =
+    implies
+        (List.all (\number -> low < high || number == 0) items)
+        (List.all (\number -> high < low || number == 0) items)
+
+
+trueRest : Int -> List Int -> Bool
+trueRest limit items =
+    case items of
+        [] ->
+            True
+
+        _ :: rest ->
+            implies (List.all (\number -> number < limit) items) (List.all (\number -> number < limit) rest)
+
+
+falseRest : Int -> List Int -> Bool
+falseRest limit items =
+    case items of
+        [] ->
+            True
+
+        _ :: rest ->
+            implies (List.all (\number -> number < limit) rest) (List.all (\number -> number < limit) items)
+
+
+falseInner : List Int -> Bool
+falseInner items =
+    implies
+        (List.any (\one -> List.any (\other -> other < one) items) items)
+        (List.any (\one -> List.all (\other -> one < other) items) items)
+
+
+falseText : String -> List String -> Bool
+falseText name items =
+    implies
+        (List.all (\item -> item == "a" || name == "b") items)
+        (List.all (\item -> item == "b" || name == "a") items)
+
+
+falseShort : Int -> List Int -> Bool
+falseShort limit items =
+    implies (List.all (\number -> number < limit) items) (List.length items < 60)
+
+
+falseFault : List Int -> Bool
+falseFault items =
+    implies (List.all (\number -> number + 9223372036854775807 > 0) items) True
+
+
+falseBranch : Bool -> Int -> List Int -> Bool
+falseBranch isLow limit items =
+    let
+        test =
+            if isLow then
+                \number -> number < limit
+
+            else
+                \number -> number > limit
+    in
+    implies (List.all test items) (List.all (\number -> number < limit) items)
+
+
+trueFilter : Int -> List Int -> Bool
+trueFilter limit items =
+    items |> List.filter (\number -> number < limit) |> List.all (\number -> number < limit)
+"""
+
 let private bad = source "Bad" code
 let private badChecks = { source "BadChecks" rules with Path = "checks/BadChecks.elm" }
 
@@ -253,12 +342,36 @@ let ``a full check asks this prover first and keeps what it proves`` () =
     // The second time the answers come from the first.
     Assert.Equal<string list>(expected, provedBy (Proofs.runWith known own [ bad; badChecks ]))
 
+[<Fact>]
+let ``a function that is written in place is known by what it is made of`` () =
+    let report = Proofs.run [ Libraries.rules "InPlace" inPlace ]
+    let names = report.Answers |> List.map _.Property.Name
+    for name in names |> List.filter (fun name -> name.StartsWith "true") do
+        Assert.True(Proofs.verdict report name = Checks.Verdict.Proved, Checks.text report)
+    for name in names |> List.filter (fun name -> name.StartsWith "false") do
+        Assert.True(Proofs.verdict report name <> Checks.Verdict.Proved, Checks.text report)
+    Assert.Equal(11, names |> List.filter (fun name -> name <> "implies") |> List.length)
+
 // ---- rules made at random, judged by the compiled program
 
 let private helpers =
     """type Tree
     = Leaf
     | Node Tree Int Tree
+
+
+keep : (Int -> Bool) -> List Int -> List Int
+keep isKept items =
+    case items of
+        [] ->
+            []
+
+        x :: rest ->
+            if isKept x then
+                x :: keep isKept rest
+
+            else
+                keep isKept rest
 
 
 join : List Int -> List Int -> List Int
@@ -358,6 +471,10 @@ type private Writer(seed: int) =
     let pick (items: 'a list) = items[random.Next items.Length]
     let numbers = [ "0"; "1"; "2"; "3"; "7"; "-1"; "-2"; "-7"; "9223372036854775807"; "-9223372036854775807" ]
     member private this.Two depth (write: int -> string) = write (depth - 1), write (depth - 1)
+    /// A function written in place, that also uses what is around it.
+    member this.Test() : string =
+        let sign = pick [ "<"; ">="; "=="; "/=" ]
+        $"(\\item -> item {sign} {this.Number(random.Next 2)})"
     member this.Number(depth: int) : string =
         let a, b = if depth > 0 then this.Two depth this.Number else "", ""
         match (if depth = 0 then random.Next 3 else 3 + random.Next 13) with
@@ -378,7 +495,7 @@ type private Writer(seed: int) =
         | 14 -> $"(if {this.Truth(depth - 1)} then {a} else {b})"
         | _ -> $"(orElse {a} option)"
     member this.Items(depth: int) : string =
-        match (if depth <= 0 then random.Next 4 else 4 + random.Next 5) with
+        match (if depth <= 0 then random.Next 4 else 4 + random.Next 6) with
         | 0
         | 1 -> "items"
         | 2 -> "[]"
@@ -387,6 +504,7 @@ type private Writer(seed: int) =
         | 5 -> $"(join {this.Items(depth - 1)} {this.Items(depth - 1)})"
         | 6 -> $"({this.Number(depth - 1)} :: {this.Items(depth - 1)})"
         | 7 -> $"(without {this.Number(depth - 1)} {this.Items(depth - 1)})"
+        | 8 -> $"(keep {this.Test()} {this.Items(depth - 1)})"
         | _ -> $"(values {this.Tree(depth - 1)})"
     member this.Tree(depth: int) : string =
         match (if depth <= 0 then random.Next 2 else 1 + random.Next 3) with
@@ -396,7 +514,7 @@ type private Writer(seed: int) =
         | _ -> $"(Node {this.Tree(depth - 1)} {this.Number(depth - 1)} {this.Tree(depth - 1)})"
     member this.Truth(depth: int) : string =
         let numbers () = this.Two (max 1 depth) this.Number
-        match random.Next(if depth <= 0 then 4 else 10) with
+        match random.Next(if depth <= 0 then 4 else 13) with
         | 0 -> let a, b = numbers () in $"({a} == {b})"
         | 1 -> let a, b = numbers () in $"({a} < {b})"
         | 2 -> let a, b = numbers () in $"({a} >= {b})"
@@ -406,6 +524,11 @@ type private Writer(seed: int) =
         | 6 -> $"({this.Truth(depth - 1)} && {this.Truth(depth - 1)})"
         | 7 -> $"({this.Truth(depth - 1)} || {this.Truth(depth - 1)})"
         | 8 -> $"(not {this.Truth(depth - 1)})"
+        | 9 -> $"(List.all {this.Test()} {this.Items(depth - 1)})"
+        | 10 -> $"(List.any {this.Test()} {this.Items(depth - 1)})"
+        | 11 ->
+            let items = this.Items(depth - 1)
+            $"(not (List.all {this.Test()} {items}) || List.all {this.Test()} {items})"
         | _ -> $"(xor {this.Truth(depth - 1)} {this.Truth(depth - 1)})"
     member this.Rule() : string =
         let truth () = this.Truth(1 + random.Next 2)

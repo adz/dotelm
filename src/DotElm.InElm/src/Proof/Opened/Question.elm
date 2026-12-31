@@ -327,7 +327,7 @@ computePromiseValue function types items result state =
             Ok ( named, afterName ) ->
                 let
                     afterClear =
-                        { afterName | order = [] }
+                        { afterName | order = state.order }
 
                     afterSmaller =
                         { afterClear | smallerCallsOf = Just function }

@@ -69,14 +69,13 @@ prove world modules =
 
 ordinary : World -> Modules -> Asking Report
 ordinary world modules =
-    let
-        opened =
-            openedIn world modules
-    in
     if Contracts.hasContracts modules then
         let
             promises =
                 Contracts.prepare modules
+
+            opened =
+                openedIn world promises.modules
         in
         withTypeRules world opened promises.forced promises.premises promises.modules
             |> Asking.andThen
@@ -87,7 +86,7 @@ ordinary world modules =
             |> Asking.map (Emptiness.check world.isCheck modules)
 
     else
-        withTypeRules world opened Set.empty Dict.empty modules
+        withTypeRules world (openedIn world modules) Set.empty Dict.empty modules
             |> Asking.map (Emptiness.check world.isCheck modules)
 
 
@@ -842,16 +841,26 @@ openedIn world modules =
         libraryFor =
             Opened.library world.trusted world.foreign inputs.types modules
 
+        -- Whether anything meets a condition is found by trying, and hardly ever a proof.
         isKnown { name } =
-            String.contains "/ensures" name.name || Dict.member (typeName name) inputs.definitions
+            not (String.startsWith "$requiresInhabited/" name.name)
+                && (String.contains "/ensures" name.name || Dict.member (typeName name) inputs.definitions)
     in
     \isLast wanted ->
         let
             known =
                 List.filter isKnown wanted
 
+            -- What a call requires is a rule of its own. A promise is a condition of its function.
+            rootOf { name } =
+                if Dict.member (typeName name) inputs.definitions then
+                    name
+
+                else
+                    aboutOf name
+
             library =
-                libraryFor (List.map (.name >> aboutOf) known)
+                libraryFor (List.map rootOf known)
 
             isOurs { isBounded, reached } =
                 isLast || isBounded || not (Set.isEmpty (Set.intersect library.recursive reached))

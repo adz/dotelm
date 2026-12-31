@@ -24,6 +24,7 @@ import Core
         )
 import Dict exposing (Dict)
 import Proof.Opened.Big
+import Proof.Opened.Placed
 import Proof.Opened.Sorts
 import Proof.Opened.Types
     exposing
@@ -1250,6 +1251,32 @@ general value state =
                             generalList held state
                     in
                     ( Value { record | shape = FunctionShape (PartialClosure head values) }, afterArguments )
+
+                FunctionShape (LambdaClosure scope parameters body) ->
+                    let
+                        taken =
+                            Proof.Opened.Placed.inPlace scope.given parameters body
+                                |> Maybe.map .taken
+                                |> Maybe.withDefault []
+
+                        step local ( locals, current ) =
+                            case Dict.get local locals of
+                                Just (BoundValue held) ->
+                                    general held current
+                                        |> Tuple.mapFirst (\any -> Dict.insert local (BoundValue any) locals)
+
+                                _ ->
+                                    ( locals, current )
+
+                        ( generalLocals, afterLocals ) =
+                            List.foldl step ( scope.locals, state ) taken
+                    in
+                    ( Value
+                        { record
+                            | shape = FunctionShape (LambdaClosure { scope | locals = generalLocals } parameters body)
+                        }
+                    , afterLocals
+                    )
 
                 FunctionShape _ ->
                     ( value, state )

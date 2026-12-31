@@ -63,14 +63,16 @@ outside the chosen path. It shows up to three calls and leaves unknown parts mar
 
 - Z3 gets the program's types as datatypes, and whole numbers with a limit instead of 64 bits.
 - A call of a function that calls itself becomes an uninterpreted function of its arguments. A function given as an
-  argument becomes a part of the name, with the values it holds as further arguments. Such a function is opened only
-  when it calls itself on a part of one argument, because an equation such as `f x = 1 + f x` proves anything. Others
-  are written out in place, which gives an answer only when it ends on every path.
+  argument becomes a part of the name, with the values it holds as further arguments. One that is written in place, such
+  as `\item -> item.count >= least`, is named by what it is made of (`Placed`). Such a function is opened only when it
+  calls itself on a part of one argument, because an equation such as `f x = 1 + f x` proves anything. Others are written
+  out in place, which gives an answer only when it ends on every path.
 - For each such function a second one, `_ends`, says whether the call ends without a fault. Every number that a term can
   have fits an Int, also where working it out is a fault: there it is 0. Two false proofs came from saying that a number
   fits while its sum did not.
 - All questions of a round go to z3 in a few scripts, with a check after each step. Promises come first, in rounds, and
   a promise is used only after an earlier round has proved it. Then come the rules, and by induction those still open.
+  What a call requires is a rule too, and so is that a `requires` never faults.
 - It only proves. The other steps find what is wrong.
 
 `ChecksOpenedTests` holds rules that are false on purpose. A change to the translation needs more of them.
