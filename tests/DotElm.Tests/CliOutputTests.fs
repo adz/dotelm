@@ -111,6 +111,76 @@ let ``a command says which options it still needs`` (written: string, expected: 
     Assert.Equal((2, ""), (code, output))
     Assert.StartsWith(expected, errors)
 
+[<Theory>]
+[<InlineData(false)>]
+[<InlineData(true)>]
+let ``pureBecause silences only an unknown purity warning`` explain =
+    let folder = Directory.CreateTempSubdirectory "dotelm-purity"
+    try
+        let list = Path.Combine(folder.FullName, "type.bind.json")
+        let reason = if explain then ", \"pureBecause\": \"the caller only passes names from its own assembly\"" else ""
+        let json =
+            """{"package":"demo/types@1.0.0","module":"Types","types":{"Kind":"System.Type"},
+                "functions":[{"elm":"lookup","method":"System.Type.GetType(System.String)","pure":true"""
+        File.WriteAllText(list, json + reason + "}]}")
+        let code, _, errors = invoke [ "bind"; list; "--library"; folder.FullName ]
+        Assert.Equal(0, code)
+        if explain then Assert.DoesNotContain("B003", errors)
+        else
+            Assert.Contains("B003", errors)
+            Assert.Contains("Type.GetType: uses reflection", errors)
+        Assert.True(File.Exists(Path.Combine(folder.FullName, "Types.Bound.cs")))
+        File.WriteAllText(list, """{"package":"demo/types@1.0.0","module":"Types","functions":[
+             {"elm":"parse","method":"System.Int32.Parse(System.String)","pure":true,"pureBecause":"only digits"}]}""")
+        let code, _, errors = invoke [ "bind"; list; "--library"; folder.FullName; "--check" ]
+        Assert.Equal(1, code)
+        Assert.Contains("B002", errors)
+        Assert.Contains("Int32.Parse →", errors)
+        Assert.Contains("language settings", errors)
+    finally
+        folder.Delete true
+
+[<Fact>]
+let ``hand-written code warns about effects only when its library is built`` () =
+    let folder = Directory.CreateTempSubdirectory "dotelm-purity"
+    let previous = Console.Error
+    use errors = new StringWriter()
+    try
+        let project = """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+</Project>"""
+        let source = """using System;
+using DotElm;
+[assembly: ElmPackage("demo/prices@1.0.0")]
+public static class Prices {
+    [Elm("Prices.clock")] public static long Clock() => DateTime.UtcNow.Ticks;
+    [Elm("Prices.find")] public static int Find() => typeof(Prices).GetMethods().Length;
+    [Elm("Prices.fortyTwo")] public static long FortyTwo() => 42;
+    [Elm("Prices.work")] public static DotElm.Core.Task<string, long> Work() { Clock(); return default; }
+}
+[System.CodeDom.Compiler.GeneratedCode("dotelm bind", "1")]
+public static class Bindings {
+    [Elm("Prices.generated")] public static long Generated() => DateTime.UtcNow.Ticks;
+}
+"""
+        File.WriteAllText(Path.Combine(folder.FullName, "Prices.csproj"), project)
+        File.WriteAllText(Path.Combine(folder.FullName, "Prices.cs"), source)
+        Console.SetError errors
+        let build () = Libraries.assembly folder.FullName |> Host.run |> Result.defaultWith failwith
+        let built = build ()
+        Assert.True(built.IsSome)
+        Assert.Contains("Prices.clock: warning B002: not pure: Prices.Clock → DateTime.get_UtcNow", errors.ToString())
+        Assert.Contains("Prices.find: warning B003: purity is not known", errors.ToString())
+        Assert.DoesNotContain("Prices.fortyTwo", errors.ToString())
+        Assert.DoesNotContain("Prices.work", errors.ToString())
+        Assert.DoesNotContain("Prices.generated", errors.ToString())
+        errors.GetStringBuilder().Clear() |> ignore
+        Assert.Equal(built, build ())
+        Assert.Empty(errors.ToString())
+    finally
+        Console.SetError previous
+        folder.Delete true
+
 [<Fact>]
 let ``a folder given to format stands for its Elm files`` () =
     let tidy = "module Spec exposing (one)\n\n\none : Int\none =\n    1\n"

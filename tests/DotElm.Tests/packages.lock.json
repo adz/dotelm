@@ -267,8 +267,12 @@
       "example.files": {
         "type": "Project",
         "dependencies": {
-          "DotElm.Core": "[0.2.0, )"
+          "DotElm.Core": "[0.2.0, )",
+          "Example.Files.Numbers": "[0.2.0, )"
         }
+      },
+      "example.files.numbers": {
+        "type": "Project"
       },
       "Axial": {
         "type": "CentralTransitive",

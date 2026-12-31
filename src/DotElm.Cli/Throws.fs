@@ -9,41 +9,7 @@ open System.Collections.Generic
 open System.Reflection
 open System.Reflection.Emit
 
-type private Instruction = {
-    Code: OpCode
-    /// The number behind the code: for a call or a field, what the module knows it by.
-    Token: int
-}
-
-let private opCodes =
-    lazy
-        (dict [
-            for field in typeof<OpCodes>.GetFields(BindingFlags.Public ||| BindingFlags.Static) do
-                let code = field.GetValue null :?> OpCode
-                code.Value, code
-        ])
-
-let private decode (bytes: byte array) = [
-    let mutable at = 0
-    while at < bytes.Length do
-        let isLong = bytes[at] = 0xFEuy
-        let value = if isLong then int16 (0xFE00 ||| int bytes[at + 1]) else int16 bytes[at]
-        at <- at + (if isLong then 2 else 1)
-        let code = opCodes.Value[value]
-        let size =
-            match code.OperandType with
-            | OperandType.InlineNone -> 0
-            | OperandType.ShortInlineBrTarget
-            | OperandType.ShortInlineI
-            | OperandType.ShortInlineVar -> 1
-            | OperandType.InlineVar -> 2
-            | OperandType.InlineI8
-            | OperandType.InlineR -> 8
-            | OperandType.InlineSwitch -> 4 + 4 * BitConverter.ToInt32(bytes, at)
-            | _ -> 4
-        { Code = code; Token = if size >= 4 then BitConverter.ToInt32(bytes, at) else 0 }
-        at <- at + size
-]
+open DotElm.Cli.Instructions
 
 /// What an instruction can do: go on, call something else, or fail in the way that is described.
 [<RequireQualifiedAccess>]
@@ -51,19 +17,6 @@ type private Step =
     | Fine
     | Calls of MethodBase
     | Fails of string
-
-let private nameOf (method: MethodBase) =
-    match method.DeclaringType with
-    | null -> method.Name
-    | owner -> $"{owner.Name}.{method.Name}"
-
-let private inside (method: MethodBase) =
-    let types = if method.IsGenericMethod then method.GetGenericArguments() else [||]
-    let owners =
-        match method.DeclaringType with
-        | null -> [||]
-        | owner -> owner.GetGenericArguments()
-    owners, types
 
 /// The method that runs for a value of exactly this type.
 let private onValue (kind: Type) (method: MethodBase) =
@@ -95,16 +48,13 @@ let private call (constrained: Type option) isVirtual (method: MethodBase) =
 /// Each instruction with the one before it, which says more about some.
 let private stepOf (method: MethodBase) (previous: Instruction option) (instruction: Instruction) =
     let before = previous |> Option.map _.Code
-    let target () =
-        let owners, types = inside method
-        method.Module.ResolveMethod(instruction.Token, owners, types)
+    let target () = methodAt method instruction.Token
     let code = instruction.Code
     let name = code.Name
     if code = OpCodes.Throw || code = OpCodes.Rethrow then
         match previous with
         | Some made when made.Code = OpCodes.Newobj ->
-            let owners, types = inside method
-            let made = method.Module.ResolveMethod(made.Token, owners, types)
+            let made = methodAt method made.Token
             Step.Fails $"throws {made.DeclaringType.FullName}"
         | _ -> Step.Fails "has a throw"
     elif code = OpCodes.Newobj then
@@ -113,8 +63,7 @@ let private stepOf (method: MethodBase) (previous: Instruction option) (instruct
         let constrained =
             match previous with
             | Some hint when hint.Code = OpCodes.Constrained ->
-                let owners, types = inside method
-                Some(method.Module.ResolveType(hint.Token, owners, types))
+                Some(typeAt method hint.Token)
             | _ -> None
         call constrained (code = OpCodes.Callvirt) (target ())
     elif code = OpCodes.Div || code = OpCodes.Rem || code = OpCodes.Div_Un || code = OpCodes.Rem_Un then

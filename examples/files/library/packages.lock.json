@@ -25,6 +25,9 @@
           "FSharp.Core": "[10.1.204, )"
         }
       },
+      "example.files.numbers": {
+        "type": "Project"
+      },
       "Axial": {
         "type": "CentralTransitive",
         "requested": "[0.21.1, )",

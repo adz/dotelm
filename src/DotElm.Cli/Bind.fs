@@ -15,6 +15,8 @@ type Wanted = {
     Method: string
     /// It changes nothing, so Elm may call it where it evaluates it, and a proof may rely on it.
     Pure: bool
+    /// The author's reason when reading IL cannot establish purity.
+    PureBecause: string option
     /// Pure and never throws, so no Result is needed.
     Total: bool
     /// Its answer is never null, although the library does not say so.
@@ -96,6 +98,7 @@ let private wanted (element: JsonElement) =
             Elm = elm
             Method = method
             Pure = flag element "pure" || flag element "total"
+            PureBecause = text element "pureBecause" |> Option.filter (String.IsNullOrWhiteSpace >> not)
             Total = flag element "total"
             NeverNull = flag element "neverNull"
             Effect = text element "effect"
@@ -953,7 +956,9 @@ let csharpFile source (request: Request) (bound: Bound) =
         $"// {header source}\n\nusing DotElm;\nusing DotElm.Core;\n\n"
         $"[assembly: ElmPackage(\"{request.Package}\")]\n[assembly: ElmTypeIs(\"{name}.Failure\", typeof(Failure))]\n"
         String.concat "" types
-        $"\nnamespace {request.Namespace};\n\npublic static class {name.Replace('.', '_')}Bindings\n{{\n"
+        $"\nnamespace {request.Namespace};\n\n"
+        "[global::System.CodeDom.Compiler.GeneratedCode(\"dotelm bind\", \"1\")]\n"
+        $"public static class {name.Replace('.', '_')}Bindings\n{{\n"
         $"    [Elm(\"{name}.failureName\")]\n    public static string FailureName(Failure failure) => failure.Name;\n\n"
         $"    [Elm(\"{name}.failureCode\")]\n    public static long FailureCode(Failure failure) => failure.Code;\n\n"
         $"    [Elm(\"{name}.failureMessage\")]\n"
@@ -988,10 +993,29 @@ let doubts (bound: Bound) = [
             | None -> ()
 ]
 
+let private checkPurity source assemblies request =
+    let mutable hasError = false
+    for wanted in request.Functions do
+        if wanted.Pure then
+            let label = $"{source}: {wanted.Elm} ({wanted.Method})"
+            match findMember assemblies wanted |> Result.map Purity.inspect with
+            | Ok(Purity.Answer.NotPure(path, why)) ->
+                hasError <- true
+                let details = Purity.describe path why
+                Say.asideLine $"{label}: {Purity.notPureCode}: not pure: {details}. Remove the pure (or total) claim."
+            | Ok(Purity.Answer.NotKnown(path, why)) when wanted.PureBecause.IsNone ->
+                let details = Purity.describe path why
+                Say.asideLine $"{label}: warning {Purity.notKnownCode}: purity is not known: {details}."
+                Say.asideLine "Remove the pure claim or explain why it holds with pureBecause."
+            | _ -> ()
+    if hasError then Error "Bindings were not written because a method is not pure." else Ok ()
+
 /// Writes both files, or only says whether they are current. Gives the exit code.
 let private make check (list: string) library (request: Request) : Flow<Host, string, int> = flow {
     let! references = if isKnown request then Flow.succeed [] else Libraries.references library
-    let bound = bind (references |> List.map Assembly.LoadFrom) request
+    let assemblies = references |> List.map Assembly.LoadFrom
+    do! checkPurity list assemblies request
+    let bound = bind assemblies request
     let source = Path.GetFileName list
     let elm, code = files library request
     let! made = elmModule source request bound
