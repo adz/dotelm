@@ -35,9 +35,10 @@ Tests that go through every Elm file of the repository, or of the corpus, look o
 (`SeenBefore.fs`). Everything else that the answer depends on counts too, such as the grammar or the parser.
 `scripts/forget-seen.sh` makes them look at all files again, and `mise run check` begins its tests with that.
 
-Tests share what takes long to start: one set of solvers and of processes that run rules serves all proofs
-(`Proofs.fs`). The slowest classes begin first, or one of them would go on alone at the end. What is shared ends after
-the last test (`WholeRun.fs`).
+Tests share what takes long to start. One set of solvers and of processes that run rules serves all proofs
+(`Proofs.fs`), and the small programs of a group of tests are modules of a few projects (`Together.fs`). The slowest
+classes begin first, or one of them would go on alone at the end. What is shared ends after the last test
+(`WholeRun.fs`).
 
 Run `mise run check` before a release: only that covers the scores, local speed limits and installing.
 

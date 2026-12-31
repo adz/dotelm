@@ -54,7 +54,10 @@ together items =
                             Ok (one :: many)
 """
 
-let private reportOf text = Proofs.run [ source "Lines" (lines + text) ]
+type private Here = class end
+let private programs = Together.Programs typeof<Here>
+
+let private reportOf text = programs.Run(lines + text)
 
 /// A module whose type has cases, with the constructor hidden by the invariant, and the one named function exposed.
 let private meterSource name (signature: string) (body: string) =
@@ -296,7 +299,7 @@ let ``the named rule follows the success and failure positions separately`` kind
     let text =
         lines.Replace("import Json.Encode as Encode", "import Json.Encode as Encode\nimport Task exposing (Task)")
     let definition = $"\nmade : {kind}\nmade =\n    {make} (Line \"tea\" {count})\n"
-    let report = Proofs.run [ source "Lines" (text + definition) ]
+    let report = programs.Run(text + definition)
     Assert.True((isProved "made" report = keeps), Checks.text report)
 
 [<Fact>]
@@ -311,7 +314,7 @@ type alias Line =
     invariant { count } -> count >= 1
     { name : String, count : Int }
 """
-    let report = Proofs.run [ source "Lines" text ]
+    let report = programs.Run text
     Assert.True(isProved "lineFromJson" report, Checks.text report)
 
 let private nested orderRule holds =
@@ -339,7 +342,7 @@ type alias Order =
 [<InlineData("    invariant { id, held } -> id >= held.count\n", "Line")>]
 [<InlineData("", "Line")>]
 let ``the generated decoder keeps the rules of a type inside`` (orderRule: string) (holds: string) =
-    let report = Proofs.run [ source "Orders" (nested orderRule holds) ]
+    let report = programs.Run(nested orderRule holds)
     Assert.True(isProved "lineFromJson" report, Checks.text report)
     Assert.True(isProved "orderFromJson" report, Checks.text report)
     Assert.DoesNotContain(report.Answers, fun answer -> answer.Verdict = Checks.Verdict.Refused)
@@ -368,7 +371,7 @@ let ``the generated decoder keeps the rules of a type inside`` (orderRule: strin
 let ``a decoder that breaks a rule of a type inside is refused`` (body: string) =
     let text =
         nested "    invariant { id } -> id >= 1\n" "Line" + "\nwrong : Decoder Order\nwrong =\n    " + body + "\n"
-    let report = Proofs.run [ source "Orders" text ]
+    let report = programs.Run text
     let refused = answersFor "wrong" report |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Refused)
     Assert.True(not (List.isEmpty refused), Checks.text report)
 
@@ -590,7 +593,7 @@ encodeOne line =
              "encodeMeters",
              false)>]
 let ``a rule on a type with cases is kept the same way`` (signature: string) (body: string) (name: string) isKept =
-    let report = Proofs.run [ meterSource name signature body ]
+    let report = programs.Run (meterSource name signature body).Text
     if isKept then
         Assert.True(isProved name report, Checks.text report)
     else

@@ -18,9 +18,12 @@ type Branch
     | Open { left : Branch, money : Money, right : Branch }
 """
 
+type private Here = class end
+let private programs = Together.Programs typeof<Here>
+
 /// Whether everything that the function named `changed` promises, and all that it calls requires, is proved.
 let private isProved text =
-    let report = Proofs.run [ source "Trees" (start + text) ]
+    let report = programs.Run(start + text)
     let found = report.Answers |> List.filter _.Property.Name.StartsWith("changed/")
     Assert.NotEmpty found
     found |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved), Checks.text report

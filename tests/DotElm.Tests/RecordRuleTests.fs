@@ -13,7 +13,14 @@ type alias Account =
     { owner : String, balance : Int }
 """
 
-let private reportOf others text = Proofs.run (source "Accounts" (accounts + text) :: others)
+type private Here = class end
+let private programs = Together.Programs typeof<Here>
+
+let private reportOf others text =
+    if List.isEmpty others then
+        programs.Run(accounts + text)
+    else
+        Proofs.run (source "Accounts" (accounts + text) :: others)
 
 let private isProved name (report: Checks.Report) =
     let found = report.Answers |> List.filter (fun answer -> answer.Property.Name.StartsWith(name + "/"))
@@ -150,7 +157,7 @@ made =
     BODY
 """
     let text = accounts.Replace("type alias Account", "import Task\n\ntype alias Account")
-    let report = Proofs.run [ source "Accounts" (text + program.Replace("KIND", kind).Replace("BODY", body)) ]
+    let report = programs.Run(text + program.Replace("KIND", kind).Replace("BODY", body))
     if keeps then
         Assert.True(isProved "made" report, Checks.text report)
     else
@@ -242,7 +249,7 @@ main =
         }
 """
     let text = accounts.Replace("type alias Account", "import Task\n\ntype alias Account")
-    let report = Proofs.run [ source "Accounts" (text + program) ]
+    let report = programs.Run(text + program)
     Assert.Contains(
         report.Answers,
         fun answer -> answer.Property.Name = "start/ensures1" && answer.Verdict = Checks.Verdict.Proved

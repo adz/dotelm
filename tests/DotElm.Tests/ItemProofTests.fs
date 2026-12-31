@@ -2,7 +2,7 @@
 module DotElm.Tests.ItemProofTests
 
 open DotElm.Cli
-open DotElm.Tests.Libraries
+open DotElm.Tests
 open Xunit
 
 let private start =
@@ -43,8 +43,11 @@ firstIsRight accounts =
 
 let private onLists = "List Account -> List Account"
 
+type private Here = class end
+let private programs = Together.Programs typeof<Here>
+
 let private verdictsOf name text =
-    let report = Proofs.run [ source "Accounts" (start + text) ]
+    let report = programs.Run(start + text)
     let found =
         report.Answers
         |> List.filter (fun answer ->

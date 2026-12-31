@@ -18,8 +18,13 @@ let known () = Proving.Known([], helpers = helpers.Value)
 /// The same, and every rule is tried with all its samples.
 let knownWithEverySample () = Proving.Known([], everySample = true, helpers = helpers.Value)
 
-/// The same as `runWith`, in these surroundings.
-let runIn surroundings known library sources : Checks.Report =
+/// Ends a test on a thread that only wants to know its programs (Together.fs).
+exception OnlyAsked
+
+let onlyAsks = new System.Threading.ThreadLocal<bool>()
+
+let private tryRunIn surroundings known library sources : Result<Checks.Report, Sources.Diagnostic list> =
+    if onlyAsks.Value then raise OnlyAsked
     let folder = System.IO.Directory.CreateTempSubdirectory "dotelm-proofs-"
     try
         for source in (sources: Sources.SourceFile list) do
@@ -27,15 +32,19 @@ let runIn surroundings known library sources : Checks.Report =
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName path) |> ignore
             System.IO.File.WriteAllText(path, source.Text)
         quickCompiler.Force() |> ignore
-        Proving.prove known surroundings folder.FullName library sources
-        |> Host.run
-        |> Result.defaultWith failwith
-        |> Result.defaultWith (Diagnostics.text >> failwith)
+        Proving.prove known surroundings folder.FullName library sources |> Host.run |> Result.defaultWith failwith
     finally
         folder.Delete true
 
+/// The same as `runWith`, in these surroundings.
+let runIn surroundings known library sources : Checks.Report =
+    tryRunIn surroundings known library sources |> Result.defaultWith (Diagnostics.text >> failwith)
+
 /// Asks the prover about these modules, with `known` as what the solver said before.
 let runWith known library sources = runIn (TestSurroundings.current ()) known library sources
+
+/// Everything about these modules that can be proved, or is refuted, or the errors in them.
+let tryRun sources = tryRunIn (TestSurroundings.current ()) (known ()) own sources
 
 /// Everything about these modules that can be proved, or is refuted.
 let run sources = runWith (known ()) own sources
