@@ -5,9 +5,9 @@ status: To Do
 assignee:
   - X13
 created_date: '2026-12-31T09:25:39Z'
-updated_date: '2026-12-31T09:25:40Z'
+updated_date: '2026-12-31T09:30:13Z'
 field_updated_at:
-  content: '2026-12-31T09:25:40.176Z'
+  content: '2026-12-31T09:30:13.250Z'
 labels: []
 dependencies: []
 priority: medium
@@ -38,4 +38,28 @@ The owner dislikes that Elm code has to be under src while the .NET code is else
 Asked 2026-12-31T09:25:40Z
 
 > Shall the .NET files of a library stand beside its Elm modules, in src? Recommended: yes. Elm ignores them there, so the library stays an ordinary Elm package.
+
+Answered 2026-12-31T09:30:13Z by X13
+
+> Replaced by question 2, after the owner pointed to src/project/src.
+
+### Q2
+
+Asked 2026-12-31T09:30:13Z
+
+> May a library say where its modules are, with `"source-directories": [ "." ]` as a program can already? Recommended: yes.
+>
+> ```
+> src/
+>   Web/
+>     elm.json
+>     Web.fsproj
+>     Web.elm
+>     Web.fs
+>   Shop/
+>     elm.json
+>     Main.elm
+> ```
+>
+> Without the line it is `src`, as in Elm. A library in Elm alone keeps `src`, so that Elm can use it. One with .NET code cannot be used by Elm anyway.
 <!-- SECTION:QUESTIONS:END -->
