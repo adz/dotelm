@@ -19,13 +19,22 @@ dotnet build tests/DotElm.Speed -c Release
 DOTNET_TieredCompilation=0 dotnet tests/DotElm.Speed/bin/Release/net10.0/DotElm.Speed.dll steady
 ```
 
-`steady` takes about a minute once the compiler has been built. It prints a Markdown table and exits with 1 if a
-limit is exceeded. The release workflow puts the table on its run page. Each Elm program can allocate 10% plus
-1 KB more than its baseline and take up to 1.5 times its baseline ratio to C# that changes data in place.
-The web test uses a separate server with two logical processors. It compares a quick request beside trouble to one
-without it, using the smallest of three ratios of slowest answers. It also checks managed bytes allocated per quick
-request and bytes held per waiting request, both with 10% room. Absolute times, including the 99th percentile and
-slowest answers, and the ratio beside endless recursion are for information.
+`steady` takes about a minute once the compiler has been built. It prints a Markdown table, and exits with 1 when a limit
+is passed. The release workflow shows the table on the page of its run, and then publishes nothing.
+
+| Check | Limit |
+| --- | --- |
+| Memory made by each Elm program | 10% and 1 KB more than now |
+| Elm beside C# that changes data in place | 1.5 times the highest ratio of the computers that were tried |
+| Memory made for a quick web request, and held for each of 2,000 that wait | 10% more than now |
+| The slowest quick answer beside a fault each second | 5 times the slowest without it |
+| The slowest quick answer beside one slow page after another | 8 times the slowest without it |
+
+- **Memory is the sharp check.** It is counted, and the same on every computer.
+- **The ratio to C# is a coarse one.** It differs between processors, for one program from 5 to 69. So it finds only what
+  gets several times slower.
+- **The web server** has a process of its own and two processors. Of three rounds of each kind, the best one counts.
+- **Times in milliseconds,** and what endless recursion does to other requests, are shown and have no limit.
 
 ## Beside C# with data that never changes
 

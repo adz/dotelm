@@ -567,11 +567,13 @@ A full check is deliberately incomplete. Reaching a limit gives an unproved answ
 | Running cases | 4,096 cases and 2 seconds in all, and a limit for each case |
 | Shapes of data that contains itself | 512 shapes and 20,000 parts |
 | Making a failing case smaller | 1,024 tries |
-| Induction | 8 arguments, 16 constructors and 2 seconds for a step |
+| Induction | 8 arguments, 16 constructors, and the limit of a question to z3 for a step |
 | Expressions | 128 deep; 200,000 parts once calls are opened, and 20,000 in a proof |
 | Types of the input | 256, each with its own type arguments |
 | Size of the input in a proof | 4,096 bits |
-| A question to z3 | a time limit, 1 MiB of text, 20,000 terms and 512 MiB of memory |
+| A question to z3 | 8 million of its steps, 1 MiB of text, 20,000 terms and 512 MiB of memory |
+
+The steps of z3 are counted, so a slow computer proves the same as a fast one. After 10 seconds z3 is taken to hang.
 
 A case whose calls go deeper than there is room for ends with F007. How deep that is depends on the computer.
 

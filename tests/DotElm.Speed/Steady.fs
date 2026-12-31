@@ -170,20 +170,21 @@ let private webTimes server =
         let recursion = [ for _ in 1..3 -> latencies client (Some("/recursion/1", 500, pause 1.)) ]
         quiet, [ "fault", fault; "slow page", slow; "endless recursion", recursion ])
 
-// Program, bytes per run, Elm median divided by the changing C# median (where there is one).
+// Program, bytes per run, Elm median divided by the changing C# median (where there is one). The bytes are the same on
+// every computer. The ratios are the highest of seven kinds of processor, which differ by up to thirteen times.
 let private baseline =
     Map.ofList [
-        "runArithmetic", (40L, Some 1.89)
-        "runUpdate", (160L, Some 3.5)
-        "runList", (80_008_272L, Some 61.1)
-        "runListWithCore", (40L, Some 0.86)
+        "runArithmetic", (40L, Some 2.2)
+        "runUpdate", (160L, Some 3.6)
+        "runList", (80_008_272L, Some 69.2)
+        "runListWithCore", (40L, Some 1.9)
         "runTree", (12_798_952L, None)
-        "runDict", (19_338_368L, Some 25.9)
-        "runDictOfStrings", (10_737_576L, Some 14.4)
-        "runSet", (37_333_768L, Some 33.1)
-        "runArray", (24_105_000L, Some 35.6)
-        "runItems", (40_752_104L, Some 6.6)
-        "runText", (19_751_448L, Some 2.6)
+        "runDict", (19_338_368L, Some 35.5)
+        "runDictOfStrings", (10_737_576L, Some 14.5)
+        "runSet", (37_333_768L, Some 35.9)
+        "runArray", (24_105_000L, Some 37.2)
+        "runItems", (40_752_104L, Some 10.8)
+        "runText", (19_751_448L, Some 4.7)
     ]
 
 let private programRows () = [
@@ -214,17 +215,15 @@ let private webRows server =
         yield "Waiting request bytes held", held, Some(19_562. * 1.1)
         yield! times "quiet" (List.minBy maxTime quiet)
         for name, rounds in trouble do
-            let ratio, alone, beside =
-                List.map2 (fun alone beside -> maxTime beside / maxTime alone, alone, beside) quiet rounds
-                |> List.minBy (fun (ratio, _, _) -> ratio)
-            // Both gated ratios stayed below 1 in calibration; leave room for scheduler noise on shared runners.
+            // The best round of each. A pause of the computer in a quiet round would hide the trouble beside it.
+            let beside = List.minBy maxTime rounds
+            // Both limited ratios are near 1; the rest is room for a shared computer.
             let limit =
                 match name with
-                | "fault" -> Some 4.
-                | "slow page" -> Some 5.
+                | "fault" -> Some 5.
+                | "slow page" -> Some 8.
                 | _ -> None
-            yield $"{name} / quiet", ratio, limit
-            yield $"{name}: paired quiet slowest (ms)", maxTime alone, None
+            yield $"{name} / quiet", maxTime beside / maxTime (List.minBy maxTime quiet), limit
             yield! times name beside
     ]
 

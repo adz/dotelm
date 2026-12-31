@@ -25,7 +25,14 @@ all =
     , ( "certainly follows path contradictions", certainlyBasics )
     , ( "assume keeps the order added", assumeBasics )
     , ( "isTooLarge follows the character bound", tooLargeBasics )
+    , ( "counted work ends a question, and the clock only a solver that hangs", clockIsLast )
     ]
+
+
+clockIsLast : Bool
+clockIsLast =
+    Solver.settings { milliseconds = 2000, asksTwice = True }
+        == [ "(set-option :rlimit 8000000)", "(set-option :timeout 10000)" ]
 
 
 steps : Terms -> List ( Bool, String )

@@ -1,4 +1,4 @@
-module Proof.Solver exposing (Effort, solve)
+module Proof.Solver exposing (Effort, settings, solve)
 
 {-| Asks the solver whether a rule can fail. When slow operations are in it, a second question is asked at the same
 time,
@@ -30,12 +30,13 @@ workPerMillisecond =
     4000
 
 
-{-| The settings lines that begin every solver script.
+{-| The settings lines that begin every solver script. The work it may take is counted, and is the same on every
+computer. The clock is only for a solver that hangs: were it as short, a busy computer would prove less.
 -}
 settings : Effort -> List String
 settings effort =
     [ "(set-option :rlimit " ++ String.fromInt (effort.milliseconds * workPerMillisecond) ++ ")"
-    , "(set-option :timeout " ++ String.fromInt effort.milliseconds ++ ")"
+    , "(set-option :timeout " ++ String.fromInt (5 * effort.milliseconds) ++ ")"
     ]
 
 
