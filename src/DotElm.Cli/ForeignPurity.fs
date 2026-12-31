@@ -57,6 +57,8 @@ let check target =
             context.add_Resolving (fun _ name ->
                 match resolver.ResolveAssemblyToPath name with
                 | null -> null
+                // Keep the installed location as evidence that this is shared framework code.
+                | dependency when PurityEffects.isSharedPath dependency -> context.LoadFromAssemblyPath dependency
                 | dependency -> load dependency)
             load path |> warnings
         with

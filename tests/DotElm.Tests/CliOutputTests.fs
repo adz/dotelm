@@ -135,8 +135,7 @@ let ``pureBecause silences only an unknown purity warning`` explain =
         let code, _, errors = invoke [ "bind"; list; "--library"; folder.FullName; "--check" ]
         Assert.Equal(1, code)
         Assert.Contains("B002", errors)
-        Assert.Contains("Int32.Parse →", errors)
-        Assert.Contains("language settings", errors)
+        Assert.Contains("Int32.Parse: uses the computer's language settings", errors)
     finally
         folder.Delete true
 

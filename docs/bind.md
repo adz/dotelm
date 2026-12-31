@@ -72,10 +72,14 @@ This is how a method or class is written:
 | `"effect": "files"` | `dotelm effects` should show a better word than the .NET class | it shows the class |
 | `"borrowed": true` | the library closes the object that this gives | the caller owns it, and it is closed for them |
 
-- **Purity is checked in the compiled .NET code.** If `bind` finds an effect, it reports the call path (B002)
-  and writes nothing. It also reads static initializers: setting up their own fields is not itself an effect,
-  but work such as reading the clock still is. If a static value can change or a call cannot be resolved, `bind`
-  warns (B003) unless it finds an effect. A nonempty `pureBecause` silences only the warning.
+- **Purity is checked in the compiled .NET code.** A call to a known effect or a write to the caller's data or
+  to static state in library code gives an error with the call path (B002). Initializing a type's own fields
+  or filling a compiler-generated lambda cache is not itself an effect. The checker reads the shared .NET
+  frameworks and FSharp.Core to prove purity, not to report errors from their internal calls or writes.
+- **Uncertain work gives a warning (B003).** This includes work that an ordinary callback or iterator can do
+  later, and a returned interface or unsealed class whose callable code cannot be proved pure. DotElm's own
+  `Task`, `Cmd` and `Sub` can hold descriptions of work; computing their arguments still counts as work now.
+  A nonempty `pureBecause` silences only the warning.
 - **When in doubt, leave `pure` out.** A wrong claim can make a proof false. For example, `Int32.Parse(string)`
   uses the current culture. Use fixed rules for parsing, as the example's `DecimalInteger.Parse` does.
 - **These cannot be pure:** an async method, one that can be stopped, and one that gives nothing.

@@ -20,48 +20,10 @@ let internal describe path why = String.concat " → " path + $": {why}"
 
 let private uses (methods: string list) name = List.contains name methods
 
-let private effect (method: MethodBase) =
-    let owner, name = method.DeclaringType, method.Name
-    if method.Attributes.HasFlag MethodAttributes.PinvokeImpl && method.Module.Assembly <> typeof<obj>.Assembly then
-        Some "calls native code"
-    elif method.GetMethodImplementationFlags().HasFlag MethodImplAttributes.Synchronized then Some "uses a thread lock"
-    elif owner = typeof<IO.File> || owner = typeof<IO.Directory> then Some "uses files"
-    elif owner = typeof<IO.FileStream> && method.IsConstructor then Some "opens a file"
-    elif owner = typeof<Net.Http.HttpClient> && (name.StartsWith "Get" || name.StartsWith "Send"
-                                                || name.StartsWith "Post" || name.StartsWith "Put"
-                                                || name.StartsWith "Delete" || name.StartsWith "Patch") then
-        Some "uses the network"
-    elif owner = typeof<Net.Sockets.Socket>
-         && uses [ "Connect"; "ConnectAsync"; "Send"; "SendAsync"; "Receive"; "ReceiveAsync"
-                   "Bind"; "Listen"; "Accept"; "AcceptAsync" ] name then Some "uses the network"
-    elif (owner = typeof<DateTime> || owner = typeof<DateTimeOffset>)
-         && uses [ "get_Now"; "get_UtcNow"; "get_Today" ] name
-         || owner = typeof<Diagnostics.Stopwatch> && name = "GetTimestamp"
-         || owner = typeof<Environment> && name.StartsWith "get_TickCount" then Some "reads the clock"
-    elif owner = typeof<Random> && (name = "get_Shared" || method.IsConstructor && method.GetParameters().Length = 0)
-         || owner = typeof<Guid> && name = "NewGuid" then Some "uses chance"
-    elif owner = typeof<Console> && not method.IsConstructor then Some "uses the console"
-    elif owner = typeof<Environment> &&
-         (name.Contains "EnvironmentVariable" || uses [
-             "GetCommandLineArgs"; "GetFolderPath"; "Exit"; "FailFast"
-             "get_CommandLine"; "get_CurrentDirectory"; "set_CurrentDirectory"
-             "get_UserName"; "get_UserDomainName"; "get_MachineName"
-             "get_ProcessId"; "get_ProcessPath"; "get_OSVersion"
-         ] name) then
-        Some "uses the process environment"
-    elif owner = typeof<Globalization.CultureInfo>
-         && (name.Contains "CurrentCulture" || name.Contains "CurrentUICulture")
-         || owner = typeof<Globalization.NumberFormatInfo> && name = "get_CurrentInfo" then
-        Some "uses the computer's language settings"
-    elif owner = typeof<Threading.Thread> && uses [ "Start"; "Sleep"; "Yield"; "get_CurrentThread" ] name
-         || owner = typeof<Threading.ThreadPool> && name.Contains "QueueUserWorkItem"
-         || owner = typeof<Threading.Tasks.Task> && uses [ "Run"; "Start"; "Delay" ] name then Some "uses threads"
-    else None
-
 type private Value =
     | Unknown
     | Null
-    | False
+    | Integer of int
     | Text
     | Local of exact: Type option
     | Argument of Type option
@@ -73,6 +35,16 @@ type private Value =
     | StructuralComparer of Type
     | AddressOfMethod of MethodBase
     | Closure of MethodBase * receiver: Value
+    | FreshWithCallbacks of Type * callbacks: Value list
+    | ResultFrom of MethodBase * Value list
+
+let private effect method arguments =
+    let kind = function
+        | Null -> PurityEffects.Null
+        | Integer value -> PurityEffects.Constant value
+        | Argument _ -> PurityEffects.Caller
+        | _ -> PurityEffects.Other
+    PurityEffects.find method (List.map kind arguments)
 
 let private core = typeof<obj>.Assembly
 let private charSpan = core.GetType("System.ReadOnlySpan`1", true).MakeGenericType(typeof<char>)
@@ -190,11 +162,16 @@ let private supplied (method: MethodBase) =
     [ if not method.IsStatic then Argument(exact method.DeclaringType)
       for parameter in method.GetParameters() do Argument(exact parameter.ParameterType) ]
 
+let private knownType = function
+    | Local(Some kind) | Argument(Some kind) | StaticValue kind | FreshWithCallbacks(kind, _) -> Some kind
+    | Text -> Some typeof<string>
+    | _ -> None
+
 let private dispatch (method: MethodBase) receiver =
     if not method.IsVirtual || method.IsFinal || method.DeclaringType.IsSealed then Some method
     else
-        match receiver, method with
-        | (Local(Some kind) | Argument(Some kind) | StaticValue kind), (:? MethodInfo as wanted)
+        match knownType receiver, method with
+        | Some kind, (:? MethodInfo as wanted)
              when not kind.ContainsGenericParameters ->
             let definition (memberInfo: MethodInfo) =
                 if memberInfo.IsGenericMethod then memberInfo.GetGenericMethodDefinition() else memberInfo
@@ -215,7 +192,7 @@ let private dispatch (method: MethodBase) receiver =
 
 // Addresses into a fresh object's slots are local, but references read out of those slots can point anywhere.
 let private slot = function
-    | Local _ -> Local None
+    | Local _ | FreshWithCallbacks _ -> Local None
     | Argument _ -> Argument None
     | StaticSlot field -> StaticSlot field
     | StaticValue _ | ReadOnlyAddress -> ReadOnlyAddress
@@ -225,14 +202,45 @@ let private contents = function
     | Argument _ -> Argument None
     | _ -> Unknown
 
-type private State = { Stack: Value list; Locals: Map<int, Value>; Arguments: Map<int, Value>; Tentative: bool }
+type private State = {
+    Stack: Value list
+    Locals: Map<int, Value>
+    Arguments: Map<int, Value>
+    Callbacks: Value list
+    Tentative: bool
+}
 
 type private Visit =
     | Follow of MethodBase * Value list
+    | Deferred of MethodBase * Value list
+    | CheckResult of MethodBase * Value list * Type
     | Effect of string
     | Unread of string
     | Unresolved of MethodBase * string
     | TentativePath of Visit
+
+let private callbacksIn = function
+    | (Closure _ | AddressOfMethod _) as callback -> [ callback ]
+    | FreshWithCallbacks(_, callbacks) -> callbacks
+    | _ -> []
+
+let private followCallback tell = function
+    | Closure(method, self) ->
+        let values = supplied method
+        tell (Deferred(method, if method.IsStatic then values else self :: List.tail values))
+    | AddressOfMethod method -> tell (Deferred(method, supplied method))
+    | _ -> ()
+
+let private observeCallbacks tell value = callbacksIn value |> List.iter (followCallback tell)
+
+let private workDescription (method: MethodBase) =
+    let owner = method.DeclaringType
+    // These runtime entry points only package work. An arbitrary method returning Task might run its argument.
+    owner = typeof<DotElm.Core.Work> && uses [ "Now"; "Start"; "Open" ] method.Name
+    || owner = typeof<DotElm.Core.Flows> && uses [ "Now"; "Start"; "Open"; "Then"; "Else" ] method.Name
+    || owner = typeof<DotElm.Core.Tasks> && uses [ "AndThen"; "OnError" ] method.Name
+    || owner = typeof<DotElm.Core.Platform>
+       && uses [ "Map"; "Command"; "Subscription"; "CommandOfBoth"; "SubscriptionOfBoth" ] method.Name
 
 let private isTypeInitializer (method: MethodBase) = method.Name = ConstructorInfo.TypeConstructorName
 
@@ -240,22 +248,28 @@ let private initializes (kind: Type) tell =
     if not (isNull kind) && not (isNull kind.TypeInitializer) then tell (Follow(kind.TypeInitializer, []))
 
 let private writing whereTo tell = function
-    | Local _ -> ()
+    | Local _ | FreshWithCallbacks _ -> ()
     | Argument _ -> tell (Effect $"writes {whereTo} supplied by the caller")
     | StaticSlot field -> tell (Effect $"writes static field {field}")
     | _ -> tell (Unread $"does not know who owns {whereTo} it writes")
 
-let private call target isVirtual receiver arguments tell =
-    if isVirtual && typeof<Delegate>.IsAssignableFrom (target: MethodBase).DeclaringType then
+let private call (target: MethodBase) isVirtual receiver arguments tell =
+    let deferResult (method: MethodBase) self =
+        let values = if method.IsStatic then arguments else self :: arguments
+        let values = values |> List.map (function ResultFrom _ -> Unknown | value -> value)
+        tell (Follow(method, values))
+        Some(method, values)
+    if isVirtual && typeof<Delegate>.IsAssignableFrom target.DeclaringType then
         match receiver with
-        | Closure(method, self) when method.GetParameters().Length = List.length arguments ->
-            tell (Follow(method, if method.IsStatic then arguments else self :: arguments))
-        | _ -> tell (Unresolved(target, "calls a function value of unknown origin"))
+        | Closure(method, self) when method.GetParameters().Length = List.length arguments -> deferResult method self
+        | _ -> tell (Unresolved(target, "calls a function value of unknown origin")); None
     else
-        match (if isVirtual && not (knownWithValues target (receiver :: arguments)) then dispatch target receiver
-               else Some target) with
-        | Some method -> tell (Follow(method, if method.IsStatic then arguments else receiver :: arguments))
-        | None -> tell (Unresolved(target, "target depends on an object of unknown class"))
+        let selected =
+            if isVirtual && not (knownWithValues target (receiver :: arguments)) then dispatch target receiver
+            else Some target
+        match selected with
+        | Some method -> deferResult method receiver
+        | None -> tell (Unresolved(target, "target depends on an object of unknown class")); None
 
 let private popCount (code: OpCode) =
     match code.StackBehaviourPop with
@@ -267,10 +281,16 @@ let private index (instruction: Instruction) =
     let name = instruction.Code.Name
     if Char.IsAsciiDigit name[name.Length - 1] then int name[name.Length - 1] - int '0' else instruction.Token
 
-let private fieldStep (caller: MethodBase) instruction take push tell =
+let private fieldStep (caller: MethodBase) instruction take push package tell =
     let field = fieldAt caller instruction.Token
     match instruction.Code.Name with
-    | "stfld" -> take () |> ignore; take () |> writing "an object" tell
+    | "stfld" ->
+        let value, receiver = take (), take ()
+        // The allocation instruction tracks the callbacks carried by a constructor's arguments.
+        match receiver with
+        | Local _ when caller.IsConstructor -> ()
+        | _ -> observeCallbacks tell value
+        writing "an object" tell receiver
     | "ldfld" ->
         let receiver = take ()
         let owner = field.DeclaringType
@@ -287,8 +307,9 @@ let private fieldStep (caller: MethodBase) instruction take push tell =
         let label = $"{field.DeclaringType.Name}.{field.Name}"
         let threadLocal = field.IsDefined(typeof<ThreadStaticAttribute>, false)
         if name = "stsfld" then
-            take () |> ignore
-            if not ownInitialization || threadLocal then tell (Effect $"writes static field {label}")
+            let value = take ()
+            if ownInitialization && not threadLocal then package value
+            else tell (Effect $"writes static field {label}")
         elif name = "ldsflda" && ownInitialization && not threadLocal then push (Local None)
         else
             let stable = if threadLocal then None else PurityStorage.stableValue field
@@ -297,19 +318,30 @@ let private fieldStep (caller: MethodBase) instruction take push tell =
             match name, stable with
             | "ldsflda", _ -> push (StaticSlot label)
             | _, Some PurityStorage.AlwaysNull -> push Null
-            | _, Some PurityStorage.AlwaysFalse -> push False
+            | _, Some PurityStorage.AlwaysFalse -> push (Integer 0)
             | _, Some(PurityStorage.KnownType kind) when not ownInitialization -> push (StaticValue kind)
             | _, Some(PurityStorage.KnownDelegate method) when not ownInitialization -> push (Closure(method, Null))
             | _ -> push Unknown
 
-let private callResult (method: MethodBase) =
+let private isLazy (kind: Type) = kind.IsGenericType && kind.GetGenericTypeDefinition() = typedefof<Lazy<_>>
+
+let private hasOpenSurface (kind: Type) =
+    not (kind.IsSealed || kind.IsValueType || kind.IsByRef || kind.IsPointer)
+
+let private callResult (method: MethodInfo) (selected: (MethodBase * Value list) option) =
     let owner = method.DeclaringType
     if owner = typeof<Globalization.CultureInfo> && method.Name = "get_InvariantCulture" then InvariantCulture
     elif owner = typeof<Text.Encoding> && method.Name = "get_UTF8" then Utf8
     elif owner = charSpan && method.Name = "get_Item" then ReadOnlyAddress
-    else Unknown
+    else
+        let kind = method.ReturnType
+        match selected with
+        | Some(target, values) when (hasOpenSurface kind || isLazy kind || typeof<Delegate>.IsAssignableFrom kind)
+                                    && not (PurityEffects.isFramework target.Module.Assembly) ->
+            ResultFrom(target, values)
+        | _ -> Unknown
 
-let private callStep caller instruction constrained take push tell =
+let private callStep caller instruction constrained take push rememberCallback packageCallback tell =
     let target = methodAt caller instruction.Token
     let code = instruction.Code
     let arguments = [ for _ in target.GetParameters() -> take () ] |> List.rev
@@ -319,12 +351,20 @@ let private callStep caller instruction constrained take push tell =
         elif target.IsStatic then Unknown
         else take ()
     if code = OpCodes.Callvirt && receiver = Null then false
+    elif workDescription target then
+        arguments |> List.iter packageCallback
+        push Unknown
+        true
     elif makes && typeof<Delegate>.IsAssignableFrom target.DeclaringType then
         match arguments with
-        | [ self; AddressOfMethod method ] -> push (Closure(method, self))
+        | [ self; AddressOfMethod method ] ->
+            let callback = Closure(method, self)
+            rememberCallback callback
+            push callback
         | _ -> tell (Unread "makes a function value of unknown origin"); push Unknown
         true
     else
+        if not makes then arguments |> List.iter (observeCallbacks tell)
         if makes && not target.DeclaringType.IsValueType then
             let finalizer = target.DeclaringType.GetMethod("Finalize", BindingFlags.Instance ||| BindingFlags.NonPublic)
             if not (isNull finalizer) && finalizer.DeclaringType <> typeof<obj> then
@@ -340,15 +380,80 @@ let private callStep caller instruction constrained take push tell =
                 | _ -> Unknown
             | Some _ -> Unknown
             | None -> receiver
-        call target (code = OpCodes.Callvirt || constrained.IsSome) receiver arguments tell
-        if makes then push receiver
-        elif not target.IsConstructor && (target :?> MethodInfo).ReturnType <> typeof<Void> then
-            push (callResult target)
+        let selected = call target (code = OpCodes.Callvirt || constrained.IsSome) receiver arguments tell
+        if makes then
+            match List.collect callbacksIn arguments with
+            | [] -> push receiver
+            | callbacks -> push (FreshWithCallbacks(target.DeclaringType, callbacks))
+        elif not target.IsConstructor then
+            let method = target :?> MethodInfo
+            if method.ReturnType <> typeof<Void> then push (callResult method selected)
         true
 
-let private step caller instruction constrained cannotTrack tell (state: State) =
+let private builtInCase (declaredType: Type) (caseType: Type) =
+    // The built-in union cases hold data. Their comparison and display methods fill a visitor supplied by Elm.
+    declaredType.IsGenericType && caseType.IsNested && caseType.DeclaringType.IsGenericType
+    && caseType.DeclaringType.GetGenericTypeDefinition() = declaredType.GetGenericTypeDefinition()
+    && ((declaredType.GetGenericTypeDefinition() = typedefof<DotElm.Core.Maybe<_>>
+         && uses [ "Just"; "Nothing" ] caseType.Name)
+        || (declaredType.GetGenericTypeDefinition() = typedefof<DotElm.Core.Result<_, _>>
+            && uses [ "Ok"; "Err" ] caseType.Name))
+
+let private returned (returnType: Type) value tell =
+    observeCallbacks tell value
+    match value with
+    | Null -> ()
+    | Closure _ | AddressOfMethod _ -> ()
+    | ResultFrom(target, values) -> tell (CheckResult(target, values, returnType))
+    | (Argument _ | Unknown) when isLazy returnType || typeof<Delegate>.IsAssignableFrom returnType ->
+        tell (Unread "returns work of unknown origin")
+    | _ when hasOpenSurface returnType ->
+        match knownType value with
+        | Some kind when builtInCase returnType kind -> ()
+        | Some kind when returnType.IsAssignableFrom kind ->
+            let flags = BindingFlags.Public ||| BindingFlags.Instance
+            for surface in Array.append [| returnType |] (returnType.GetInterfaces()) do
+                for memberInfo in surface.GetMethods flags do
+                    match dispatch memberInfo value with
+                    | Some target when target.DeclaringType <> typeof<obj> ->
+                        tell (Deferred(target, value :: List.tail (supplied target)))
+                    | None -> tell (Unresolved(memberInfo, "returns an object whose callable code is not known"))
+                    | _ -> ()
+        | _ -> tell (Unread "returns an object whose exact class is not known")
+    | _ -> ()
+
+let private literal trackNumber (instruction: Instruction) =
+    let number value = if trackNumber then Some(Integer value) else None
+    match instruction.Code.Name with
+    | "ldnull" -> Some Null
+    | "ldstr" -> Some Text
+    | "ldc.i4.m1" -> number -1
+    | "ldc.i4" -> number instruction.Token
+    | "ldc.i4.s" -> number (int (sbyte instruction.Token))
+    | name when name.StartsWith "ldc.i4." -> number (index instruction)
+    | _ -> None
+
+let private methodAddress caller instruction take tell =
+    let target = methodAt caller instruction.Token
+    if instruction.Code = OpCodes.Ldftn then AddressOfMethod target
+    else
+        match dispatch target (take ()) with
+        | Some method -> AddressOfMethod method
+        | None -> tell (Unresolved(target, "target depends on an object of unknown class")); Unknown
+
+let private finish name result stack callbacks tell =
+    callbacks |> List.iter (followCallback tell)
+    match result, stack with
+    | Some kind, value :: _ when name = "ret" -> returned kind value tell
+    | _ -> ()
+
+let private step caller instruction constrained cannotTrack cached trackNumber result tell (state: State) =
     let code = instruction.Code
     let mutable stack, locals, arguments = state.Stack, state.Locals, state.Arguments
+    let mutable callbacks = state.Callbacks
+    let remember callback = if not (List.contains callback callbacks) then callbacks <- callback :: callbacks
+    let package value =
+        for callback in callbacksIn value do callbacks <- List.filter ((<>) callback) callbacks
     let take () = let value = List.head stack in stack <- List.tail stack; value
     let push value = stack <- value :: stack
     let drop count = for _ in 1..count do take () |> ignore
@@ -356,7 +461,9 @@ let private step caller instruction constrained cannotTrack tell (state: State) 
     let at () = index instruction
     let read slots = push (Map.tryFind (at ()) slots |> Option.defaultValue Unknown)
     let mutable returns = true
+    let (|Literal|_|) _ = literal trackNumber instruction
     match name with
+    | Literal value -> push value
     | "dup" -> let value = take () in push value; push value
     | "ldloca" | "ldloca.s" | "ldarga" | "ldarga.s" -> push (Local None)
     | _ when name.StartsWith "ldloc" -> if cannotTrack "ldloca" (at ()) then push Unknown else read locals
@@ -368,11 +475,12 @@ let private step caller instruction constrained cannotTrack tell (state: State) 
         drop 1
         let kind = typeAt caller instruction.Token
         push (if kind.IsValueType && isNull (Nullable.GetUnderlyingType kind) then Local(Some kind) else Unknown)
-    | "ldnull" -> push Null
-    | "ldstr" -> push Text
     | "castclass" -> ()
     | "isinst" -> push (if take () = Null then Null else Unknown)
-    | "ldflda" | "ldfld" | "stfld" | "ldsfld" | "ldsflda" | "stsfld" -> fieldStep caller instruction take push tell
+    | "ldsfld" when cached -> push Null
+    | "stsfld" when cached -> drop 1
+    | "ldflda" | "ldfld" | "stfld" | "ldsfld" | "ldsflda" | "stsfld" ->
+        fieldStep caller instruction take push package tell
     | "ldelema" -> drop 1; take () |> slot |> push
     | _ when name.StartsWith "ldelem" -> drop 1; take () |> contents |> push
     | _ when name.StartsWith "ldind" || name = "ldobj" ->
@@ -380,31 +488,30 @@ let private step caller instruction constrained cannotTrack tell (state: State) 
         if address = Unknown then tell (Unread "reads through an address of unknown origin")
         push (contents address)
     | "localloc" -> drop 1; push Unknown; tell (Unread "uses stack storage whose initialization is unknown")
-    | _ when name.StartsWith "stelem" -> drop 2; take () |> writing "an array" tell
+    | _ when name.StartsWith "stelem" -> take () |> observeCallbacks tell; drop 1; take () |> writing "an array" tell
     | _ when name.StartsWith "stind" || name = "stobj" || name = "cpobj" ->
         drop 1; take () |> writing "a location" tell
     | "initobj" -> take () |> writing "a location" tell
     | "initblk" | "cpblk" -> drop 2; take () |> writing "a location" tell
     | "unbox" -> take () |> slot |> push
-    | "ldftn" -> push (AddressOfMethod(methodAt caller instruction.Token))
-    | "ldvirtftn" ->
-        let target = methodAt caller instruction.Token
-        match dispatch target (take ()) with
-        | Some method -> push (AddressOfMethod method)
-        | None -> tell (Unresolved(target, "target depends on an object of unknown class")); push Unknown
-    | "call" | "callvirt" | "newobj" -> returns <- callStep caller instruction constrained take push tell
+    | "ldftn" | "ldvirtftn" -> methodAddress caller instruction take tell |> push
+    | "call" | "callvirt" | "newobj" ->
+        returns <- callStep caller instruction constrained take push remember package tell
     | "calli" | "jmp" -> tell (Unread $"uses an indirect jump ({name})"); stack <- []
-    | "ret" | "throw" | "rethrow" | "endfinally" | "endfilter" | "leave" | "leave.s" -> stack <- []
+    | "ret" | "throw" | "rethrow" | "endfinally" | "endfilter" ->
+        finish name result stack callbacks tell
+        stack <- []
+    | "leave" | "leave.s" -> stack <- []
     | _ ->
         drop (popCount code)
         for _ in 1..(if code.StackBehaviourPush = StackBehaviour.Push0 then 0 else 1) do push Unknown
-    { state with Stack = stack; Locals = locals; Arguments = arguments }, returns
+    { state with Stack = stack; Locals = locals; Arguments = arguments; Callbacks = callbacks }, returns
 
 let private takesBranch (instruction: Instruction) stack =
     let truth =
         match stack with
-        | (Null | False) :: _ -> Some false
-        | (Text | Local _ | Closure _) :: _ -> Some true
+        | (Null | Integer 0) :: _ -> Some false
+        | (Text | Integer _ | Local _ | Closure _ | FreshWithCallbacks _) :: _ -> Some true
         | _ -> None
     match instruction.Code.Name with
     | "brtrue" | "brtrue.s" -> truth
@@ -424,9 +531,23 @@ let private seedHandlers offset (instruction: Instruction) before empty send cla
            && inTry offset && (instruction.Destinations |> List.forall (inTry >> not)) then
             send clause.HandlerOffset { empty with Tentative = before.Tentative }
 
-let private scan method values (body: MethodBody) tell =
+let private comparisonLiteral caller (code: Instruction array) position =
+    // The only integer facts the effect table needs are explicit comparison modes. Keeping every constant
+    // through loop joins multiplies paths without settling more effects.
+    if position + 1 >= code.Length || not (code[position].Code.Name.StartsWith "ldc.i4") then false
+    else
+        let next = code[position + 1]
+        if next.Code <> OpCodes.Call && next.Code <> OpCodes.Callvirt then false
+        else
+            let target = methodAt caller next.Token
+            target.DeclaringType = typeof<string>
+            && (target.GetParameters() |> Array.exists (fun parameter ->
+                parameter.ParameterType = typeof<StringComparison>))
+
+let private scan method values (body: MethodBody) result tell =
     let instructions = decode (body.GetILAsByteArray()) |> List.toArray
     let indexes = instructions |> Array.mapi (fun index instruction -> instruction.Offset, index) |> dict
+    let caches = PurityStorage.delegateCacheOffsets method instructions
     let addressed =
         instructions |> Array.choose (fun instruction ->
             let name = instruction.Code.Name
@@ -448,7 +569,7 @@ let private scan method values (body: MethodBody) tell =
             if instruction.Code.Name.StartsWith "starg" then Some(index instruction) else None)
         |> Set.ofArray
     let stable = arguments |> Map.filter (fun index _ -> not (reassigned.Contains index))
-    let empty = { Stack = []; Locals = Map.empty; Arguments = stable; Tentative = false }
+    let empty = { Stack = []; Locals = Map.empty; Arguments = stable; Callbacks = []; Tentative = false }
     send 0 { empty with Arguments = arguments }
     let clauses = body.ExceptionHandlingClauses
     let unwinds = clauses |> Seq.exists (fun clause ->
@@ -464,10 +585,13 @@ let private scan method values (body: MethodBody) tell =
         let cannotTrack name index = addressed.Contains(name, index)
         seedHandlers offset instruction before empty send clauses
         let report = if before.Tentative then TentativePath >> tell else tell
-        let after, returns = step method instruction constrained cannotTrack report before
+        let after, returns =
+            step method instruction constrained cannotTrack (Set.contains offset caches)
+                (comparisonLiteral method instructions position) result report before
         if returns then
             let after =
-                if unwinds && instruction.Code.Name.StartsWith "leave" then { empty with Tentative = before.Tentative }
+                if unwinds && instruction.Code.Name.StartsWith "leave" then
+                    { empty with Tentative = before.Tentative; Callbacks = before.Callbacks }
                 else after
             let taken = takesBranch instruction before.Stack
             if taken <> Some false then
@@ -479,75 +603,123 @@ let private scan method values (body: MethodBody) tell =
             | _ when hasNext && not isIndirect -> send instructions[position + 1].Offset after
             | _ -> ()
 
-let private look (method: MethodBase) values tell =
-    match moduleInitializer method.Module with
-    | Ok(Some start) when start <> method -> tell (Follow(start, []))
-    | Error why -> tell (Unread why)
-    | _ -> ()
-    if not (isTypeInitializer method) then initializes method.DeclaringType tell
-    match effect method with
+let private stateMachine (method: MethodBase) tell =
+    let moveNext (attribute: CustomAttributeData) contract visit =
+        let kind = attribute.ConstructorArguments[0].Value :?> Type
+        let mapping = kind.GetInterfaceMap contract
+        for index in 0 .. mapping.InterfaceMethods.Length - 1 do
+            if mapping.InterfaceMethods[index].Name = "MoveNext" then
+                let target = mapping.TargetMethods[index]
+                tell (visit (target :> MethodBase, [ Local(Some kind) ]))
+    method.GetCustomAttributesData()
+    |> Seq.exists (fun attribute ->
+        if attribute.AttributeType = typeof<AsyncStateMachineAttribute> then
+            tell (Unread "starts an async state machine; its scheduling is not known")
+            moveNext attribute typeof<IAsyncStateMachine> Follow
+            true
+        else
+            if attribute.AttributeType = typeof<IteratorStateMachineAttribute> then
+                moveNext attribute typeof<System.Collections.IEnumerator> Deferred
+            false)
+
+let private look (method: MethodBase) values result tell bodyVisit =
+    let arguments = if method.IsStatic then values else List.tail values
+    match effect method arguments with
     | Some why -> tell (Effect why)
-    | None when not (isNull method.DeclaringType) && (isKnownPure method || knownWithValues method values) -> ()
+    | None when workDescription method -> ()
     | None ->
-        match unread method with
-        | Some why -> tell (Unread why)
-        | None ->
-            let machine =
-                method.GetCustomAttributesData()
-                |> Seq.tryFind (fun attribute -> attribute.AttributeType = typeof<AsyncStateMachineAttribute>)
-            match machine with
-            | Some attribute ->
-                tell (Unread "starts an async state machine; its scheduling is not known")
-                let kind = attribute.ConstructorArguments[0].Value :?> Type
-                let moveNext = kind.GetInterfaceMap(typeof<IAsyncStateMachine>).TargetMethods
-                moveNext |> Array.tryFind (fun target -> target.Name.EndsWith "MoveNext")
-                |> Option.iter (fun target -> tell (Follow(target, [ Local(Some target.DeclaringType) ])))
+        match moduleInitializer method.Module with
+        | Ok(Some start) when start <> method -> bodyVisit (Follow(start, []))
+        | Error why -> bodyVisit (Unread why)
+        | _ -> ()
+        if not (isTypeInitializer method) then initializes method.DeclaringType bodyVisit
+        if not (isNull method.DeclaringType) && (isKnownPure method || knownWithValues method values) then ()
+        else
+            match unread method with
+            | Some why -> bodyVisit (Unread why)
+            | None when stateMachine method bodyVisit -> ()
             | None ->
                 match method.GetMethodBody() with
-                | null -> tell (Unread "has no .NET code to read")
-                | body -> scan method values body tell
+                | null -> bodyVisit (Unread "has no .NET code to read")
+                | body -> scan method values body result bodyVisit
 
-/// The shortest path to an effect takes precedence over the shortest path to unread code.
-let inspect (method: MethodBase) =
-    let waiting = Queue<MethodBase * Value list * string list * bool>()
-    let seen = HashSet<MethodBase * Value list * bool>()
-    let enqueue target values path tentative =
-        if seen.Add(target, values, tentative) then waiting.Enqueue(target, values, path, tentative)
-    let mutable effect = None
+type private Evidence = { Framework: bool; Tentative: bool; Deferred: bool; Initializer: bool }
+
+let private returnType (memberInfo: MethodBase) =
+    match memberInfo with
+    | :? MethodInfo as method -> Some method.ReturnType
+    | _ -> None
+
+type private Walk() =
+    let waiting = Queue<MethodBase * Value list * string list * Evidence * Type option>()
+    let seen = HashSet<MethodBase * Value list * Evidence * Type option>()
+    let mutable accusation = None
     let mutable unknown = None
-    let remember path why =
-        if unknown |> Option.forall (fun (before, _) -> List.length path < List.length before) then
-            unknown <- Some(path, why)
-    let cannotRead path (problem: exn) =
-        remember path $"could not read .NET code ({problem.GetType().Name})"
+
+    member _.Queue = waiting
+    member _.HasEffect = accusation.IsSome
+    member _.Enqueue target values path evidence result =
+        if seen.Add(target, values, evidence, result) then waiting.Enqueue(target, values, path, evidence, result)
+
+    member _.Unknown path evidence priority why =
+        let why = if evidence.Deferred then $"in a function that it makes: {why}" else why
+        let rank = priority, List.length path
+        if unknown |> Option.forall (fun (before, _, _) -> rank < before) then unknown <- Some(rank, path, why)
+
+    member this.Tell path evidence visit =
+        match visit with
+        | Follow(next, values) -> this.Enqueue next values path evidence None
+        | Deferred(next, values) -> this.Enqueue next values path { evidence with Deferred = true } (returnType next)
+        | CheckResult(next, values, kind) -> this.Enqueue next values path evidence (Some kind)
+        | TentativePath nested -> this.Tell path { evidence with Tentative = true } nested
+        | Unread why -> this.Unknown path evidence 1 why
+        | Unresolved(target, why) -> this.Unknown (nameOf target :: path) evidence 1 why
+        | Effect why when evidence.Deferred -> this.Unknown path evidence (if evidence.Initializer then 1 else 0) why
+        | Effect why when evidence.Framework -> this.Unknown path evidence 1 $"inside .NET: {why}"
+        | Effect why when evidence.Tentative ->
+            this.Unknown path evidence 1 $"exception path to a possible effect is not known: {why}"
+        | Effect why -> if accusation.IsNone then accusation <- Some(path, why)
+
+    member _.Answer =
+        match accusation, unknown with
+        | Some(path, why), _ -> Answer.NotPure(List.rev path, why)
+        | None, Some(_, path, why) -> Answer.NotKnown(List.rev path, why)
+        | _ -> Answer.Pure
+
+/// The shortest path to a witnessed effect takes precedence over any uncertainty.
+let inspect (method: MethodBase) =
+    let walk = Walk()
+    let immediate = { Framework = false; Tentative = false; Deferred = false; Initializer = false }
+    let cannotRead path evidence (problem: exn) =
+        walk.Unknown path evidence 1 $"could not read .NET code ({problem.GetType().Name})"
     try
         let target = if method.IsVirtual then dispatch method (Argument(exact method.DeclaringType)) else Some method
         match target with
-        | Some target -> enqueue target (supplied target) [] false
-        | None -> remember [ nameOf method ] "target depends on an object of unknown class"
+        | Some target ->
+            let values = supplied target
+            let values =
+                if target.IsConstructor && not target.IsStatic then Local(Some target.DeclaringType) :: List.tail values
+                else values
+            walk.Enqueue target values [] immediate (returnType target)
+        | None -> walk.Unknown [ nameOf method ] immediate 1 "target depends on an object of unknown class"
     with
     | :? OutOfMemoryException -> reraise ()
-    | problem -> cannotRead [ nameOf method ] problem
+    | problem -> cannotRead [ nameOf method ] immediate problem
     let mutable examined = 0
-    while effect.IsNone && waiting.Count > 0 && examined < 1000 do
+    while not walk.HasEffect && walk.Queue.Count > 0 && examined < 1000 do
         examined <- examined + 1
-        let current, values, callers, tentative = waiting.Dequeue()
+        let current, values, callers, evidence, result = walk.Queue.Dequeue()
         let path = nameOf current :: callers
-        let rec tell tentative = function
-            | Follow(next, values) -> enqueue next values path tentative
-            | Effect why when tentative -> remember path $"exception path to a possible effect is not known: {why}"
-            | Effect why -> if effect.IsNone then effect <- Some(path, why)
-            | Unread why -> remember path why
-            | Unresolved(target, why) -> remember (nameOf target :: path) why
-            | TentativePath visit -> tell true visit
-        try look current values (tell tentative)
+        try
+            let body =
+                { evidence with
+                    Framework = evidence.Framework || PurityEffects.isFramework current.Module.Assembly
+                    Initializer = evidence.Initializer || isTypeInitializer current }
+            look current values result (walk.Tell path evidence) (walk.Tell path body)
         with
         | :? OutOfMemoryException -> reraise ()
-        | problem -> cannotRead path problem
-    if waiting.Count > 0 && effect.IsNone then
-        let next, _, callers, _ = waiting.Peek()
-        remember (nameOf next :: callers) "calls more methods than can be read"
-    match effect, unknown with
-    | Some(path, why), _ -> Answer.NotPure(List.rev path, why)
-    | None, Some(path, why) -> Answer.NotKnown(List.rev path, why)
-    | _ -> Answer.Pure
+        | problem -> cannotRead path evidence problem
+    if walk.Queue.Count > 0 && not walk.HasEffect then
+        let next, _, callers, evidence, _ = walk.Queue.Peek()
+        walk.Unknown (nameOf next :: callers) evidence 1 "calls more methods than can be read"
+    walk.Answer

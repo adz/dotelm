@@ -13,6 +13,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using System.Net.Http;
+using DotElm;
+using Work = DotElm.Core.Work;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -73,6 +75,90 @@ public static class Singleton
     static ImmutableBase Value;
     static Singleton() { Value = new Immutable(42); }
     public static int Read() => Value.Read();
+}
+public static class Probe
+{
+    public static Func<long> LaterFunction() => () => DateTime.UtcNow.Ticks;
+    public static Func<long> GenericCallback<T>() => () => DateTime.UtcNow.Ticks;
+    public static Func<long> MethodGroup() => GroupedClock;
+    static long GroupedClock() => DateTime.UtcNow.Ticks;
+    public static Lazy<long> LaterLazy() => new Lazy<long>(() => DateTime.UtcNow.Ticks);
+    public static IPrice LaterObject() => new Dated();
+    public static IEnumerable<long> LaterSelect() =>
+        System.Linq.Enumerable.Select(new[] { 1 }, number => DateTime.UtcNow.Ticks);
+    public static IEnumerable<long> LaterYield() { yield return DateTime.UtcNow.Ticks; }
+    public static Func<long> Captured(long offset) => () => DateTime.UtcNow.Ticks + offset;
+    sealed class ElmCallback(Func<long> run) : Fn<Unit, long>
+    {
+        public override long Call(Unit unit) => run();
+    }
+    public static Fn<Unit, long> ElmFunction(long offset) => new ElmCallback(() => DateTime.UtcNow.Ticks + offset);
+    public sealed class Holder { public Func<long> Run; }
+    public static Holder Stored(long offset) => new Holder { Run = () => DateTime.UtcNow.Ticks + offset };
+    public static int TextHash() => "abc".GetHashCode();
+    public static int CombinedHash() => HashCode.Combine(1, 2);
+    public static int Processors() => Environment.ProcessorCount;
+    public static string FullPath() => Path.GetFullPath("a");
+    public static string TempPath() => Path.GetTempPath();
+    public static DateTime LocalTime() => new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc).ToLocalTime();
+    public static string SystemName() => RuntimeInformation.OSDescription;
+    public static long Memory() => GC.GetTotalMemory(false);
+    public static long SystemTime() => TimeProvider.System.GetUtcNow().Ticks;
+    public static string StackText() => Environment.StackTrace;
+    public static string NewLine() => Environment.NewLine;
+    public static int ObjectHash() => new object().GetHashCode();
+    public static int Hidden(int[] values) { var (alias, value) = (values, 1); alias[0] = value; return 1; }
+    public static byte[] Sha() => System.Security.Cryptography.SHA256.HashData(new byte[] { 1 });
+    public static bool Match() => System.Text.RegularExpressions.Regex.IsMatch("abc", "b+");
+    public static string Base64() => Convert.ToBase64String(new byte[] { 1 });
+    public static string Hex() => Convert.ToHexString(new byte[] { 1 });
+    public static string Build() => new StringBuilder().Append("a").Append('b').ToString();
+    public static int[] Sorted() { var values = new[] { 2, 1 }; Array.Sort(values); return values; }
+    public static bool Big() => System.Numerics.BigInteger.Parse("12", CultureInfo.InvariantCulture).IsEven;
+    public static string UriHost() => new Uri("http://a.b/c").Host;
+    public static int Json() => System.Text.Json.JsonDocument.Parse("[1]").RootElement.GetArrayLength();
+    public static string EnumText() => DayOfWeek.Monday.ToString();
+    public static Guid GuidParse() => Guid.Parse("00000000-0000-0000-0000-000000000000");
+    public static DateTime AddDays() => new DateTime(2020, 1, 1).AddDays(1);
+    public static string Upper() => "abc".ToUpperInvariant();
+    public static string Replace() => "abc".Replace("b", "c");
+    public static string Join() => string.Join(",", new[] { "a", "b" });
+    public static int Concurrent() => new System.Collections.Concurrent.ConcurrentDictionary<int, int>().Count;
+    public static decimal Rounded() => Math.Round(1.5m);
+    public static byte[] Bytes() => Encoding.UTF8.GetBytes("a");
+    public static string Xml() => System.Xml.Linq.XElement.Parse("<a/>").Name.LocalName;
+    public static IPrice PureObject() => new Quoted();
+    public static IPrice PureFromHelper() => MakeQuoted();
+    static IPrice MakeQuoted() => new Quoted();
+    public static IPrice DatedFromHelper() => MakeDated();
+    static IPrice MakeDated() => new Dated();
+    sealed class ForeignMaybe() : DotElm.Core.Maybe<long>(0)
+    {
+        public override bool Same(ElmValue other, Equality work) => DateTime.UtcNow.Ticks > 0;
+        public override void Show(Display output) { }
+    }
+    public static DotElm.Core.Maybe<long> ForeignCase() => new ForeignMaybe();
+    public static Func<int> PureFunction() => () => 42;
+    public static DotElm.Core.Task<string, long> WorkDescription(long offset) =>
+        Work.Now<string, long>(_ => DateTime.UtcNow.Ticks + offset);
+    public static DotElm.Core.Cmd<long> CommandDescription(DotElm.Core.Cmd<Unit> command, long offset) =>
+        DotElm.Core.Platform.Map(new ElmCallback(() => DateTime.UtcNow.Ticks + offset), command);
+    public static DotElm.Core.Sub<long> SubscriptionDescription(DotElm.Core.Sub<Unit> subscription, long offset) =>
+        DotElm.Core.Platform.Map(new ElmCallback(() => DateTime.UtcNow.Ticks + offset), subscription);
+    public static DotElm.Core.Task<string, long> EagerDescription() =>
+        Work.Now<string, long>(Capture(DateTime.UtcNow.Ticks));
+    static Func<DotElm.Core.World, long> Capture(long ticks) => _ => ticks;
+    public static IPrice UnknownResult(IPrice price) => price;
+    public static object ObjectOverride() => new DatedText();
+    sealed class DatedText { public override string ToString() => DateTime.UtcNow.Ticks.ToString(); }
+    public static bool TryParse(string text) => int.TryParse(text, out _);
+    public static string DateText(DateTime date) => date.ToString();
+    public static string UpperCurrent() => "abc".ToUpper();
+    public static int CompareOrdinal() => string.Compare("a", "b", StringComparison.Ordinal);
+    public static FileInfo FileDetails() => new FileInfo("a");
+    public static StreamReader OpenReader() => new StreamReader("a");
+    public static TimeZoneInfo LocalZone() => TimeZoneInfo.Local;
+    public static System.Diagnostics.Process ProcessInfo() => System.Diagnostics.Process.GetCurrentProcess();
 }
 public static class StaticTraps
 {
@@ -251,6 +337,121 @@ let private prices = lazy (
         |> Map.ofArray))
 
 let private check name = prices.Value[name]
+
+let private probes = lazy (
+    withAssembly fixture (fun assembly ->
+        assembly.GetType("Probe").GetMethods(BindingFlags.Public ||| BindingFlags.Static)
+        |> Array.map (fun method -> method.Name, Purity.inspect method)
+        |> Map.ofArray))
+
+[<Theory>]
+[<InlineData("LaterFunction")>]
+[<InlineData("LaterLazy")>]
+[<InlineData("LaterObject")>]
+[<InlineData("LaterSelect")>]
+[<InlineData("LaterYield")>]
+[<InlineData("Captured")>]
+[<InlineData("ElmFunction")>]
+[<InlineData("Stored")>]
+[<InlineData("TextHash")>]
+[<InlineData("CombinedHash")>]
+[<InlineData("Processors")>]
+[<InlineData("FullPath")>]
+[<InlineData("TempPath")>]
+[<InlineData("LocalTime")>]
+[<InlineData("SystemName")>]
+[<InlineData("Memory")>]
+[<InlineData("SystemTime")>]
+[<InlineData("StackText")>]
+[<InlineData("NewLine")>]
+[<InlineData("ObjectHash")>]
+[<InlineData("Hidden")>]
+let ``ambient or deferred work is not proved pure`` name =
+    Assert.NotEqual(Purity.Answer.Pure, probes.Value[name])
+
+[<Theory>]
+[<InlineData("Sha")>]
+[<InlineData("Match")>]
+[<InlineData("Base64")>]
+[<InlineData("Hex")>]
+[<InlineData("Build")>]
+[<InlineData("Sorted")>]
+[<InlineData("Big")>]
+[<InlineData("UriHost")>]
+[<InlineData("Json")>]
+[<InlineData("EnumText")>]
+[<InlineData("GuidParse")>]
+[<InlineData("AddDays")>]
+[<InlineData("Upper")>]
+[<InlineData("Replace")>]
+[<InlineData("Join")>]
+[<InlineData("Concurrent")>]
+[<InlineData("Rounded")>]
+[<InlineData("Bytes")>]
+[<InlineData("Xml")>]
+let ``framework implementation details are not evidence of effects`` name =
+    match probes.Value[name] with
+    | Purity.Answer.NotPure(path, why) -> failwith (Purity.describe path why)
+    | _ -> ()
+
+[<Theory>]
+[<InlineData("LaterFunction")>]
+[<InlineData("LaterLazy")>]
+[<InlineData("LaterObject")>]
+[<InlineData("LaterSelect")>]
+[<InlineData("LaterYield")>]
+[<InlineData("Captured")>]
+[<InlineData("ElmFunction")>]
+[<InlineData("Stored")>]
+[<InlineData("ObjectOverride")>]
+[<InlineData("GenericCallback")>]
+[<InlineData("MethodGroup")>]
+[<InlineData("DatedFromHelper")>]
+[<InlineData("ForeignCase")>]
+let ``effects that may happen later are unknown and name the path`` name =
+    match probes.Value[name] with
+    | Purity.Answer.NotKnown(path, why) ->
+        Assert.Equal("Probe." + name, List.head path)
+        Assert.Contains("DateTime.get_UtcNow", path)
+        Assert.Contains("in a function that it makes", why)
+    | other -> failwithf "%s: expected deferred work but found %A" name other
+
+[<Theory>]
+[<InlineData("PureObject")>]
+[<InlineData("PureFromHelper")>]
+[<InlineData("PureFunction")>]
+[<InlineData("WorkDescription")>]
+[<InlineData("CommandDescription")>]
+[<InlineData("SubscriptionDescription")>]
+let ``known pure callbacks and work descriptions stay pure`` name =
+    Assert.Equal(Purity.Answer.Pure, probes.Value[name])
+
+[<Theory>]
+[<InlineData("TryParse", "Int32.TryParse")>]
+[<InlineData("DateText", "DateTime.ToString")>]
+[<InlineData("UpperCurrent", "String.ToUpper")>]
+[<InlineData("TempPath", "Path.GetTempPath")>]
+[<InlineData("FileDetails", "FileInfo..ctor")>]
+[<InlineData("OpenReader", "StreamReader..ctor")>]
+[<InlineData("LocalZone", "TimeZoneInfo.get_Local")>]
+[<InlineData("ProcessInfo", "Process.GetCurrentProcess")>]
+[<InlineData("EagerDescription", "DateTime.get_UtcNow")>]
+let ``named effects are accused at the site that calls them`` name memberName =
+    match probes.Value[name] with
+    | Purity.Answer.NotPure(path, _) -> Assert.Equal<string list>([ "Probe." + name; memberName ], path)
+    | other -> failwithf "%s: expected an effect but found %A" name other
+
+[<Fact>]
+let ``a caller-supplied interface has no known implementation`` () =
+    match probes.Value["UnknownResult"] with
+    | Purity.Answer.NotKnown(_, why) -> Assert.Contains("exact class", why)
+    | other -> failwithf "expected an unknown implementation but found %A" other
+
+[<Fact>]
+let ``explicit ordinal comparison does not accuse the caller of using culture`` () =
+    match probes.Value["CompareOrdinal"] with
+    | Purity.Answer.NotPure(path, why) -> failwith (Purity.describe path why)
+    | _ -> ()
 
 [<Theory>]
 [<InlineData("Of", "Prices.Of → Prices.Load → File.ReadAllText", "uses files")>]
