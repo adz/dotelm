@@ -1,15 +1,15 @@
 ---
 id: TASK-1
 title: Close the prover gaps with derived elm/json code
-status: To Do
+status: In Progress
 assignee:
   - Duo
 created_date: '2026-12-29T12:04:22Z'
-updated_date: '2026-12-31T07:59:45Z'
+updated_date: '2026-12-31T08:48:19Z'
 field_updated_at:
-  status: '2026-12-29T13:23:47.582Z'
-  content: '2026-12-31T07:26:30.687Z'
+  status: '2026-12-31T08:48:19.906Z'
   assignee: '2026-12-31T07:59:45.948Z'
+  content: '2026-12-31T07:26:30.687Z'
 labels:
   - prover
   - json
@@ -26,6 +26,9 @@ workflow_history:
     status: To Do
   - at: '2026-12-29T14:27:53Z'
     checked: {ac: [2]}
+  - at: '2026-12-31T08:48:19Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
