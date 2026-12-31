@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - X13
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T08:53:00Z'
+updated_date: '2026-12-31T08:54:27Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T07:59:43.696Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T08:53:00.313Z'
+  content: '2026-12-31T08:54:27.835Z'
 labels:
   - language
   - native
@@ -123,4 +123,24 @@ Asked 2026-12-31T08:53:00Z
 > ```
 >
 > An import names one class or module, with `as`, as in Elm. The full name works without an import too.
+
+### Q5
+
+Asked 2026-12-31T08:54:27Z
+
+> This replaces question 4: the import now names the platform. Is this how foreign functions should look? Recommended: yes.
+>
+> ```elm
+> import dotnet System.Math as Math
+> import c "math.h" as CMath
+>
+>
+> squareRoot : Float -> Float
+> squareRoot =
+>     pure
+>     foreign Math.Sqrt
+>     foreign CMath.sqrt
+> ```
+>
+> One line for each platform that the function supports. The compiler takes the line of the platform it builds for. A program that uses a function without such a line is refused, and the error names the function and the platform. Every foreign name comes from an import. .NET is built first, and C later.
 <!-- SECTION:QUESTIONS:END -->
