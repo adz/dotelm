@@ -4,9 +4,9 @@ title: fuzzy on a rule that is tested and not proved yet
 status: To Do
 assignee: []
 created_date: '2026-12-31T05:28:01Z'
-updated_date: '2026-12-31T05:28:02Z'
+updated_date: '2026-12-31T05:28:42Z'
 field_updated_at:
-  content: '2026-12-31T05:28:02.536Z'
+  content: '2026-12-31T05:28:42.764Z'
 labels:
   - owner-decides
   - prover
@@ -27,15 +27,16 @@ A rule that is not proved yet can be released with an entry in release-exception
 
 ```elm
 insert value tree =
-    fuzzy { count = 5000, size = 30 }
-    ensures isSorted result
+    ensures count result <= count tree + 1
+    fuzzy { count = 5000, size = 30 } ensures isSorted result
     ...
 ```
 
-- It stands before an `ensures`, or on a rule in checks/. The count and the size can be left out.
+- It is a word on one `ensures`, or on one rule in checks/. The count and the size can be left out.
+- Each condition is judged alone. The others beside it still have to be proved, and each `fuzzy` one has an entry of its own, such as `Bst.insert/ensures2`.
 - The proof always comes first. `fuzzy` only changes the samples that run when none is found: today 64 cases, up to 4,096 for lists and trees with at most 3 items or constructors, in 2 seconds.
 - It never lifts the release gate. The rule still needs its entry with a reason, as now. A rule that fails or is refused can have neither.
-- When a full check proves the rule, `fuzzy` is an error that says to remove it. An entry for a proved rule stops a release already.
+- When a full check proves the rule, `fuzzy` on that one is an error that says to remove it. An entry for a proved rule stops a release already.
 - A rule means the same in every folder. Bool functions exposed in tests/ stay rules, for which samples are not enough.
 - What can never be proved, such as effects outside, is a `fuzz` or `Simulate` test in tests/.
 - Values come from the types of the arguments, as now. Cases that break a `requires` or an `invariant` do not count, and the answer says how many did.
@@ -82,4 +83,16 @@ Asked 2026-12-31T05:28:02Z
 Asked 2026-12-31T05:28:02Z
 
 > Should `fuzzy` do without generators of your own? Recommended: yes. Where the values from the types are not good enough, write a `fuzz` test, which has them.
+
+### Q5
+
+Asked 2026-12-31T05:28:42Z
+
+> When several conditions of a function are not proved, is `fuzzy` written on each of them, or once around a block? Recommended: on each. Then taking it away from one that is proved changes one line, and a condition that is added later is not covered unseen.
+
+### Q6
+
+Asked 2026-12-31T05:28:42Z
+
+> May `fuzzy` stand on an `invariant`? Each function that gives the type has to keep it, so the word there would count for all of them. Recommended: no. The entry alone names the one function that is not proved, such as `Bst.insert/Tree.invariant1`.
 <!-- SECTION:QUESTIONS:END -->
