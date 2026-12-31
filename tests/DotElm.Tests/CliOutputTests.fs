@@ -354,3 +354,18 @@ let ``cases that are sent together stop when their time is over, but one always 
         time <- time + 500L
         None
     Assert.Equal(1, (RuleRuns.runBatch (fun () -> time) stopped [| 1; 2 |]).Ran)
+
+/// Alone, because every other program that starts now makes the same file.
+[<Fact>]
+let ``what is made once leaves no mark of who makes it`` () =
+    let made = Path.GetDirectoryName(Libraries.quickCompiler.Force())
+    let marks () = Directory.GetFiles(made, "*.making")
+    // An older version left them.
+    marks () |> Array.iter File.Delete
+    let provided = Directory.GetFiles(made, "provided-*")
+    Assert.NotEmpty provided
+    provided |> Array.iter File.Delete
+    let prepare _ = Native.prepared |> Host.run |> Result.defaultWith failwith
+    Assert.Single(Array.Parallel.map prepare [| 1..8 |] |> Array.distinct) |> ignore
+    Assert.Single(Directory.GetFiles(made, "provided-*")) |> ignore
+    Assert.Empty(marks ())

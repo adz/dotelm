@@ -274,10 +274,16 @@ let private openAlone (path: string) : Flow<Host, string, FileStream> =
 let private madeOnce program (make: Flow<Host, string, unit>) : Flow<Host, string, string> = flow {
     let! there = FileSystem.fileExists program |> Flow.mapError string
     if not there then
+        let mark = program + ".making"
         do! FileSystem.createDirectory (Path.GetDirectoryName program) |> Flow.mapError string
-        use! _ = openAlone (program + ".making")
-        let! there = FileSystem.fileExists program |> Flow.mapError string
-        if not there then do! make
+        let alone = flow {
+            use! _ = openAlone mark
+            let! there = FileSystem.fileExists program |> Flow.mapError string
+            if not there then do! make
+        }
+        do! alone
+        // Who waited may have it open now, and has nothing to make any more. On Windows it goes with the last of them.
+        do! FileSystem.deleteFile mark |> Flow.recover (fun _ -> Flow.succeed ())
     return program
 }
 
