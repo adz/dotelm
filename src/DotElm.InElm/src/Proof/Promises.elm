@@ -857,7 +857,15 @@ quoteCall pathOf prepared result =
             result
 
         Just conditions ->
-            { result | found = result.found ++ "; condition " ++ (conditions |> List.map one |> String.join "; ") }
+            { result
+                | found = result.found ++ "; condition " ++ (conditions |> List.map one |> String.join "; ")
+                , hint =
+                    if result.verdict == Model.Proved then
+                        result.hint
+
+                    else
+                        Dict.get (typeName result.property) prepared.hints |> Maybe.withDefault result.hint
+            }
 
 
 settle : Contracts.Prepared -> Proofs -> List Model.Answer -> Asking (List Model.Answer)

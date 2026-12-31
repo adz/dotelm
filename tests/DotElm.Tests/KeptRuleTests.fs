@@ -726,6 +726,32 @@ let ``a Dict of a type with a rule is read and written`` () =
         answer.Verdict <> Checks.Verdict.Proved && not (answer.Property.Name.StartsWith "wrong")
     Assert.Empty(report.Answers |> List.filter isOpen |> List.map (fun answer -> answer.Property.Name))
 
+/// Nothing is asked where a program is started, so its functions are asked about any flags.
+[<Fact>]
+let ``the flags of a program keep no rule`` () =
+    let report, right, wrong = judged [ "Flags" ]
+    Assert.Equal((4, 21), (right, wrong))
+    // Where no type with a rule is near the flags there is nothing to ask.
+    Assert.Empty([ "plainTested"; "plainInPlace"; "plainStart" ] |> List.collect (fun name -> answersFor name report))
+    for name in [ "wrongPlain"; "wrongLambda"; "wrongNamed"; "wrongHeld" ] do
+        let hints =
+            answersFor name report
+            |> List.filter (fun answer -> answer.Verdict <> Checks.Verdict.Proved)
+            |> List.map (fun answer -> answer.Diagnostic.Hint)
+        Assert.All(hints, (fun hint -> Assert.StartsWith("The flags come from outside", hint)))
+
+/// The model and the messages are asked for a rule where they are made, or else where they are used.
+[<Fact>]
+let ``what a program holds keeps the rules that its signature names`` () =
+    let report, right, wrong = judged [ "Programs" ]
+    Assert.Equal((6, 12), (right, wrong))
+    for name in [ "wrongPlainModel"; "wrongUnsignedModel"; "wrongNewsUnsigned" ] do
+        let hints =
+            answersFor name report
+            |> List.filter (fun answer -> answer.Verdict <> Checks.Verdict.Proved)
+            |> List.map (fun answer -> answer.Diagnostic.Hint)
+        Assert.All(hints, (fun hint -> Assert.Contains("the signature of the program", hint)))
+
 let private moreAppCases =
     """
 wrongLoad : Cmd Msg

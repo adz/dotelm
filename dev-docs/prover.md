@@ -55,6 +55,11 @@ the rule too (`Taking` in `RulePlaces`). `Contracts` leaves out exactly the uses
 `Kept` asks what is owed for them. Anything else stays with `Contracts`. It asks for every value, or for the items when
 the function that is called gives nothing but the items of a list, or the keys and values of a `Dict` (`eachItem`).
 
+A running program gives `update` and `view` only what its other functions made. When the signature of the program names
+the type, `Kept` asks where that is made, and `Contracts` asks nothing more of the function (`collectHandedUses`).
+Otherwise it asks for every value, and always for the flags. The type of the function that makes the program, such as
+`Platform.worker`, says which arguments are flags, model and messages.
+
 A counterexample is only told after the compiled program failed with those very values. When it does not fail, the
 answer is unknown and says that the prover is wrong. A rule that relies on what untested .NET code returns is refused
 without running it. `ForeignModel` reads the solver's inputs and results that the violation depends on, omitting calls

@@ -3,7 +3,9 @@ module Proof.Wording exposing
     , bounded
     , diagnostic
     , finish
+    , flagsHint
     , incompleteAnswer
+    , programHint
     , quoted
     , reasonText
     , standingAlone
@@ -82,6 +84,22 @@ diagnostic owner site name verdict reason before =
         , found = word ++ ": " ++ reason
         , hint = hint
     }
+
+
+{-| The flags of a program are what it is given when it starts.
+-}
+flagsHint : String
+flagsHint =
+    "The flags come from outside, where nothing checks a rule. Give them a type without one, such as a Json value, "
+        ++ "and read or test them in init."
+
+
+{-| The other values that a program gives to its functions are its model and its messages.
+-}
+programHint : String
+programHint =
+    "Nothing asks whether what this program holds keeps the rule. Say the type in the signature of the program, "
+        ++ "as in Program () Model Msg, and it is asked where it is made."
 
 
 refutedHint : String

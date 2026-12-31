@@ -1,12 +1,13 @@
 ---
 id: TASK-133
 title: The flags of a program are asked for the rule of a type
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-31T06:19:50Z'
-updated_date: '2026-12-31T06:42:57Z'
+updated_date: '2026-12-31T07:11:08Z'
 field_updated_at:
-  status: '2026-12-31T06:42:57.070Z'
+  status: '2026-12-31T07:11:08.654Z'
+  content: '2026-12-31T07:11:08.654Z'
 labels:
   - prover
 milestone: m-3
@@ -22,6 +23,10 @@ workflow_history:
   - at: '2026-12-31T06:42:57Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-31T07:11:08Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -34,8 +39,22 @@ Found while trying wrong programs for TASK-127. Flags from outside are the same 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A program whose init takes a type with a rule, while its type gives the flags as a plain record, is refused
-- [ ] #2 The same is refused when the type of the program names the ruled type, and when the ruled type is inside a list, a record or a custom type of the flags
-- [ ] #3 A program that reads its flags with a derived reader, or takes a plain record and checks it, is accepted
-- [ ] #4 The refusal says that flags come from outside, and what to do
+- [x] #1 A program whose init takes a type with a rule, while its type gives the flags as a plain record, is refused
+- [x] #2 The same is refused when the type of the program names the ruled type, and when the ruled type is inside a list, a record or a custom type of the flags
+- [x] #3 A program that reads its flags with a derived reader, or takes a plain record and checks it, is accepted
+- [x] #4 The refusal says that flags come from outside, and what to do
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The flags of a program keep no rule now, whatever its type says:
+
+- What `init` needs of them is asked for every value, also through a lambda, a partial call, `>>`, a `let` or a function of your own that makes the program.
+- A program whose type names the ruled type as its flags, or a type that holds it, is refused.
+- The answer says that flags come from outside, and to read or test them in `init`.
+
+The same gap was there for the model and the messages: `Program () { name : String, count : Int } Msg` with `update : Msg -> Line -> ..` was proved, and so was a program without a signature. Now the rule is asked where the value is made when the signature names the type, and for every value otherwise.
+
+33 wrong programs are refused and 9 right ones pass, in `Flags.elm` and `Programs.elm`.
+<!-- SECTION:FINAL_SUMMARY:END -->

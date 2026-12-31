@@ -4,7 +4,7 @@ module Proof.Contracts exposing (Prepared, hasContracts, prepare, references)
 -}
 
 import Array
-import Checked exposing (GlobalName, ModuleId, Type(..), TypeName, VariableInfo, typeName)
+import Checked exposing (GlobalName, ModuleId, Rule(..), Type(..), TypeName, VariableInfo, typeName)
 import Core
     exposing
         ( Binding(..)
@@ -22,6 +22,7 @@ import Dict exposing (Dict)
 import Inlining
 import Proof.Handed as Handed
 import Proof.Model as Model exposing (Contract, Modules)
+import Proof.Wording as Wording
 import Set exposing (Set)
 import Syntax exposing (ConditionKind(..), Range(..))
 import Types
@@ -37,23 +38,29 @@ type alias Prepared =
     , depends : Dict TypeName (Set TypeName)
     , premises : Dict TypeName Expr
     , locations : Dict TypeName (List Condition)
+    , hints : Dict TypeName String
     }
 
 
-{-| `handed` are the functions that the inspected definition hands on, about which `Kept` asks.
+{-| `handed` are the functions that the inspected definition hands on, about which `Kept` asks. `asked` are the rules
+that the signature of the definition has for its result, by the site where it is made: `Kept` asks for them there.
 -}
 type alias State =
     { prepared : Prepared
     , nextLocal : Int
     , handed : Set Handed.Use
+    , asked : Dict Int (List Rule)
     }
 
 
+{-| `hint` says what to do when it is about something that a program gives to its functions.
+-}
 type alias CallUse =
     { contract : Contract
     , site : Int
     , parameters : List Parameter
     , check : Expr
+    , hint : Maybe String
     }
 
 
@@ -941,6 +948,7 @@ requiredCalls state site contracts given arguments =
                     , site = site
                     , parameters = remaining
                     , check = check
+                    , hint = Nothing
                     }
             in
             ( [ use ], next )
@@ -1093,83 +1101,272 @@ collectCallUses byFunction site flatHead flatArguments state =
                     collectItemUses byFunction site walk afterHead
 
                 Nothing ->
-                    if makesProgram flatHead then
-                        mapState (collectHandedUses byFunction Set.empty) flatArguments afterHead
-                            |> Tuple.mapFirst List.concat
+                    case programArguments afterHead site flatHead of
+                        Just kinds ->
+                            mapState (\( kind, argument ) -> collectHandedUses byFunction kind Dict.empty argument)
+                                (List.map2 Tuple.pair kinds flatArguments)
+                                afterHead
+                                |> Tuple.mapFirst List.concat
 
-                    else
-                        mapState (collectUses byFunction) flatArguments afterHead
-                            |> Tuple.mapFirst List.concat
+                        Nothing ->
+                            mapState (collectUses byFunction) flatArguments afterHead
+                                |> Tuple.mapFirst List.concat
     in
     ( fromHead ++ fromArguments, afterArguments )
 
 
-makesProgram : Expr -> Bool
-makesProgram head =
-    case Types.split (typeOf head) of
-        ( _, Checked.Named { home, name } _ ) ->
-            name == "Program" && home.name == [ "Platform" ]
+{-| What is known of a value that a program gives to its functions: the rules that are asked where it is made. Without
+one that is needed, `hint` says what to do.
+-}
+type alias Given =
+    { rules : List Rule, hint : String }
+
+
+{-| The type of an argument of the function that makes a program, with what is known of the values of its variables.
+-}
+type alias Handing =
+    { kind : Type, known : Type -> Given }
+
+
+{-| A running program gives `update` and `view` only what `init` and `update` made. The signature of the definition with
+the program can name the types of the model and the messages, and then they are asked where they are made. Nobody asks
+about the flags, which come from outside.
+-}
+programArguments : State -> Int -> Expr -> Maybe (List Handing)
+programArguments state site head =
+    let
+        asked =
+            Dict.get site state.asked |> Maybe.withDefault []
+
+        ofArgument index =
+            asked
+                |> List.filterMap
+                    (\rule ->
+                        case rule of
+                            InArgument at inner ->
+                                if at == index then
+                                    Just inner
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+                    )
+
+        fact index =
+            if index == 0 then
+                { rules = [], hint = Wording.flagsHint }
+
+            else
+                { rules = ofArgument index, hint = Wording.programHint }
+
+        known arguments one =
+            arguments
+                |> List.indexedMap (\index argument -> ( argument == one && isVariable one, fact index ))
+                |> List.filter Tuple.first
+                |> List.head
+                |> Maybe.map Tuple.second
+                |> Maybe.withDefault { rules = [], hint = Wording.programHint }
+    in
+    case formOf head of
+        Global { home, name } _ ->
+            case definitionOf state home name |> Maybe.map (.body >> typeOf >> Types.split) of
+                Just ( kinds, Checked.Named made arguments ) ->
+                    if made.name == "Program" && made.home.name == [ "Platform" ] then
+                        kinds
+                            |> List.map (\kind -> { kind = kind, known = known arguments })
+                            |> Just
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+isVariable : Type -> Bool
+isVariable kind =
+    case kind of
+        Checked.Variable _ ->
+            True
 
         _ ->
             False
 
 
-{-| A running program gives `update` and `view` only what `init` and `update` made, and those are asked whether what
-they make is right. So nothing more is asked here for a record that keeps its invariants because a signature names it.
-`given` are the names of what the program gives.
+{-| The uses in a function that is given to a program. Nothing is asked about a rule that a signature names when it is
+asked where the program gets the value. `given` are the names of what the program gives.
 -}
 collectHandedUses :
     Dict TypeName (List Contract)
-    -> Set Int
+    -> Handing
+    -> Dict Int Given
     -> Expr
     -> State
     -> ( List CallUse, State )
-collectHandedUses byFunction given item state =
+collectHandedUses byFunction { kind, known } given item state =
     let
-        isGiven one =
-            case formOf one of
-                Local local _ ->
-                    Set.member local given
-
-                _ ->
-                    False
-
         isWritten { contract } =
             contract.preconditions |> List.any (.isFromName >> not)
 
-        withoutNamed =
-            collectUses byFunction item state |> Tuple.mapFirst (List.filter isWritten)
-
         inParts parts =
-            mapState (collectHandedUses byFunction given) parts state |> Tuple.mapFirst List.concat
+            mapState
+                (\( partKind, part ) -> collectHandedUses byFunction { kind = partKind, known = known } given part)
+                parts
+                state
+                |> Tuple.mapFirst List.concat
+
+        kindOfField label =
+            case kind of
+                Checked.Record fields _ ->
+                    Dict.get label fields |> Maybe.withDefault kind
+
+                _ ->
+                    kind
     in
     case formOf item of
-        Global _ _ ->
-            withoutNamed
-
-        Apply (Expr _ _ (Global _ _)) arguments ->
-            if List.all isGiven arguments then
-                withoutNamed
-
-            else
-                collectUses byFunction item state
-
         Lambda parameters body ->
-            collectHandedUses byFunction (parameters |> List.map .local |> Set.fromList |> Set.union given) body state
-                |> Tuple.mapFirst
-                    (List.map (\use -> { use | parameters = parameters ++ use.parameters }))
+            let
+                named =
+                    List.map2 (\{ local } input -> ( local, known input )) parameters (argumentsOf kind)
+
+                hintFor use =
+                    named
+                        |> List.filter (\( local, _ ) -> mentionsLocal local use.check)
+                        |> List.head
+                        |> Maybe.map (Tuple.second >> .hint)
+
+                finished use =
+                    { use
+                        | parameters = parameters ++ use.parameters
+                        , hint = use.hint |> Maybe.map Just |> Maybe.withDefault (hintFor use)
+                    }
+            in
+            collectHandedUses byFunction
+                { kind = dropArguments (List.length parameters) kind, known = known }
+                (Dict.union (Dict.fromList named) given)
+                body
+                state
+                |> Tuple.mapFirst (List.map finished)
 
         Core.Record fields ->
-            inParts (List.map Tuple.second fields)
+            inParts (List.map (Tuple.mapFirst kindOfField) fields)
 
         ListOf items ->
-            inParts items
+            inParts (List.map (Tuple.pair kind) items)
 
         Core.Tuple items ->
-            inParts items
+            inParts (List.map (Tuple.pair kind) items)
 
         _ ->
-            collectUses byFunction item state
+            let
+                ( head, arguments ) =
+                    flattenApplication item []
+
+                factOf argument =
+                    case formOf argument of
+                        Local local _ ->
+                            Dict.get local given
+
+                        _ ->
+                            Nothing
+
+                facts =
+                    List.map factOf arguments ++ List.map (known >> Just) (argumentsOf kind)
+
+                isAsked rules fact =
+                    List.all (\rule -> fact |> Maybe.map (.rules >> List.member rule) |> Maybe.withDefault False) rules
+
+                unasked =
+                    List.map2 Tuple.pair (takenBy state head) facts
+                        |> List.filter (\( rules, fact ) -> not (isAsked rules fact))
+                        |> List.map Tuple.second
+
+                hint =
+                    unasked |> List.filterMap (Maybe.map .hint) |> List.head
+
+                isOnlyGiven =
+                    List.all (factOf >> (/=) Nothing) arguments
+
+                ( uses, after ) =
+                    collectUses byFunction item state
+            in
+            if isOnlyGiven && isGlobal head && List.isEmpty unasked then
+                ( List.filter isWritten uses, after )
+
+            else
+                ( List.map (\use -> { use | hint = hint }) uses, after )
+
+
+isGlobal : Expr -> Bool
+isGlobal item =
+    case formOf item of
+        Global _ _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| The rules that the signature of a function has for each of its arguments.
+-}
+takenBy : State -> Expr -> List (List Rule)
+takenBy { prepared } item =
+    case formOf item of
+        Global name _ ->
+            Dict.get (moduleKey name.home) prepared.modules
+                |> Maybe.andThen (.signatures >> Dict.get (typeName name))
+                |> Maybe.map .takes
+                |> Maybe.withDefault []
+
+        _ ->
+            []
+
+
+{-| The rules of the result of a definition, at each site where the result is made.
+-}
+askedOf : State -> Definition -> Dict Int (List Rule)
+askedOf { prepared } { name, body } =
+    let
+        made count ((Expr _ _ form) as item) =
+            case form of
+                Lambda parameters inner ->
+                    if List.length parameters <= count then
+                        made (count - List.length parameters) inner
+
+                    else
+                        []
+
+                If _ yes no ->
+                    made count yes ++ made count no
+
+                Let _ inner ->
+                    made count inner
+
+                Match _ _ branches ->
+                    List.concatMap (\(Branch _ inner) -> made count inner) branches
+
+                _ ->
+                    if count == 0 then
+                        [ siteOf item ]
+
+                    else
+                        []
+    in
+    case Dict.get (moduleKey name.home) prepared.modules |> Maybe.andThen (.signatures >> Dict.get (typeName name)) of
+        Just { takes, gives } ->
+            if List.isEmpty gives then
+                Dict.empty
+
+            else
+                made (List.length takes) body |> List.map (\site -> ( site, gives )) |> Dict.fromList
+
+        Nothing ->
+            Dict.empty
 
 
 {-| `given` are the lists that the first arguments of the function come from.
@@ -1813,7 +2010,10 @@ inspectAll inspecting definitions state =
             else
                 let
                     ( found, afterFound ) =
-                        { state | handed = Dict.get key inspecting.handed |> Maybe.withDefault Set.empty }
+                        { state
+                            | handed = Dict.get key inspecting.handed |> Maybe.withDefault Set.empty
+                            , asked = askedOf state definition
+                        }
                             |> inspectDefinition inspecting.byFunction inspecting.owners definition
 
                     ( more, final ) =
@@ -1951,7 +2151,8 @@ emitOneCall caller index obligation current =
             emitState True definition current
     in
     { afterEmit
-        | locations =
+        | hints = Dict.update (typeName name) (\_ -> usage.hint) afterEmit.hints
+        , locations =
             Dict.insert (typeName name) usage.contract.preconditions afterEmit.locations
         , depends =
             Dict.insert (typeName name)
@@ -2056,9 +2257,11 @@ initialState modules =
         , depends = Dict.empty
         , premises = Dict.empty
         , locations = Dict.empty
+        , hints = Dict.empty
         }
     , nextLocal = 2000000
     , handed = Set.empty
+    , asked = Dict.empty
     }
 
 

@@ -511,7 +511,10 @@ It is found in more than the name itself:
 - A signature that says `Model` therefore keeps the rule of every `Account` in it. Messages say which one is wrong:
   `Account.invariant1 of result.accounts`.
 - What a `Program` gives its callbacks comes from the first model, later models and messages. The check asks what
-  those callbacks make together, so a callback can count on the rules of the model and messages that it receives.
+  those callbacks make together, so a callback can count on the rules of the model and messages that it receives. That
+  holds when the signature of the program names their types, as `Program () Model Msg` does.
+- The flags of a `Program` come from outside, where nothing checks a rule. So a `Program Account Model Msg` is refused,
+  and so is an `init` that takes an `Account`. Take a plain record or a Json value, and test or read it in `init`.
 - A named result payload, such as `Account` in `Decoder Account` or `Task String Account`, is checked where it is
   made. The check follows free type variables by position in calls to Elm and reviewed primitives, including
   through a callback and into the fields of a message. It uses a named callback's proved result rules only when

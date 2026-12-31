@@ -103,6 +103,7 @@ emptyPrepared modules =
     , depends = Dict.empty
     , premises = Dict.empty
     , locations = Dict.empty
+    , hints = Dict.empty
     }
 
 

@@ -72,6 +72,7 @@ type alias Problem =
 
 type Finding
     = CouldNotCheck Int String
+    | FromOutside Int
     | HandedOn ( TypeName, Int )
     | SmallInputs Int
     | PossibleFailure Int Mark String
@@ -498,6 +499,7 @@ requestsOf context texts position subject rules =
 
                 one number =
                     missing context { known = Set.empty, checkingCases = False } False subject rule number
+                        |> Maybe.map (\found -> { found | isOfFlags = isOfFlags subject found.mark.path })
                         |> Maybe.map
                             (\found ->
                                 let
@@ -514,20 +516,25 @@ requestsOf context texts position subject rules =
 
 follows : Missing -> Bool
 follows found =
-    not found.isInCase && not (List.member Received found.mark.path)
+    not found.isInCase && not found.isOfFlags && not (List.member Received found.mark.path)
 
 
 blocked : Int -> Missing -> Finding
 blocked site found =
-    if List.member Received found.mark.path then
+    if found.isOfFlags then
+        FromOutside site
+
+    else if List.member Received found.mark.path then
         CouldNotCheck site "the proof cannot follow this rule through an argument of a function value"
 
     else
         CouldNotCheck site "the proof cannot follow this rule through a case of the type"
 
 
+{-| `isOfFlags` is for what a program is given when it starts.
+-}
 type alias Missing =
-    { mark : Mark, isInCase : Bool }
+    { mark : Mark, isInCase : Bool, isOfFlags : Bool }
 
 
 type alias Visited =
@@ -546,7 +553,7 @@ missing context seen isOpaque kind rule number =
     case mark.rule of
         Holds _ _ ->
             if cannotLook then
-                Just { mark = mark, isInCase = False }
+                Just { mark = mark, isInCase = False, isOfFlags = False }
 
             else
                 Nothing
@@ -583,7 +590,7 @@ missing context seen isOpaque kind rule number =
                                     info
                                 == Nothing
                         then
-                            Just { mark = mark, isInCase = False }
+                            Just { mark = mark, isInCase = False, isOfFlags = False }
 
                         else
                             missingInCases context next cannotLook arguments info
@@ -591,7 +598,7 @@ missing context seen isOpaque kind rule number =
 
                     _ ->
                         if cannotLook then
-                            Just { mark = mark, isInCase = True }
+                            Just { mark = mark, isInCase = True, isOfFlags = False }
 
                         else
                             Nothing
@@ -633,6 +640,28 @@ atSteps steps kind =
                 |> List.filter (Tuple.first >> (==) first)
                 |> List.head
                 |> Maybe.andThen (Tuple.second >> atSteps rest)
+
+
+{-| Whether the way goes through the first argument of `Program`.
+-}
+isOfFlags : Type -> List Step -> Bool
+isOfFlags kind path =
+    case ( path, kind ) of
+        ( (Argument 0) :: _, Named { home, name } _ ) ->
+            (name == "Program" && home.name == [ "Platform" ]) || isOfFlagsWithin kind path
+
+        _ ->
+            isOfFlagsWithin kind path
+
+
+isOfFlagsWithin : Type -> List Step -> Bool
+isOfFlagsWithin kind path =
+    case path of
+        [] ->
+            False
+
+        first :: rest ->
+            atSteps [ first ] kind |> Maybe.map (\part -> isOfFlags part rest) |> Maybe.withDefault False
 
 
 route : List Step -> String
@@ -822,6 +851,9 @@ refusal texts rule name say finding =
             unchecked site
                 detail
                 "Make the value in a separate step, test the rule there, and handle the case where it fails."
+
+        FromOutside site ->
+            unchecked site "the flags of a program come from outside" Wording.flagsHint
 
         SmallInputs site ->
             unchecked site
