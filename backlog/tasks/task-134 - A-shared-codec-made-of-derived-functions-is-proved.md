@@ -1,9 +1,12 @@
 ---
 id: TASK-134
 title: A shared codec made of derived functions is proved
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-31T06:19:50Z'
+updated_date: '2026-12-31T07:39:42Z'
+field_updated_at:
+  status: '2026-12-31T07:39:42.268Z'
 labels:
   - json
   - prover
@@ -17,6 +20,9 @@ ordinal: 128500
 workflow_history:
   - at: '2026-12-31T06:19:50Z'
     status: To Do
+  - at: '2026-12-31T07:39:42Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
