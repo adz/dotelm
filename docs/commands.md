@@ -4,7 +4,7 @@ Everything that `dotelm` can do. `dotelm COMMAND --help` says the same.
 `--timings` with any command tells at the end how long each of its steps took.
 
 ```text
-dotelm new DIR [--control]        starts a project
+dotelm new DIR                    starts a project; --template control_example for one that controls equipment
 dotelm install PACKAGE            lets the project in this folder use a package, such as dotelm/web
 dotelm check --project .          is the program right? Types, rules and tests in one answer; --watch goes on
 dotelm run --project .            builds and runs it; arguments for the program come after --
@@ -165,9 +165,9 @@ dotelm mutate --project DIR [--count N] [--seed N] [--format text|json]
 ## new
 
 ```text
-dotelm new DIR [--control]
+dotelm new DIR [--template control_example]
     Starts a project in the new folder DIR: a small program that checks and runs, with a rule, a test and instructions
-    for coding agents. With --control it is a control program with a pretend plant.
+    for coding agents. With --template control_example it is a control program with a pretend tank.
 ```
 
 ## prepare

@@ -8,7 +8,7 @@ building it for .NET.
 | You want | Use | Read |
 | --- | --- | --- |
 | An ordinary program: files, a terminal, web pages | `dotelm new`, and packages with `dotelm install` | [programs.md](programs.md), [web.md](web.md) |
-| A program that controls equipment | `dotelm new NAME --control` | [control.md](control.md), [modbus.md](modbus.md) |
+| A program that controls equipment | `dotelm new NAME --template control_example` | [control.md](control.md), [modbus.md](modbus.md) |
 | A .NET library in your Elm program | `dotelm bind`, which writes the .NET side | [boundary.md](boundary.md) |
 | .NET code that `bind` cannot make | A `foreign module`, and its .NET side in C# or F# | [foreign.md](foreign.md) |
 | Elm functions in a C# or F# program | `dotelm build`, or `ElmProject` in that solution | [dotnet.md](dotnet.md) |
@@ -142,7 +142,7 @@ dotelm test --project .
 
 - **`dotelm new`** makes a small program with two tests and instructions for coding agents. They ask for tests and not
   for rules, because rules take an agent longer: add those where a mistake costs much.
-- **`dotelm new tank --control`** makes a control program instead, whose instructions do ask for rules
+- **`dotelm new tank --template control_example`** makes a control program instead, whose instructions do ask for rules
   ([control.md](control.md)).
 - **`dotelm run`** builds the program when it has changed, and runs it. What follows `--` are the program's arguments.
 - **`dotelm run --watch`** starts it again whenever its code changes. A version with errors leaves the one before

@@ -152,7 +152,7 @@ let ``an elm.json without elm/core gives one error at the name of the module`` (
 [<Fact>]
 let ``a change in a library makes the program again`` () =
     inFolder (fun folder ->
-        dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
+        dotelm folder [ "new"; "tank"; "--template"; "control_example" ] |> expect 0 "Made tank"
         let tank = Path.Combine(folder, "tank")
         let main = Path.Combine(tank, "src", "Main.elm")
         dotelm tank [ "install"; "dotelm/terminal" ] |> expect 0 "elm.json lists dotelm/terminal now"
@@ -179,7 +179,7 @@ let ``a change in a library makes the program again`` () =
 let ``a new control program builds its .NET code, and makes the outputs safe however it is stopped`` (signal, code) =
     if not (OperatingSystem.IsWindows()) then
         inFolder (fun folder ->
-            dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
+            dotelm folder [ "new"; "tank"; "--template"; "control_example" ] |> expect 0 "Made tank"
             let tank = Path.Combine(folder, "tank")
             use running = start tank [ "run"; "--project"; "." ]
             try
@@ -216,16 +216,39 @@ let ``help is short, tells all of one command, and a mistake tells only what it 
             )
             Assert.DoesNotContain("dotelm mutate", told))
 
+[<Fact>]
+let ``a project from a template that does not exist is not made, and the answer names the one that does`` () =
+    inFolder (fun folder ->
+        dotelm folder [ "new"; "--template"; "control_example"; "tank" ] |> expect 0 "Made tank"
+        for wrong in
+            [
+                [ "new"; "shop"; "--template"; "control" ]
+                [ "new"; "shop"; "--template" ]
+                [ "new"; "--template"; "shop" ]
+                [ "new"; "shop"; "--control" ]
+                [ "new"; "--control"; "shop" ]
+            ] do
+            let code, _, told = dotelm folder wrong
+            Assert.Equal(2, code)
+            Assert.Contains("--template control_example", told)
+            Assert.False(Directory.Exists(Path.Combine(folder, "shop")))
+        let _, _, told = dotelm folder [ "new"; "shop"; "--template"; "control" ]
+        Assert.Contains("There is no template control.", told))
+
 /// What an agent reads in a new project cannot name or link to files that only this repository has.
 [<Theory>]
 [<InlineData("", "programs.md web.md")>]
-[<InlineData("--control", "control.md messages.md modbus.md")>]
-let ``a new project has the documents that its instructions name, and their links lead somewhere`` kind (own: string) =
+[<InlineData("control_example", "control.md messages.md modbus.md")>]
+let ``a new project has the documents that its instructions name, and their links lead somewhere``
+    (template: string, own: string)
+    =
     inFolder (fun folder ->
         dotelm folder [
             "new"
             "tank"
-            if kind <> "" then kind
+            if template <> "" then
+                "--template"
+                template
         ]
         |> expect 0 "Made tank"
         let docs = Path.Combine(folder, "tank", "docs")
@@ -293,7 +316,7 @@ let ``the program in the guide of a new project is right, and can keep what happ
 let ``only the instructions of a control program ask for rules`` () =
     inFolder (fun folder ->
         dotelm folder [ "new"; "shop" ] |> expect 0 "dotelm test --project ."
-        dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "dotelm check --project . --watch"
+        dotelm folder [ "new"; "tank"; "--template"; "control_example" ] |> expect 0 "dotelm check --project . --watch"
         let said (project: string) name = File.ReadAllText(Path.Combine(folder, project, name))
         Assert.Contains("dotelm test --project .", said "shop" "AGENTS.md")
         for page in [ "AGENTS.md"; "docs/programs.md" ] do
@@ -304,7 +327,7 @@ let ``only the instructions of a control program ask for rules`` () =
 [<Fact>]
 let ``a new control program is right as it is made`` () =
     inFolder (fun folder ->
-        dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
+        dotelm folder [ "new"; "tank"; "--template"; "control_example" ] |> expect 0 "Made tank"
         let tank = Path.Combine(folder, "tank")
         dotelm tank [ "check"; "--project"; "." ] |> expect 0 "OK: 5 rules proved, 3 tests passed."
         dotelm tank [ "format"; "--project"; "."; "--check" ] |> expect 0 "")
@@ -312,7 +335,7 @@ let ``a new control program is right as it is made`` () =
 [<Fact>]
 let ``a library is built again when its code changes, and its mistakes are told`` () =
     inFolder (fun folder ->
-        dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 ""
+        dotelm folder [ "new"; "tank"; "--template"; "control_example" ] |> expect 0 ""
         let tank = Path.Combine(folder, "tank")
         let effects () = dotelm tank [ "effects"; "--project"; "." ]
         effects () |> expect 0 "IPlant"
@@ -356,7 +379,7 @@ let ``a watched control program makes its outputs safe before the next version s
     =
     if not (OperatingSystem.IsWindows()) then
         inFolder (fun folder ->
-            dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
+            dotelm folder [ "new"; "tank"; "--template"; "control_example" ] |> expect 0 "Made tank"
             let tank = Path.Combine(folder, "tank")
             let main = Path.Combine(tank, "src", "Main.elm")
             // This is not about time, and 50 ms is too short on a computer that also runs the other tests.

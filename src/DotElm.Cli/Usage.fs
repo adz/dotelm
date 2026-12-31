@@ -5,7 +5,7 @@ open System
 
 /// Most of what anybody does, and where the rest is told.
 let overview =
-    """dotelm new DIR [--control]        starts a project
+    """dotelm new DIR                    starts a project; --template control_example for one that controls equipment
 dotelm install PACKAGE            lets the project in this folder use a package, such as dotelm/web
 dotelm check --project .          is the program right? Types, rules and tests in one answer; --watch goes on
 dotelm run --project .            builds and runs it; arguments for the program come after --
@@ -29,9 +29,9 @@ let private commands =
     A checker stays in the background for ten minutes, which makes the next answer quick and looks for missing rules
     meanwhile: check again to see them. With --alone none stays, and one command does it all. With --fix it first writes
     the signatures and the needs that are missing (L001, L002).
-dotelm new DIR [--control]
+dotelm new DIR [--template control_example]
     Starts a project in the new folder DIR: a small program that checks and runs, with a rule, a test and instructions
-    for coding agents. With --control it is a control program with a pretend plant.
+    for coding agents. With --template control_example it is a control program with a pretend tank.
 dotelm install PACKAGE... [--project DIR]
     Names each package in the project's elm.json. A project can only import from the packages that are named there.
 dotelm upgrade [--from FILE]

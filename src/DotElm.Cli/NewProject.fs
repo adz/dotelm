@@ -54,9 +54,14 @@ let private start (template: string) (folder: string) (next: string) =
 let run (arguments: string list) =
     match arguments with
     | [ folder ] when not (folder.StartsWith '-') -> start "app" folder "dotelm test --project ."
-    | [ folder; "--control" ]
-    | [ "--control"; folder ] when not (folder.StartsWith '-') ->
-        start "control" folder "dotelm check --project . --watch"
+    | [ folder; "--template"; template ]
+    | [ "--template"; template; folder ] when not (folder.StartsWith '-') ->
+        match template with
+        | "control_example" -> start "control" folder "dotelm check --project . --watch"
+        | _ ->
+            Say.asideLine
+                $"There is no template {template}. Use --template control_example, or none for a small program."
+            2
     | _ ->
-        Say.asideLine "Usage: dotelm new DIR [--control]"
+        Say.asideLine "Usage: dotelm new DIR [--template control_example]"
         2

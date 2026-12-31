@@ -117,7 +117,7 @@ let ``a program for the terminal does the same as with run`` (isAot: bool) =
 [<InlineData(true)>]
 let ``a control program with .NET code of its own runs until it is stopped`` (isAot: bool) =
     inFolder (fun folder ->
-        dotelm folder [ "new"; "tank"; "--control" ] |> succeeds
+        dotelm folder [ "new"; "tank"; "--template"; "control_example" ] |> succeeds
         let how = if isAot then [ "--aot" ] else []
         dotelm folder ([ "build"; "--project"; "tank"; "--as"; "exe"; "--out"; "tank.exe" ] @ how) |> succeeds
         let start = ProcessStartInfo(Path.Combine(folder, "tank.exe"), RedirectStandardOutput = true)

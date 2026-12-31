@@ -22,6 +22,6 @@ ask build --project shop --out shop.dll
 cp -r "$repository/tests/DotElm.Tests/fixtures/answers/meter3" .
 ask prove --project meter3
 ask docs String.fromInt
-ask new tank --control
+ask new tank --template control_example
 echo 'wrong = 1 + "a"' >>shop/src/Order.elm
 ask check --project shop --alone

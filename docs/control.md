@@ -4,7 +4,7 @@ A control program reads its inputs, works out its outputs and writes them, at a 
 the logic. `Control` does the rest and makes the outputs safe when anything goes wrong.
 
 ```bash
-dotelm new tank --control
+dotelm new tank --template control_example
 cd tank
 dotelm run --project .
 dotelm check --project . --watch
@@ -419,8 +419,9 @@ Equipment that speaks Modbus TCP needs no such library: see [modbus.md](modbus.m
 
 After a power failure the equipment may keep its last outputs until the program is back, so the time to start counts.
 `dotelm run` keeps the program it built in the project's `obj/dotelm` and starts that when nothing has changed: not the
-sources, the settings, the libraries, their .NET code or dotelm itself. The control program that `dotelm new --control`
-makes then writes its first outputs after 0.2 seconds, where building it again took 0.66 seconds.
+sources, the settings, the libraries, their .NET code or dotelm itself. The control program that
+`dotelm new --template control_example` makes then writes its first outputs after 0.2 seconds, where building it again
+took 0.66 seconds.
 
 The first start after a change builds the program, and the .NET code of a library too. So start a new version once
 before you rely on it. A kept program that is damaged, as when the power fails while the disk is writing, is built

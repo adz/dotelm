@@ -285,7 +285,7 @@ others of `elm/core`, these are used most:
 | `ChildProcess` | starting other programs, with limits on time and output or beside this one, and never through a shell |
 | `Web` | a web server: pages, forms and JSON ([web.md](web.md)) |
 | `Connection` | bytes over TCP, for a protocol of your own |
-| `Control`, `Modbus` | programs for equipment; `dotelm new NAME --control` makes one |
+| `Control`, `Modbus` | programs for equipment; `dotelm new NAME --template control_example` makes one |
 | `Task` | one thing after another, and what to do when it fails |
 | `Time`, `Process` | the time, and waiting |
 | `Http` | requests to other computers |

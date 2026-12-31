@@ -48,7 +48,7 @@ dotelm build --project shop --main Main.main --out shop.dll --timings 2>&1 | gre
 	exit 1
 }
 # A control project has .NET code of its own, which only an SDK can build.
-dotelm new tank --control >/dev/null
+dotelm new tank --template control_example >/dev/null
 env -i HOME="$HOME" PATH="$path" DOTNET_ROOT="$sdk" ../home/bin/dotelm effects --project tank | grep -q IPlant
 dotelm check --project shop
 

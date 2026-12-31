@@ -160,7 +160,7 @@ Ten small programs, compared with C# ([running-speed.md](docs/running-speed.md))
 ## Starting a project
 
 - `dotelm new shop` makes a small program.
-- `dotelm new tank --control` makes a program that controls equipment, with a pretend tank to try it on.
+- `dotelm new tank --template control_example` makes a program that controls equipment, with a pretend tank to try it on.
 
 ## With an AI agent
 
@@ -174,8 +174,8 @@ MCP tools. In a first comparison, one model built the same order desk in 8 steps
 | dotelm, asked for contracts | 1 | 1 | 5.4 |
 
 This is one program, one model and few runs, and our guide was improved on these same steps, so it shows no advantage
-yet. Contracts did cost more tokens, so `dotelm new` asks an agent for tests, and `dotelm new --control` for contracts
-too.
+yet. Contracts did cost more tokens, so `dotelm new` asks an agent for tests, and with
+`--template control_example` for contracts too.
 
 ## Documentation
 
