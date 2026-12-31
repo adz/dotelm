@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - Duo
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T12:51:16Z'
+updated_date: '2026-12-31T12:54:23Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T12:24:25.914Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T12:51:16.571Z'
+  content: '2026-12-31T12:54:23.378Z'
 labels:
   - language
   - native
@@ -282,6 +282,10 @@ Asked 2026-12-31T12:51:16Z
 >     pure
 >     dotnet System.String.Length
 > ```
+
+Answered 2026-12-31T12:54:23Z
+
+> Keep new, drop get
 
 ### Q9
 
