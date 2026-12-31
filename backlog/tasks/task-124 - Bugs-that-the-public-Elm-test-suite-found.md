@@ -4,10 +4,10 @@ title: Bugs that the public Elm test suite found
 status: In Progress
 assignee: []
 created_date: '2026-12-31T00:22:34Z'
-updated_date: '2026-12-31T01:22:42Z'
+updated_date: '2026-12-31T01:50:33Z'
 field_updated_at:
   status: '2026-12-31T01:22:42.015Z'
-  content: '2026-12-31T01:22:42.015Z'
+  content: '2026-12-31T01:50:33.319Z'
 labels:
   - compiler
   - elm
@@ -50,4 +50,6 @@ The [Elm test suite](https://github.com/eco-lang/elm-test-suite) has 1,547 progr
 
 <!-- SECTION:NOTES:BEGIN -->
 Fixed on 31 Dec: the pattern `{}`, invalid UTF-8 in `Bytes.Decode.string` on .NET and in C, and a port and a value with one name. Seen beside it and not changed: text of files and web answers in `elm/file` and `elm/http`, the output of other programs and terminal input also let invalid UTF-8 through.
+
+Fixed on 31 Dec too: work that can fail, run forever or log is done even when nobody uses its result, on .NET, in C and with `--release` (this reverses what `docs/language.md` said); `Debug.log` shows a constructor that has no use at run time, and `==` on such a value holding NaN follows Elm. The programs of `DotElm.Speed` are byte for byte the same as before.
 <!-- SECTION:NOTES:END -->
