@@ -5,9 +5,9 @@ status: To Do
 assignee:
   - X13
 created_date: '2026-12-31T09:58:36Z'
-updated_date: '2026-12-31T10:08:55Z'
+updated_date: '2026-12-31T10:45:52Z'
 field_updated_at:
-  content: '2026-12-31T10:08:55.168Z'
+  content: '2026-12-31T10:45:52.617Z'
 labels: []
 dependencies:
   - TASK-6
@@ -24,28 +24,43 @@ workflow_history:
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
+An idea that is being talked through with the owner. Nothing is decided.
+
 The owner dislikes three things about the message grammar: its name, that a command has to be run again after each change, and the names it makes, such as `readReadCoils`. The names that `deriving Json` makes are not liked either: functions appear that nobody wrote.
 
-A proposal, not agreed. A derived value has a name and a signature like any other, and its body says who writes it, as `dotnet` does (TASK-9):
+The idea: a derived value has a name and a signature like any other. The protocol stays in a file of its own, which the owner likes, with its own editor support.
 
 ```elm
-line : Json Line
-line =
+lineCodec : Json.Codec Line
+lineCodec =
     derive Json.codec
 
 
-readCoils : Wire ReadCoils
-readCoils =
-    derive Wire.codec """
-        function : u8 = 0x01
-        address  : u16
-        count    : u16 range(1..2000)
-        """
+modbus : Derive.File
+modbus =
+    Derive.file "modbus.protocol"
+
+
+readCoilsCodec : Message.Codec ReadCoils
+readCoilsCodec =
+    derive Message.codec modbus
+
+
+readCoilsReplyCodec : Int -> Message.Codec ReadCoilsReply
+readCoilsReplyCodec =
+    derive Message.codec modbus
+
+
+tcpCodec : Message.Codec body -> Message.Codec (Tcp body)
+tcpCodec =
+    derive Message.codec modbus
 ```
 
-One value reads and writes: `Json.read line text`, `Json.write line value`. It would replace the line `deriving`, and with it the questions about its names (TASK-115). The compiler hands the type and the text to the library, and knows nothing of JSON or protocols.
-
-To settle: a reply that needs the request to be read, frames around any message, Decoder and Value of elm/json, and what happens to a grammar in a file.
+- `Message.read codec bytes` and `Message.write codec value`. Types and cases are written by hand, and compared with the file.
+- The type names the message in the file. `input(count)` there is an argument in the signature.
+- `derive` and `Derive.file` are general. A special import for protocols was turned down as too specialised.
+- It would replace the line `deriving`, and with it the questions about its names (TASK-115).
+- A frame needs deriving for types with a variable (TASK-6).
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
