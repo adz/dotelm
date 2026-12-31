@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - X13
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T08:43:51Z'
+updated_date: '2026-12-31T08:44:18Z'
 field_updated_at:
+  status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T07:59:43.696Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T03:17:33.661Z'
-  status: '2026-12-31T08:43:51.569Z'
+  content: '2026-12-31T08:44:18.335Z'
 labels:
   - language
   - native
@@ -63,4 +63,20 @@ Asked 2026-12-29T12:25:33Z
 Answered 2026-12-29T12:31:56Z
 
 > Yes
+
+### Q2
+
+Asked 2026-12-31T08:44:18Z
+
+> Is this how a single foreign function should look? Recommended: yes.
+>
+> ```elm
+> foreign readAllText : String -> Task FileError String
+>     = dotnet Axial.FileSystem.FileSystem.readAllText
+>
+> foreign pure larger : Int -> Int -> Int
+>     = dotnet System.Math.Max
+> ```
+>
+> The line below names the .NET function, and the compiler reads its type there. Without a Task the declaration must say pure. As now, only a library may have such lines, and a program cannot.
 <!-- SECTION:QUESTIONS:END -->
