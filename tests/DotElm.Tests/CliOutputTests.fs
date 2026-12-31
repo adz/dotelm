@@ -309,6 +309,51 @@ let ``a line for .NET that does not fit says what to change`` (declared: string)
     let source = $"module Spec exposing (..)\n\ntype Token = Token\n\nanswer : {declared}\nanswer =\n    {body}\n"
     foreignLibrary source (fun folder -> Assert.Contains(expected, buildErrors folder))
 
+/// A library whose project only names the package with Axial's files.
+let private axialLibrary body action =
+    let source = $"module Spec exposing (..)\n\nimport Task exposing (Task)\n\n\n{body}\n"
+    foreignLibrary source (fun folder ->
+        let version = typeof<Axial.FileSystem.IFileSystem>.Assembly.GetName().Version
+        File.WriteAllText(
+            // This process keeps what it loads, so each has a name of its own.
+            Path.Combine(folder, Path.GetFileName folder + ".csproj"),
+            $"""<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="Axial.FileSystem" Version="{version.ToString 3}" />
+    </ItemGroup>
+</Project>"""
+        )
+        action folder)
+
+/// Its error has nine cases, and what a mistake says is enough to write them.
+[<Theory>]
+[<InlineData("read : String -> Task String String",
+             "",
+             "Its Task fails with Axial.FileSystem.FileSystemError. Declare a custom type with the same cases")>]
+[<InlineData("read : String -> Task Mistake String",
+             "type Mistake = FileNotFound String | Gone | Io String",
+             "PathTooLong, Unsupported, Unexpected; .NET has no Gone; the fields differ in Io.")>]
+[<InlineData("read : String -> Task Mistake String",
+             "type Mistake = FileNotFound String",
+             "    | Unauthorized (Maybe String) String")>]
+[<InlineData("read : String -> Task Mistake Int",
+             "type Mistake = FileNotFound String",
+             "but .NET offers: String -> Task FileSystemError String.")>]
+let ``a type that does not have the cases of a Flow's error says which``
+    (signature: string)
+    (types: string)
+    (expected: string)
+    =
+    axialLibrary $"{types}\n\n{signature}\nread =\n    dotnet Axial.FileSystem.FileSystem.readAllText" (fun folder ->
+        Assert.Contains(expected, buildErrors folder))
+
+[<Fact>]
+let ``a Flow is work to be done and so not pure`` () =
+    axialLibrary
+        "read : String -> String\nread =\n    pure\n    dotnet Axial.FileSystem.FileSystem.readAllText"
+        (fun folder -> Assert.Contains("so declare a Task and remove pure", buildErrors folder))
+
 [<Fact>]
 let ``an import of a C header says that it is not built yet`` () =
     foreignLibrary

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="CountTests.fs" />
+    <ElmProject Include="../app" />
+    <ElmLibrary Include="../library" />
+    <ProjectReference Include="../library/Example.TextFile.csproj" />
+    <ProjectReference Include="../../../src/DotElm.Core/DotElm.Core.csproj" />
+    <PackageReference Include="Axial.Guardrails" PrivateAssets="all" />
+    <ProjectReference Include="../../../src/DotElm.Cli/DotElm.Cli.fsproj" ReferenceOutputAssembly="false" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+  <Import Project="../../../build/DotElm.targets" />
+</Project>

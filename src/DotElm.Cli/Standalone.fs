@@ -22,21 +22,37 @@ type Kind =
 [<Literal>]
 let Image = "DotElm.Image"
 
+/// The functions of an assembly that add its services.
+let private adding (assembly: Assembly) = [
+    for kind in assembly.GetExportedTypes() do
+        for method in kind.GetMethods() do
+            if method.IsDefined(typeof<DotElm.AddsServicesAttribute>, false) then method
+]
+
+/// The same as C# calls them. Named here, so nothing is looked up when the program runs, and .NET's native compiler
+/// keeps them.
+let private adders (assembly: Assembly) =
+    adding assembly
+    |> List.map (fun method -> $"global::{method.DeclaringType.FullName.Replace('+', '.')}.{method.Name}")
+
+/// Whether an assembly adds a service whose type is another's, as the disk of dotelm is that of Axial too.
+let private adds (service: Type) (assembly: Assembly) =
+    (DotElm.Services.None.With<DotElm.Core.IClock>(DotElm.Core.SystemClock()), adding assembly)
+    ||> List.fold (fun services add -> add.Invoke(null, [| services |]) :?> DotElm.Services)
+    |> _.Has(service)
+
 /// The assemblies with the code that this program calls, and with the services that it asks for.
 let private usedBy (image: byte array) (known: Assembly list) =
     let program = DotElm.Host.Load(new MemoryStream(image))
     let named = program.GetType().Assembly.GetReferencedAssemblies() |> Array.map _.FullName |> Set.ofArray
-    let asked = program.Needs |> Array.map _.Service.Assembly
-    known |> List.filter (fun one -> named.Contains one.FullName || Array.contains one asked)
-
-/// The functions of an assembly that add its services, as C# calls them. Named here, so nothing is looked up when the
-/// program runs, and .NET's native compiler keeps them.
-let private adders (assembly: Assembly) = [
-    for kind in assembly.GetExportedTypes() do
-        for method in kind.GetMethods() do
-            if method.IsDefined(typeof<DotElm.AddsServicesAttribute>, false) then
-                $"global::{kind.FullName.Replace('+', '.')}.{method.Name}"
-]
+    let asked = program.Needs |> Array.map _.Service |> Array.distinct
+    let isKnown (service: Type) = List.contains service.Assembly known
+    let ofOthers = asked |> Array.filter (isKnown >> not)
+    known
+    |> List.filter (fun one ->
+        named.Contains one.FullName
+        || Array.exists (fun (service: Type) -> service.Assembly = one) asked
+        || Array.exists (fun service -> adds service one) ofOthers)
 
 let private has (kind: Type) (used: Assembly list) = List.contains kind.Assembly used
 

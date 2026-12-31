@@ -778,7 +778,17 @@ let private buildAssembly (options: Options) =
     let sources = read (Project.sources options["--project"])
     let build () = Assembled.build place name options["--project"] library sources (purpose options)
     match noticedBeside library sources build with
-    | Ok image -> writeMaking options["--out"] image 0
+    | Ok image ->
+        // Whoever refers to the program finds what it calls there, as MSBuild looks beside a reference for the rest.
+        let beside = Path.GetDirectoryName(Path.GetFullPath options["--out"])
+        let copied = flow {
+            for made in several "--assembly" options |> List.filter InlineForeign.isMade do
+                let! content = FileSystem.readAllBytes made
+                do! Files.writeAtomic (Path.Combine(beside, Path.GetFileName made)) content
+        }
+        match writeMaking options["--out"] image 0, Host.run copied with
+        | 0, Error reason -> problem $"The code for its .NET lines could not be written: {reason}"
+        | code, _ -> code
     | Error errors -> sayErrors options sources errors
 
 /// `build --as exe`.

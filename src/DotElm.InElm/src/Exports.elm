@@ -6,6 +6,7 @@ module Exports exposing (Exports, addInline, headerAndPorts, select)
 import Checked exposing (..)
 import Context exposing (Context, PortRule, damaged)
 import Dict exposing (Dict)
+import ForeignCases exposing (Handed)
 import ForeignSyntax
 import Reports exposing (Reports, report)
 import ResolveTypes exposing (Declared)
@@ -121,8 +122,13 @@ external context declared kind (At range declaration) (( statics, reports ) as b
             before
 
 
-addInline : Context -> Declared -> ForeignSyntax.Binding -> Statics -> Statics
-addInline context declared binding (( statics, reports ) as before) =
+addInline :
+    Context
+    -> Declared
+    -> ForeignSyntax.Binding
+    -> ( Dict String Handed, Statics )
+    -> ( Dict String Handed, Statics )
+addInline context declared binding (( found, ( statics, reports ) ) as before) =
     case ( binding.name, binding.annotation ) of
         ( At range text, Just written ) ->
             let
@@ -131,13 +137,18 @@ addInline context declared binding (( statics, reports ) as before) =
 
                 ( problems, last ) =
                     next |> foreignProblems written made
+
+                handed =
+                    ForeignCases.handed declared.types made.scheme
             in
-            ( statics, last )
+            ( Dict.insert text handed found
+            , ( statics, last )
                 |> add context
                     (At range (ForeignSyntax.privateName text))
                     (String.concat [ context.home.package, " ", dotted context.home.name, ".", text ])
-                    made.scheme
+                    (ForeignCases.withCases handed)
                     problems
+            )
 
         _ ->
             before

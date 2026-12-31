@@ -8,6 +8,7 @@ import Context exposing (Context)
 import Definitions
 import Dict exposing (Dict)
 import Exports exposing (Exports)
+import ForeignCases
 import ForeignSyntax
 import Imports exposing (Imported)
 import Lookup
@@ -37,7 +38,8 @@ import Syntax
 
 
 {-| `statics` has the constructors of the module's types, what the library catalog adds, ports and foreign values.
-`origins` says where the module declares something, each with its key. Errors are in the order of the source.
+`origins` says where the module declares something, each with its key. `handed` has the functions of .NET. Errors are in
+the order of the source.
 -}
 type alias ResolvedModule =
     { surface : Surface
@@ -50,6 +52,7 @@ type alias ResolvedModule =
     , needs : Dict String ( Range, List Name )
     , imported : Imported
     , isForeign : Bool
+    , handed : Dict String ForeignCases.Handed
     , mentions : List Mention
     , hidden : Dict String (List String)
     , errors : List Diagnostic
@@ -87,14 +90,14 @@ resolveModule context tree header =
                 |> ResolveTypes.declare context.home declarations (Lookup.importedType context imported)
                 |> invariantsOfFunctions tree.declarations
 
-        ( statics, afterHeader ) =
+        ( handed, ( statics, afterHeader ) ) =
             ( declared.constructors
                 |> Dict.map (\_ ( info, _ ) -> info)
                 |> (\constructors -> Dict.union constructors context.added)
             , afterTypes |> declaredNames context header declarations
             )
                 |> Exports.headerAndPorts context declared header declarations
-                |> (\before -> List.foldl (Exports.addInline context declared) before inline)
+                |> (\before -> List.foldl (Exports.addInline context declared) ( Dict.empty, before ) inline)
 
         env =
             { context = context
@@ -109,7 +112,7 @@ resolveModule context tree header =
             }
 
         ( ( groups, scope ), state ) =
-            Definitions.start afterHeader |> Definitions.resolve env declarations
+            Definitions.start afterHeader |> Definitions.resolve env (ForeignCases.handOver handed declarations)
 
         ( exports, last ) =
             Definitions.gathered state
@@ -130,7 +133,8 @@ resolveModule context tree header =
     , needs = needsOf tree.declarations
     , imported = imported
     , isForeign = env.isForeign
-    , mentions = List.reverse last.mentions
+    , handed = handed
+    , mentions = last.mentions |> List.reverse |> List.filter (isWritten inline)
     , hidden = declared.constructors |> Dict.keys |> List.filterMap (hiddenBy imported) |> Dict.fromList
     , errors = Reports.arranged last
     }
@@ -155,6 +159,15 @@ hiddenBy imported name =
 
         others ->
             Just ( name, others )
+
+
+{-| A line for .NET stands for a call with names that the source does not have there.
+-}
+isWritten : List ForeignSyntax.Binding -> Mention -> Bool
+isWritten inline mention =
+    inline
+        |> List.concatMap .lines
+        |> List.all (\(At range _) -> range /= mention.range)
 
 
 isForeign : Located Header -> Bool

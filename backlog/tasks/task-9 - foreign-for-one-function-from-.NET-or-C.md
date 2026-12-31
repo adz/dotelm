@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - Duo
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T13:58:38Z'
+updated_date: '2026-12-31T14:13:41Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T12:24:25.914Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T13:58:38.444Z'
+  content: '2026-12-31T14:13:41.178Z'
 labels:
   - language
   - native
@@ -90,14 +90,13 @@ The owner confirmed on 31 Dec that the form in the description is the one that c
 
 The .NET part is on main since 31 Dec: `dotnet`, `dotnet new`, `import dotnet … as`, `pure` required without a `Task`, the comparison with the .NET signature, and the claims in `dotelm effects`. A property is named as a method is, so `dotnet get` of the first version is gone (question 8). The code for the lines is built for .NET 8 unless the library's own project is newer. A line outside a library is one error that says to put the function in a library.
 
+A `dotnet` line can also name a function of Axial. Its `Flow` becomes a `Task` that can be stopped. The error is a custom type of the same module with the cases of the F# union: Elm hands the cases to the made C# as functions, and dotelm compares them when it builds, so nothing is looked up at run time. The environment is a service of the host, and `dotelm/filesystem` gives its disk as `IHasFileSystem`. The first use is `examples/axial`, a library without .NET code of its own, with tests on Axial's pretend disk.
+
 Left to do:
 
 1. The word `pure` in a `foreign module` written by hand (question 9). Until then criterion 4 holds for `dotnet` lines only.
 2. A place for the reason when the check cannot tell whether a function is pure (question 10).
-3. A `dotnet` line that names a function of Axial. Its `Flow` becomes a `Task`, with stopping and typed failures kept. Its environment comes from a service of the host and is declared as needed, so that a test can replace it. Its error union becomes the Elm type with the same cases, without reflection at run time.
-4. The first use: a small library in `examples/` that reads a text file through the function of Axial, tested on a pretend disk with a file that is there, one that is missing and one that may not be read.
-5. A short example of it in `docs/foreign.md`.
-6. `native` for C comes later. Today it says that it is not built yet.
+3. `native` for C comes later. Today it says that it is not built yet.
 <!-- SECTION:NOTES:END -->
 
 ## Questions & answers

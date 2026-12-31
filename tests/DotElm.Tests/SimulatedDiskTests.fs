@@ -5,6 +5,8 @@ open System
 open System.Collections.Generic
 open System.IO
 open System.Threading
+open Axial
+open Axial.FileSystem
 open DotElm
 open DotElm.Files
 open DotElm.Tests.Libraries
@@ -35,6 +37,43 @@ let private kind (found: Result<'A, string * string>) =
     match found with
     | Ok found -> $"found {found}"
     | Error(kind, _) -> "failure: " + kind
+
+/// Libraries can call the functions of Axial themselves.
+[<Fact>]
+let ``Axial reads and writes texts on a simulated disk as on a real one`` () =
+    let folder = Directory.CreateTempSubdirectory "dotelm-axial-"
+    try
+        let simulated = (SimulatedDisk 1L).FileSystem
+        simulated.CreateDirectory folder.FullName
+        let told (files: IFileSystem) =
+            let disk =
+                { new IHasFileSystem with
+                    member _.FileSystem = files
+                }
+            let run work = string (Flow.run disk work)
+            let path name = Path.Combine(folder.FullName, name)
+            let bytes = Array.append (Text.Encoding.UTF8.GetPreamble()) (Text.Encoding.UTF8.GetBytes "é\r\nb")
+            [
+                run (FileSystem.readAllText (path "a"))
+                run (FileSystem.readAllTextAsync (path "a"))
+                run (FileSystem.readAllTextAsync (path "in/a"))
+                run (FileSystem.writeAllText (path "a") "one\ntwo\n")
+                run (FileSystem.readAllText (path "a"))
+                run (FileSystem.readAllLines (path "a") |> Flow.map (String.concat "|"))
+                run (FileSystem.writeAllTextAsync (path "a") "é")
+                run (FileSystem.readAllTextAsync (path "a"))
+                run (FileSystem.readAllBytesAsync (path "a") |> Flow.map Convert.ToHexString)
+                run (FileSystem.writeAllBytes (path "b") bytes)
+                run (FileSystem.readAllTextAsync (path "b"))
+                run (FileSystem.readAllLinesAsync (path "b") |> Flow.map (String.concat "|"))
+                // Each system has its own words for a folder that is no file, but it is the same case.
+                match Flow.run disk (FileSystem.readAllTextAsync folder.FullName) with
+                | Exit.Failure(Cause.Fail(FileSystemError.Unauthorized(Some path, _))) -> $"unauthorized {path}"
+                | other -> string other
+            ]
+        Assert.Equal<string list>(told FileSystem.live, told simulated)
+    finally
+        folder.Delete true
 
 /// Any work with files, on both disks.
 [<Fact>]

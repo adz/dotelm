@@ -14,6 +14,9 @@ An inline `dotnet` binding in a library has an ordinary Elm definition whose bod
 checker resolves its annotation; the CLI uses that type to select a member using the same conversions as `dotelm bind`.
 The generated wrapper is cached under `obj/dotelm-inline` and goes through the same type check as a hand-written method.
 
+An Axial `Flow` may fail with an F# union. Its Elm type exists only in the program, so the private foreign value takes
+the cases of that type first, as functions that make them, and the wrapper has a type parameter for it (`ForeignCases`).
+
 Service discovery includes every reachable foreign function, even a later step or a branch not taken in a particular
 run. `Host.Run` checks that complete list before evaluating the program's own values. This is a check, not a sandbox:
 .NET code can misdeclare its needs or read services directly.

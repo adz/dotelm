@@ -7,6 +7,7 @@ open DotElm.Cli.Host
 open System
 open System.IO
 open System.Reflection
+open FSharp.Reflection
 open System.Text.Json
 
 /// One function the list asks for.
@@ -48,6 +49,8 @@ type Shape =
     /// A class that has to be closed. Elm holds it by a handle that knows whether it was, and calls take turns.
     | Held of elm: string * Type * shared: bool
     | Optional of Shape
+    /// An option of F#, which .NET knows apart from what may be `null`.
+    | Chosen of Shape
     | Many of Shape
     /// One of an enum's names. Elm's own custom types exist only in the program, so .NET cannot be given one.
     | Name of Type
@@ -61,6 +64,16 @@ type Argument =
     | Given of string * Shape
     | Stopping
 
+type Case = { Name: string; Tag: int; Fields: (PropertyInfo * Shape) list }
+
+/// What an Axial `Flow` fails with. The cases of a union become those of a custom type in Elm, in Elm's order.
+type Problem =
+    | Plain of Shape
+    | Cases of Type * Case list
+
+/// The service that a `Flow` takes from its environment, if any, and its problem.
+type Work = { Service: Type option; Problem: Problem }
+
 type Call = {
     Wanted: Wanted
     Member: MethodBase
@@ -70,6 +83,7 @@ type Call = {
     Output: Shape
     Async: bool
     ValueTask: bool
+    Work: Work option
 }
 
 type Bound = {
@@ -273,6 +287,9 @@ let rec private shapeOf (objects: Map<string, Type -> Shape>) input mayBeNull (k
         else
             Error $"{listed kind} has no Elm type: {nameIt} to pass it as it is"
     match Nullable.GetUnderlyingType kind with
+    | _ when isGeneric typedefof<option<_>> kind ->
+        shapeOf objects input mayBeNull (kind.GetGenericArguments()[0]) nulls.GenericTypeArguments[0]
+        |> Result.map Chosen
     | null when kind.IsValueType -> plain
     | null when mayBeNull nulls -> plain |> Result.map Optional
     | null -> plain
@@ -295,7 +312,7 @@ let private answerOf objects neverNull generic (kind: Type) (nulls: NullabilityI
     let mayBeNull (nulls: NullabilityInfo) =
         nulls.ReadState = NullabilityState.Nullable && not (neverNull && generic)
         || nulls.ReadState = NullabilityState.Unknown && not neverNull
-    if kind = typeof<Void> then Ok Empty else shapeOf objects false mayBeNull kind nulls
+    if kind = typeof<Void> || kind = typeof<unit> then Ok Empty else shapeOf objects false mayBeNull kind nulls
 
 let private sameType (kind: Type) (name: string) =
     // `System.String` and `string` are one name, also inside `IEnumerable<System.String>`.
@@ -339,11 +356,14 @@ let rec private findType (assemblies: Assembly list) (name: string) : Type optio
     | name, [||] ->
         let alias = aliases |> Seq.tryPick (fun pair -> if pair.Value = name then Some pair.Key else None)
         let name = Option.defaultValue name alias
-        match Type.GetType name with
-        | null ->
-            assemblies @ List.ofArray (AppDomain.CurrentDomain.GetAssemblies())
-            |> List.tryPick (fun assembly -> Option.ofObj (assembly.GetType name))
-        | found -> Some found
+        let named (name: string) =
+            match Type.GetType name with
+            | null ->
+                assemblies @ List.ofArray (AppDomain.CurrentDomain.GetAssemblies())
+                |> List.tryPick (fun assembly -> Option.ofObj (assembly.GetType name))
+            | found -> Some found
+        // F# adds this to the name of a module that has the name of a type.
+        named name |> Option.orElseWith (fun () -> named (name + "Module"))
     | name, arguments ->
         match findType assemblies $"{name}`{arguments.Length}", Array.map (findType assemblies) arguments with
         | Some definition, found when Array.forall Option.isSome found ->
@@ -453,6 +473,64 @@ let private collect results =
                 | Error _ -> None)
         )
 
+/// F# has no `null` of its own, so what it gives isn't one unless it says so.
+let private isFSharp (owner: Type) = owner.Assembly.IsDefined(typeof<FSharpInterfaceDataVersionAttribute>, false)
+
+let private isWork (found: MethodInfo) = isGeneric typedefof<Axial.Flow<_, _, _>> found.ReturnType
+
+/// The service that work needs, when its method leaves the type of the environment open.
+let private serviceOf (environment: Type) =
+    if not environment.IsGenericParameter then
+        Ok(if environment = typeof<unit> || environment = typeof<obj> then None else Some environment)
+    else
+        match environment.GetGenericParameterConstraints() with
+        | [||] -> Ok None
+        | [| one |] when not one.ContainsGenericParameters -> Ok(Some one)
+        | several ->
+            let shown = several |> Array.map listed |> String.concat ", "
+            Error $"it needs several services at once ({shown}), so call it in a method of your own"
+
+/// Work whose environment is open gets the one service that it needs.
+let private withService (found: MethodBase) : Result<MethodBase, string> =
+    match found with
+    | :? MethodInfo as work when isWork work && work.IsGenericMethodDefinition ->
+        let environment = work.ReturnType.GetGenericArguments()[0]
+        match work.GetGenericArguments() with
+        | [| only |] when only = environment ->
+            serviceOf environment
+            |> Result.map (fun service ->
+                work.MakeGenericMethod(Option.defaultValue typeof<unit> service) :> MethodBase)
+        | _ -> Ok found
+    | _ -> Ok found
+
+let private workOf objects (found: MethodInfo) : Result<Work option, string> =
+    if not (isWork found) then
+        Ok None
+    else
+        let types = found.ReturnType.GetGenericArguments()
+        let nulls = (nullability.Create found.ReturnParameter).GenericTypeArguments[1]
+        let caseOf (one: UnionCaseInfo) =
+            one.GetFields()
+            |> List.ofArray
+            |> List.map (fun field ->
+                answerOf objects true true field.PropertyType (nullability.Create field)
+                |> Result.map (fun shape -> field, shape))
+            |> collect
+            |> Result.map (fun fields -> { Name = one.Name; Tag = one.Tag; Fields = fields })
+        let problem =
+            match answerOf objects true true types[1] nulls with
+            | Error _ when FSharpType.IsUnion types[1] ->
+                FSharpType.GetUnionCases types[1]
+                |> List.ofArray
+                |> List.map caseOf
+                |> collect
+                |> Result.map (fun cases -> Cases(types[1], cases))
+            | shape -> Result.map Plain shape
+        match serviceOf types[0], problem with
+        | Error reason, _
+        | _, Error reason -> Error reason
+        | Ok service, Ok problem -> Ok(Some { Service = service; Problem = problem })
+
 /// What an async method's task gives, or the method's own answer.
 let private outcome (found: MethodInfo) =
     let kind = found.ReturnType
@@ -466,6 +544,8 @@ let private outcome (found: MethodInfo) =
         kind.GetGenericArguments()[0], nulls.GenericTypeArguments[0], true, false
     elif generic = typedefof<Threading.Tasks.ValueTask<_>> then
         kind.GetGenericArguments()[0], nulls.GenericTypeArguments[0], true, true
+    elif isWork found then
+        kind.GetGenericArguments()[2], nulls.GenericTypeArguments[2], false, false
     else
         kind, nulls, false, false
 
@@ -484,7 +564,8 @@ let private closes (wanted: Wanted) self given output =
     let rec held inList shape =
         match shape with
         | Held(_, kind, _) -> Some(kind, inList)
-        | Optional inner -> held inList inner
+        | Optional inner
+        | Chosen inner -> held inList inner
         | Many inner -> held true inner
         | Pair(first, second)
         | Table(first, second) -> held true first |> Option.orElse (held true second)
@@ -496,18 +577,21 @@ let private closes (wanted: Wanted) self given output =
         |> List.tryFind snd
         |> Option.map (fun (kind, _) -> $"it has a collection of {kind.FullName}, which have to be closed one by one")
 
-let private callOf allowValueReceiver (objects: Map<string, Type -> Shape>) (wanted: Wanted) (found: MethodBase) =
+/// The object that a method is called on. A line in Elm can also call one on a text or a number.
+let private selfOf isLine (objects: Map<string, Type -> Shape>) (found: MethodBase) (owner: Type) =
+    if found.IsStatic || found.IsConstructor then
+        Ok None
+    else
+        match objects.TryFind(csharp owner) with
+        | Some shape -> Ok(Some(shape owner))
+        | None when isLine && (owner.IsValueType || owner = typeof<string>) ->
+            shapeOf objects true (fun _ -> false) owner null |> Result.map Some
+        | None -> Error $"it is called on a {listed owner}, which has no Elm type: {nameIt}"
+
+let private callOf isLine (objects: Map<string, Type -> Shape>) (wanted: Wanted) (found: MethodBase) =
     // An inherited method belongs to the class that the list names.
     let owner = found.ReflectedType
-    let self =
-        if found.IsStatic || found.IsConstructor then
-            Ok None
-        else
-            match objects.TryFind(csharp owner) with
-            | Some shape -> Ok(Some(shape owner))
-            | None when allowValueReceiver && (owner.IsValueType || owner = typeof<string>) ->
-                shapeOf objects true (fun _ -> false) owner null |> Result.map Some
-            | None -> Error $"it is called on a {listed owner}, which has no Elm type: {nameIt}"
+    let self = selfOf isLine objects found owner
     let arguments =
         found.GetParameters()
         |> List.ofArray
@@ -522,11 +606,18 @@ let private callOf allowValueReceiver (objects: Map<string, Type -> Shape>) (wan
         | :? MethodInfo as method ->
             let kind, nulls, async, valueTask = outcome method
             let generic = method.IsGenericMethod || owner.IsGenericType
-            answerOf objects wanted.NeverNull generic kind nulls, async, valueTask
+            let neverNull = wanted.NeverNull || isLine && isFSharp owner
+            answerOf objects neverNull generic kind nulls, async, valueTask
         | _ ->
             match objects.TryFind(csharp owner) with
             | Some shape -> Ok(shape owner), false, false
             | None -> Error $"it makes a {listed owner}, which has no Elm type: {nameIt}", false, false
+    let work =
+        match found with
+        | :? MethodInfo as method when isLine -> workOf objects method
+        | :? MethodInfo as method when isWork method ->
+            Error "it gives an Axial Flow, which only a dotnet line in Elm can call"
+        | _ -> Ok None
     match self, arguments, output with
     | _ when found.ContainsGenericParameters ->
         Error $"it is generic, so give its types, as in {found.Name}<System.String>"
@@ -535,11 +626,14 @@ let private callOf allowValueReceiver (objects: Map<string, Type -> Shape>) (wan
     | _, _, Error problem -> Error problem
     | Ok self, Ok given, Ok output when (closes wanted self given output).IsSome ->
         Error (closes wanted self given output).Value
+    | _ when wanted.Pure && Result.toOption work |> Option.exists Option.isSome ->
+        Error "it gives work that is still to be done, so declare a Task and remove pure"
     | _ when wanted.Pure && async -> Error "it is async, so it cannot be pure"
     | _, _, Ok Empty when wanted.Pure -> Error "it is listed as pure but gives nothing, so it would do nothing"
     | _, Ok given, _ when wanted.Pure && List.contains Stopping given -> Error "it can be stopped, so it cannot be pure"
     | Ok self, Ok given, Ok output ->
-        Ok {
+        work
+        |> Result.map (fun work -> {
             Wanted = wanted
             Member = found
             Self = self
@@ -547,7 +641,8 @@ let private callOf allowValueReceiver (objects: Map<string, Type -> Shape>) (wan
             Output = output
             Async = async
             ValueTask = valueTask
-        }
+            Work = work
+        })
 
 /// Whether .NET itself has every class that the list names.
 let private isKnown (request: Request) =
@@ -618,9 +713,9 @@ let internal candidates assemblies objects (wanted: Wanted) =
         "say which one it is with [assembly: ElmTypeIs(\"Module.Type\", typeof(...))]" + " in the library's .NET code"
     let fitting = Result.mapError (fun (reason: string) -> reason.Replace(nameIt, named))
     membersNamed assemblies wanted.Method
-    |> Result.map (withoutHidden >> List.map (callOf true objects wanted >> fitting))
+    |> Result.map (withoutHidden >> List.map (withService >> Result.bind (callOf true objects wanted) >> fitting))
 
-let rec private elm shape : string =
+let rec internal elm shape : string =
     let inner shape =
         match elm shape with
         | text when text.Contains ' ' && not (text.StartsWith "( ") -> $"({text})"
@@ -636,7 +731,8 @@ let rec private elm shape : string =
     // A line in Elm knows its types with the package before them.
     | Object(name, _)
     | Held(name, _, _) -> name.Substring(name.LastIndexOf ' ' + 1)
-    | Optional shape -> "Maybe " + inner shape
+    | Optional shape
+    | Chosen shape -> "Maybe " + inner shape
     | Many shape -> "List " + inner shape
     | Empty -> "()"
 
@@ -651,9 +747,20 @@ let internal signature call =
     let answer =
         let output = elm call.Output
         let output = if output.Contains ' ' && not (output.StartsWith "( ") then $"({output})" else output
-        if call.Wanted.Total then elm call.Output
-        elif call.Wanted.Pure then $"Result Failure {output}"
-        else $"Task Failure {output}"
+        if call.Wanted.Total then
+            elm call.Output
+        elif call.Wanted.Pure then
+            $"Result Failure {output}"
+        else
+            match call.Work with
+            | None -> $"Task Failure {output}"
+            | Some { Problem = Cases(kind, _) } -> $"Task {kind.Name} {output}"
+            | Some { Problem = Plain shape } ->
+                let failed = elm shape
+                if failed.Contains ' ' && not (failed.StartsWith "( ") then
+                    $"Task ({failed}) {output}"
+                else
+                    $"Task {failed} {output}"
     (inputs call |> List.map (fun shape -> let text = elm shape in if text.Contains "->" then $"({text})" else text))
     @ [ answer ]
     |> String.concat " -> "
@@ -664,6 +771,7 @@ let private names call =
         match shape with
         | Name kind -> [ kind ]
         | Optional inner
+        | Chosen inner
         | Many inner -> enums inner
         | Pair(first, second)
         | Table(first, second) -> enums first @ enums second
@@ -752,7 +860,8 @@ let rec private dotnet shape : string =
     | Table(key, value) -> dotnet (Many(Pair(key, value)))
     | Object(_, kind) -> csharp kind
     | Held(_, kind, _) -> $"Handle<{csharp kind}>"
-    | Optional shape -> $"Maybe<{dotnet shape}>"
+    | Optional shape
+    | Chosen shape -> $"Maybe<{dotnet shape}>"
     | Many shape -> $"ElmList<{dotnet shape}>"
     | Empty -> "Unit"
 
@@ -795,6 +904,14 @@ let rec private toDotnet depth shape (value: string) =
         $"Bound.OrNull({value}) is {{ }} {item} ? {toDotnet (depth + 1) inner item} : null"
     | Optional(Held _) -> $"Bound.OrNull({value})?.Value"
     | Optional _ -> $"Bound.OrNull({value})"
+    | Chosen inner ->
+        let known =
+            match inner with
+            | Number _
+            | Real _
+            | Truth -> "OrNone"
+            | _ -> "OrNull"
+        $"Bound.{known}({value}) is {{ }} {item} ? new({toDotnet (depth + 1) inner item}) : null"
     | Held _ -> value + ".Value"
     | Many inner -> $"Bound.ArrayOf({value}, {item} => {toDotnet (depth + 1) inner item})"
     | Real _
@@ -831,7 +948,10 @@ let rec private toElm depth what shape (value: string) =
     | Optional(Number _ | Real _ | Truth as inner) -> $"Bound.MaybeOf(({dotnet inner}?)({value}))"
     | Optional(Text | Object _) -> $"Bound.MaybeOf({value})"
     | Optional inner -> $"Bound.MaybeOf({value}, {item} => {toElm (depth + 1) what inner item})"
-    | Empty -> "default"
+    // C# reads the value of an option as something that may be null.
+    | Chosen(Text | Object _ as inner) -> $"Bound.MaybeOf<{dotnet inner}>({value}?.Value)"
+    | Chosen inner -> toElm depth what (Optional inner) $"{value}?.Value"
+    | Empty -> "default(Unit)"
 
 /// Where each character is: how many brackets are open before it. `=>` opens nothing.
 let private depths (text: string) =
@@ -839,9 +959,10 @@ let private depths (text: string) =
     let mutable depth = 0
     for index in 0 .. text.Length - 1 do
         let character = text[index]
-        if character = ')' || character = '>' && not (index > 0 && text[index - 1] = '=') then depth <- depth - 1
+        let isArrow = character = '>' && index > 0 && text[index - 1] = '='
+        if not isArrow && ")}>".Contains character then depth <- depth - 1
         found[index] <- depth
-        if character = '(' || character = '<' then depth <- depth + 1
+        if "({<".Contains character then depth <- depth + 1
     found
 
 /// `f(a, b)` as `f` and its arguments, when the brackets after `f` close at the end.
@@ -916,6 +1037,40 @@ let private uses call =
         | _ -> None)
     |> String.concat ""
 
+/// Elm gives the cases of its type first, as functions that make them, and .NET knows the type by this name.
+let private madeType = "TProblem"
+
+let private makes (case: Case) = "make" + case.Name
+
+/// The parameters for the cases that Elm gives.
+let private makers call =
+    match call.Work with
+    | Some { Problem = Cases(_, cases) } ->
+        cases
+        |> List.map (fun case ->
+            let kind = List.foldBack (fun (_, shape) result -> $"Fn<{dotnet shape}, {result}>") case.Fields madeType
+            $"{kind} {makes case}")
+    | _ -> []
+
+/// The problem of a `Flow` as Elm's type, and what turns one into the other.
+let private problemOf (what: string) problem =
+    match problem with
+    | Plain shape -> dotnet shape, toElm 0 $"the problem of {what}" shape "problem"
+    | Cases(kind, cases) ->
+        let made (case: Case) =
+            case.Fields
+            |> List.map (fun (field, shape) ->
+                let owner = csharp field.DeclaringType
+                let value = if field.DeclaringType = kind then "problem" else $"(({owner})problem)"
+                let given = toElm 0 $"{case.Name} of {what}" shape $"{value}.{field.Name}"
+                $".Call({given})")
+            |> String.concat ""
+            |> (+) (makes case)
+        let one (case: Case) = $"{case.Tag} => {made case}"
+        let rest = "_ => throw new System.InvalidOperationException()"
+        let all = List.map one cases @ [ rest ] |> String.concat ", "
+        madeType, $"problem.Tag switch {{ {all} }}"
+
 /// What a method returns to Elm, and the code that calls the .NET method.
 let private result call (what: string) (invoke: string) (uses: string) =
     let answer = dotnet call.Output
@@ -924,6 +1079,16 @@ let private result call (what: string) (invoke: string) (uses: string) =
         let start = if call.Async then $"async stop => await {value}" else $"Bound.OwnThread(stop => {value})"
         task, $"Bound.{name}({start}, {sharing shared}{uses})"
     match call.Output with
+    | output when call.Work.IsSome ->
+        let work = call.Work.Value
+        let environment =
+            match work.Service with
+            | Some service -> $"world => world.Get<{csharp service}>()"
+            | None -> "_ => null!"
+        let failed, problem = problemOf what work.Problem
+        let given = "answer => " + toElm 0 what output "answer"
+        $"Task<{failed}, {answer}>",
+        $"DotElm.Core.Flows.From({environment}, () => {invoke}, problem => {problem}, {given})"
     | _ when call.Wanted.Total -> answer, toElm 0 what call.Output invoke
     | _ when call.Wanted.Pure -> $"Result<Failure, {answer}>", $"Bound.Pure(() => {toElm 0 what call.Output invoke})"
     | Empty when isClosing call -> task, "Bound.Close(self)"
@@ -963,6 +1128,7 @@ let private method keepOverload (moduleName: string) call =
     let parameters =
         (call.Self |> Option.map (fun shape -> "self", shape) |> Option.toList) @ given
         |> List.map (fun (name, shape) -> $"{dotnet shape} {name}")
+        |> List.append (makers call)
     let arguments =
         List.map2 (argumentOf keepOverload) (List.ofArray (call.Member.GetParameters())) call.Arguments
         |> String.concat ", "
@@ -990,13 +1156,15 @@ let private method keepOverload (moduleName: string) call =
             invoke
             (uses call)
     let effect =
-        if call.Wanted.Pure then
-            ""
-        else
+        match call.Work with
+        | _ when call.Wanted.Pure -> ""
+        | Some { Service = Some service } -> $", Needs(typeof({csharp service}))"
+        | _ ->
             let name = call.Wanted.Effect |> Option.defaultValue (listed owner)
             $", Effect(\"{name}\")"
     let declaration =
-        let start = $"    public static {returns} {upper call.Wanted.Elm}("
+        let given = if (makers call).IsEmpty then "" else $"<{madeType}>"
+        let start = $"    public static {returns} {upper call.Wanted.Elm}{given}("
         let line = start + String.Join(", ", parameters) + ")"
         if line.Length + 3 <= 120 then
             line

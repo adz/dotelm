@@ -4,6 +4,8 @@ open System
 open System.Collections.Generic
 open System.IO
 open System.Reflection
+open System.Text
+open Axial
 open Axial.FileSystem
 
 /// What was done to a file and may still be lost.
@@ -275,16 +277,38 @@ and private SimulatedCalls() =
     override this.Invoke(called, given) =
         let disk = this.Disk
         let path at = given[at] :?> string
+        let lines () = [|
+            use reader = new StreamReader(new MemoryStream(disk.Read(path 0)))
+            while not reader.EndOfStream do
+                reader.ReadLine()
+        |]
+        let text () =
+            use reader = new StreamReader(new MemoryStream(disk.Read(path 0)))
+            reader.ReadToEnd()
+        let write (bytes: byte array) =
+            use file = disk.Open(path 0, FileMode.Create)
+            file.Write(ReadOnlySpan bytes)
+        // The same as `FileSystem.live` does with its files.
+        let later (work: unit -> 'A) : Flow<unit, FileSystemError, 'A> =
+            Flow.attemptBlocking (fun _ -> work ()) |> Flow.mapError (FileSystemError.fromException (Some(path 0)))
         match called.Name with
         | "ReadAllBytes" -> box (Array.copy (disk.Read(path 0)))
+        | "ReadAllBytesAsync" -> later (fun () -> Array.copy (disk.Read(path 0)))
+        | "ReadAllText" when given.Length = 1 -> text ()
+        | "ReadAllTextAsync" -> later text
+        | "ReadAllLines" when given.Length = 1 -> lines ()
+        | "ReadAllLinesAsync" -> later lines
+        | "WriteAllText" when given.Length = 2 ->
+            write (UTF8Encoding(false).GetBytes(path 1))
+            null
+        | "WriteAllTextAsync" -> later (fun () -> write (UTF8Encoding(false).GetBytes(path 1)))
         | "FileExists" -> disk.HasFile(path 0)
         | "DirectoryExists" -> disk.HasFolder(path 0)
         | "GetFiles" when path 1 = "*" -> disk.Files(path 0)
         | "GetFileLength" -> int64 (disk.Read(path 0)).Length
         | "GetFileLastWriteTimeUtc" -> disk.Written(path 0)
         | "WriteAllBytes" ->
-            use file = disk.Open(path 0, FileMode.Create)
-            file.Write(ReadOnlySpan(given[1] :?> byte array))
+            write (given[1] :?> byte array)
             null
         | "CreateDirectory" ->
             disk.MakeFolder(path 0)

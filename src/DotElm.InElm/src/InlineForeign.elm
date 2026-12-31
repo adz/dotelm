@@ -7,6 +7,7 @@ import Catalog exposing (Catalog)
 import Checked exposing (Type(..))
 import Dict exposing (Dict)
 import Editor.Json exposing (encodeArray, encodeFields, encodeString)
+import ForeignCases exposing (Handed)
 import ForeignSyntax
 import Parsing
 import Project
@@ -33,7 +34,7 @@ bindingsIn page =
         case page.resolved of
             Just resolved ->
                 ForeignSyntax.bindings page.tree.declarations
-                    |> List.filterMap (binding page resolved.statics)
+                    |> List.filterMap (binding page resolved.handed)
 
             Nothing ->
                 []
@@ -42,24 +43,38 @@ bindingsIn page =
         []
 
 
-binding : Source fields -> Dict String Checked.ValueInfo -> ForeignSyntax.Binding -> Maybe String
-binding source statics one =
+binding : Source fields -> Dict String Handed -> ForeignSyntax.Binding -> Maybe String
+binding source handed one =
     let
         (At _ name) =
             one.name
     in
     Maybe.map2
-        (\target { scheme } ->
+        (\target { scheme, cases } ->
             encodeFields
                 (identity source name target
                     ++ [ ( "pure", bool (isPure one.lines) )
                        , ( "signature", encodeString (TypeText.mono scheme.variables scheme.body) )
                        , ( "types", encodeArray (List.map kind (arrowParts scheme.body)) )
+                       , ( "cases", encodeArray (List.map oneCase cases) )
                        ]
                 )
         )
         (member source.tree one.lines)
-        (Dict.get (ForeignSyntax.privateName name) statics)
+        (Dict.get name handed)
+
+
+oneCase : Checked.ConstructorInfo -> String
+oneCase one =
+    let
+        made =
+            arrowParts one.scheme.body |> List.reverse |> List.head |> Maybe.withDefault Unit
+    in
+    encodeFields
+        [ ( "name", encodeString one.name.name )
+        , ( "fields", encodeArray (List.map kind one.arguments) )
+        , ( "makes", kind made )
+        ]
 
 
 identity : Source fields -> String -> Member -> List ( String, String )

@@ -684,6 +684,23 @@ type Flows =
             else
                 work)
 
+    /// Work that a .NET library describes, with what it needs taken from this run. Elm gets its failure and its answer
+    /// in a form of its own.
+    static member From
+        (
+            environment: Func<World, 'Env>,
+            work: Func<Flow<'Env, 'Problem, 'Given>>,
+            problem: Func<'Problem, 'X>,
+            answer: Func<'Given, 'A>
+        ) : Task<'X, 'A> =
+        Task<_, _>(
+            Flow.delay work.Invoke
+            |> Flow.localEnv environment.Invoke
+            |> Flow.mapError problem.Invoke
+            |> Flow.map answer.Invoke
+            |> Flows.Simulated
+        )
+
     /// A long calculation, on a thread of its own. With a seed it is one step, however long it takes.
     static member Calculate(work: Func<'A>) : Task<'X, 'A> =
         Task<_, _>(

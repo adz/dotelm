@@ -123,15 +123,15 @@ type FileSystem =
     static member private On(services: Services, fileSystem, isSimulated, flushFolder, tryLock) =
         match Semaphore.make 1 |> Flow.run () with
         | Exit.Success turn ->
-            services.With<Disk>(
-                {
-                    FileSystem = fileSystem
-                    Turn = turn
-                    IsSimulated = isSimulated
-                    FlushFolder = flushFolder
-                    TryLock = tryLock
-                }
-            )
+            let disk = {
+                FileSystem = fileSystem
+                Turn = turn
+                IsSimulated = isSimulated
+                FlushFolder = flushFolder
+                TryLock = tryLock
+            }
+            // Libraries that call Axial themselves find the same disk under Axial's own name.
+            services.With<Disk>(disk).With<IHasFileSystem>(disk)
         | Exit.Failure cause -> invalidOp $"No semaphore: {cause}"
 
     /// Text that isn't text is a failure, and never quietly becomes other text.

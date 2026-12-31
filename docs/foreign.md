@@ -59,8 +59,41 @@ check can't tell (B003). An object that can change afterwards, such as a new `St
 `dotelm effects` lists every function that says `pure`, also those that the program does not use.
 
 The code for these lines is built for .NET 8, or for a newer .NET when the library's own .NET project is. It needs the
-.NET SDK and is kept in the library's `obj` folder. A command that stays running has to be started again after such a
+.NET SDK and is kept in the library's `obj` folder. `dotelm build --out FILE` puts it beside the file too, as
+`DotElm.Inline.*.dll`, and the two belong together. A command that stays running has to be started again after such a
 line has changed.
+
+### Work of Axial
+
+A function can also give an [Axial](https://github.com/adz/Axial) `Flow`. It becomes a `Task` that can be stopped and
+keeps its typed errors:
+
+```elm
+type Error
+    = FileNotFound String
+    | DirectoryNotFound String
+    | AlreadyExists String
+    | Unauthorized (Maybe String) String
+    | InvalidPath (Maybe String) String
+    | PathTooLong (Maybe String) String
+    | Io (Maybe String) String
+    | Unsupported (Maybe String) String
+    | Unexpected (Maybe String) String
+
+
+read : String -> Task Error String
+read =
+    dotnet Axial.FileSystem.FileSystem.readAllTextAsync
+```
+
+- **The error:** a custom type in the same module, with the cases of the F# union and their fields. Their order is
+  free. When they differ, the error shows the type that fits.
+- **The environment:** what the `Flow` needs, here `IHasFileSystem`, is a [service of the host](#a-service-of-the-host).
+  `dotelm run` gives the files of this computer, and a test can give others. A `Flow` that needs several has to be
+  called in a method of your own.
+
+[examples/axial](../examples/axial/library/src/TextFile.elm) is such a library. It has no .NET code: its project file
+only names the package. Its tests run on a pretend disk.
 
 ## A whole library in C#
 

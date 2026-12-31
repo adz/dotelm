@@ -17,6 +17,9 @@ open DotElm.Programs
 
 type private ElmType = { Name: string; Package: string; Arguments: ElmType list }
 
+/// A case of a custom type in Elm. The method gets a function that makes it.
+type private ElmCase = { Name: string; Of: ElmType; Fields: ElmType list }
+
 type private Binding = {
     Package: string
     Module: string
@@ -28,12 +31,22 @@ type private Binding = {
     Pure: bool
     Signature: string
     Types: ElmType list
+    Cases: ElmCase list
 }
 
 let rec private elmType (element: JsonElement) = {
     Name = element[0].GetString()
     Package = element[1].GetString()
     Arguments = element.EnumerateArray() |> Seq.skip 2 |> Seq.map elmType |> List.ofSeq
+}
+
+let private elmTypes (element: JsonElement) (name: string) =
+    element.GetProperty(name).EnumerateArray() |> Seq.map elmType |> List.ofSeq
+
+let private elmCase (element: JsonElement) = {
+    Name = element.GetProperty("name").GetString()
+    Of = elmType (element.GetProperty "makes")
+    Fields = elmTypes element "fields"
 }
 
 let private read (element: JsonElement) =
@@ -48,7 +61,8 @@ let private read (element: JsonElement) =
         Operation = text "operation"
         Pure = element.GetProperty("pure").GetBoolean()
         Signature = text "signature"
-        Types = element.GetProperty("types").EnumerateArray() |> Seq.map elmType |> List.ofSeq
+        Types = elmTypes element "types"
+        Cases = element.GetProperty("cases").EnumerateArray() |> Seq.map elmCase |> List.ofSeq
     }
 
 let private core name (kind: ElmType) =
@@ -67,7 +81,7 @@ let rec private matches shape kind =
     | Bind.Truth, [] -> core "Basics.Bool" kind
     | (Bind.Text | Bind.Name _), [] -> core "String.String" kind
     | (Bind.Object(name, _) | Bind.Held(name, _, _)), [] -> name = key kind
-    | Bind.Optional shape, [ inner ] -> core "Maybe.Maybe" kind && matches shape inner
+    | (Bind.Optional shape | Bind.Chosen shape), [ inner ] -> core "Maybe.Maybe" kind && matches shape inner
     | Bind.Many shape, [ inner ] -> core "List.List" kind && matches shape inner
     | Bind.Pair(first, second), [ left; right ] ->
         kind.Name = "tuple" && kind.Package = "" && matches first left && matches second right
@@ -81,6 +95,7 @@ let rec private conversionCost =
     | Bind.Real kind when kind <> typeof<double> -> 1
     | Bind.Name _ -> 1
     | Bind.Optional inner
+    | Bind.Chosen inner
     | Bind.Many inner -> conversionCost inner
     | Bind.Pair(first, second)
     | Bind.Table(first, second) -> conversionCost first + conversionCost second
@@ -118,18 +133,19 @@ let private select binding (inputs: ElmType list) output candidates =
         let shown = several |> List.map (fun call -> string call.Member) |> String.concat "; "
         Error $"Several members have this Elm type: {shown}. Call the one you mean in a method of your own."
     | [] ->
-        let types = possible |> List.map Bind.signature |> List.distinct |> List.sort
-        let reason =
-            match types with
-            | [] ->
+        match possible |> List.map Bind.signature |> List.distinct |> List.sort with
+        | [] ->
+            let reasons =
                 candidates
                 |> List.choose (function
                     | Error reason -> Some reason
                     | Ok _ -> None)
                 |> List.distinct
-            | _ -> types
-        let expected = String.concat "; " reason
-        Error $"Declared {binding.Signature}, but .NET offers: {expected}. Change the annotation or the member."
+                |> String.concat "; "
+            Error $"Declared {binding.Signature}, which does not fit: {reasons}."
+        | types ->
+            let offered = String.concat "; " types
+            Error $"Declared {binding.Signature}, but .NET offers: {offered}. Change the annotation or the member."
 
 let private clrName binding =
     match binding.Operation with
@@ -147,6 +163,61 @@ let private wanted binding total : Bind.Wanted = {
     Borrowed = false
 }
 
+let private shortName (kind: ElmType) = kind.Name.Substring(kind.Name.LastIndexOf '.' + 1)
+
+/// The custom type that has the cases of a union, as the library's author can paste it.
+let private definition (name: string) (cases: Bind.Case list) =
+    let field (_, shape) =
+        let text = Bind.elm shape
+        if text.Contains ' ' && not (text.StartsWith "( ") then $"({text})" else text
+    let one (case: Bind.Case) = String.concat " " (case.Name :: List.map field case.Fields)
+    $"type {name}\n    = " + String.concat "\n    | " (List.map one cases)
+
+/// The cases of a union in the order of Elm's type, when that has the same ones with the same fields.
+let private inOrder binding error (kind: Type) (cases: Bind.Case list) =
+    let own = binding.Cases |> List.filter (fun case -> case.Of = error)
+    let fits (case: ElmCase) (other: Bind.Case) =
+        case.Fields.Length = other.Fields.Length && List.forall2 matches (List.map snd other.Fields) case.Fields
+    let named (case: ElmCase) = cases |> List.tryFind (fun other -> other.Name = case.Name)
+    let isOwn (case: Bind.Case) = own |> List.exists (fun other -> other.Name = case.Name)
+    let listed (names: string list) = String.concat ", " names
+    let differences = [
+        match cases |> List.filter (isOwn >> not) |> List.map _.Name with
+        | [] -> ()
+        | missing -> $"it has no {listed missing}"
+        match own |> List.filter (named >> Option.isNone) |> List.map _.Name with
+        | [] -> ()
+        | more -> $".NET has no {listed more}"
+        match own |> List.filter (fun case -> named case |> Option.exists (fits case >> not)) |> List.map _.Name with
+        | [] -> ()
+        | other -> $"the fields differ in {listed other}"
+    ]
+    if own.IsEmpty then
+        Error(
+            $"Its Task fails with {kind.FullName}. Declare a custom type with the same cases in the module "
+            + $"{binding.Module}, without type parameters and invariants:\n\n{definition kind.Name cases}\n"
+        )
+    elif not differences.IsEmpty then
+        let name = shortName error
+        let reasons = String.concat "; " differences
+        Error $"{name} does not have the cases of {kind.FullName}: {reasons}. This fits:\n\n{definition name cases}\n"
+    else
+        Ok(List.choose named own)
+
+/// What the work can fail with, compared with the first type of the `Task`.
+let private withProblem known binding error (call: Bind.Call) =
+    match call.Work with
+    | None when knowsFailure known error -> Ok call
+    | None ->
+        let failure = "an opaque Elm error type backed by DotElm.Core.Failure"
+        Error $"Declare a Task with {failure}; found {binding.Signature}."
+    | Some { Problem = Bind.Plain shape } when matches shape error -> Ok call
+    | Some { Problem = Bind.Plain _ } ->
+        Error $"Declared {binding.Signature}, but .NET offers: {Bind.signature call}. Change the annotation."
+    | Some({ Problem = Bind.Cases(kind, cases) } as work) ->
+        inOrder binding error kind cases
+        |> Result.map (fun cases -> { call with Work = Some { work with Problem = Bind.Cases(kind, cases) } })
+
 let private bind assemblies objectShapes known binding =
     let inputs = List.take (binding.Types.Length - 1) binding.Types
     let answer = List.last binding.Types
@@ -154,13 +225,13 @@ let private bind assemblies objectShapes known binding =
         Bind.candidates assemblies objectShapes (wanted binding total)
         |> Result.bind (select binding inputs output)
         |> Result.bind (checkPurity binding)
-    let failureType = "an opaque Elm error type backed by DotElm.Core.Failure"
     let result =
         match answer.Arguments with
         | [ error; output ] when core "Platform.Task" answer ->
-            if binding.Pure then Error "A .NET binding returning a Task must not say pure. Remove the claim."
-            elif knowsFailure known error then choose false output
-            else Error $"Declare a Task with {failureType}; found {binding.Signature}."
+            if binding.Pure then
+                Error "A .NET binding returning a Task must not say pure. Remove the claim."
+            else
+                choose false output |> Result.bind (withProblem known binding error)
         | _ when not binding.Pure ->
             Error(
                 $"Expected a Task or a pure claim, but the annotation is {binding.Signature}. "
@@ -221,6 +292,7 @@ let private build folder source assemblies : Flow<Host, string, string> = flow {
         typeof<Failure>.Assembly
         typeof<Task<string, string>>.Assembly
         typeof<Never>.Assembly
+        typeof<Flow<unit, unit, unit>>.Assembly
         typeof<string list>.Assembly
     ]
     let referred = platform @ assemblies
@@ -243,6 +315,9 @@ let private build folder source assemblies : Flow<Host, string, string> = flow {
     }
     return! Native.madeOnce target make
 }
+
+/// Whether an assembly was made for the lines of a library, and so is in no project that a host refers to.
+let isMade (path: string) = Path.GetFileName(path).StartsWith("DotElm.Inline.", StringComparison.Ordinal)
 
 let private usedTypes (known: Map<string, Type>) (bindings: Binding list) =
     let rec keys (kind: ElmType) = key kind :: List.collect keys kind.Arguments
