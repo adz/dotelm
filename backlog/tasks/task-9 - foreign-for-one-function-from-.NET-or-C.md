@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - X13
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T08:51:38Z'
+updated_date: '2026-12-31T08:53:00Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T07:59:43.696Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T08:51:38.171Z'
+  content: '2026-12-31T08:53:00.313Z'
 labels:
   - language
   - native
@@ -99,4 +99,28 @@ Asked 2026-12-31T08:51:38Z
 > ```
 >
 > It is an ordinary signature and definition. `pure` stands right below the `=`, where `needs` and `requires` stand too. The meaning is as in question 2: the type is compared with the one .NET has, without a Task it must say pure, and only a library may have it.
+
+### Q4
+
+Asked 2026-12-31T08:53:00Z
+
+> This replaces question 3 and adds imports. Is this how foreign functions should look? Recommended: yes.
+>
+> ```elm
+> import foreign Axial.FileSystem.FileSystem as Files
+> import foreign System.Math as Math
+>
+>
+> readAllText : String -> Task FileError String
+> readAllText =
+>     foreign Files.readAllText
+>
+>
+> larger : Int -> Int -> Int
+> larger =
+>     pure
+>     foreign Math.Max
+> ```
+>
+> An import names one class or module, with `as`, as in Elm. The full name works without an import too.
 <!-- SECTION:QUESTIONS:END -->
