@@ -254,7 +254,7 @@ let ``shrinking replays a smaller false argument`` () =
 
 [<Fact>]
 let ``answers survive unrelated changes but not a changed dependency`` () =
-    let known = Proving.Known []
+    let known = Proofs.known ()
     let a = property "import Other\np : Int -> Bool\np n = Other.f n < 3"
     let b body = source "Other" ("module Other exposing (f)\nf : Int -> Int\nf n = " + body)
     let check sources = Proofs.runWith known own sources
@@ -352,7 +352,7 @@ preserved input state = if valid state then valid (step input state) else True
 
 [<Fact>]
 let ``a changed type provider invalidates an answer without a value dependency`` () =
-    let known = Proving.Known []
+    let known = Proofs.known ()
     let law = property "import Types exposing (Foo(..))\np : Foo -> Bool\np value = value == A"
     let types cases = source "Types" ("module Types exposing (Foo(..))\ntype Foo = " + cases)
     let first = Proofs.runWith known own [ law; types "A" ]
@@ -381,7 +381,7 @@ let ``long calculations and constant inputs are proved without sampling`` () =
 
 [<Fact>]
 let ``resident checked snapshots keep property answers across edits`` () =
-    let known = Proving.Known []
+    let known = Proofs.known ()
     let law = property "p : Int -> Bool\np n = modBy 3 n < 3"
     Assert.Equal(Checks.Verdict.Proved, (Proofs.runWith known own [ law ]).Answers.Head.Verdict)
     Assert.True((Proofs.runWith known own [ law ]).Reused > 0)

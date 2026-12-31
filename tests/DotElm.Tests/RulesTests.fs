@@ -390,7 +390,7 @@ let ``a false promise fails, and a law that is true by the code alone still hold
                 Path = "checks/Laws.elm"
         }
     ]
-    let known = Proving.Known []
+    let known = Proofs.known ()
     for condition, promise in
         [
             "result == number", Checks.Verdict.Proved
@@ -533,7 +533,7 @@ let ``caller proofs follow provider validity and only reuse current answers`` ()
             "Client"
             "module Client exposing (relay)\nimport Box exposing (Box)\nrelay : Int -> Box\nrelay number = Box.make number"
     ]
-    let known = Proving.Known []
+    let known = Proofs.known ()
     let check value = Proofs.runWith known own (sources value)
     let relay (report: Checks.Report) =
         report.Answers |> List.find (fun answer -> answer.Property.Name = "relay/Box.invariant1")

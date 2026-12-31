@@ -106,10 +106,11 @@ type Checker
         surroundings: Surroundings,
         ?recordings: SourceFile list -> Verification.Finding list,
         ?memory: Remembered.Place,
-        ?isAskedAgain: bool
+        ?isAskedAgain: bool,
+        ?helpers: Proving.Helpers
     ) =
     let before = memory |> Option.map (Remembered.load >> Host.get) |> Option.defaultValue Remembered.nothing
-    let known = Proving.Known before.Solved
+    let known = Proving.Known(before.Solved, ?helpers = helpers)
     /// For programs that this makes itself. The lines of the project were asked for by then.
     let unasked = { library with Unwritten = Settings.Unwritten.NotAsked }
     let passed = TestSuite.Passed(before.Passed |> Seq.map KeyValuePair)

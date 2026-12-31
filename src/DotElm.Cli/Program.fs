@@ -976,7 +976,7 @@ let private prepare work =
 
 let rec private answer (surroundings: Surroundings) (arguments: string list) : int =
     match arguments with
-    | [ "--internal-check-replay"; image; home ] -> RuleRuns.worker Host.live.Console image home
+    | [ "--internal-check-replay"; image ] -> RuleRuns.worker Host.live.Console image
     | [ "--internal-value-replay"; image; evaluation; memory; output; fuzz; shrink ] ->
         TestWorker.serve Host.live.Console image {
             EvaluationMilliseconds = Int32.Parse evaluation

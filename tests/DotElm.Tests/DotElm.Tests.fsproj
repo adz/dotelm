@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../PipeClient.fs" />
+    <Compile Include="WholeRun.fs" />
     <Compile Include="Serial.fs" />
     <Compile Include="Screen.fs" />
     <Compile Include="TestSurroundings.fs" />
@@ -59,6 +60,7 @@
     <Compile Include="ChecksTests.fs" />
     <Compile Include="SurroundingsTests.fs" />
     <Compile Include="SolverStaysTests.fs" />
+    <Compile Include="WorkersStayTests.fs" />
     <Compile Include="SchemaTests.fs" />
     <Compile Include="MessageTests.fs" />
     <Compile Include="SettingsTests.fs" />

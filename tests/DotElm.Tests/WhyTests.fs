@@ -146,7 +146,7 @@ let ``one rule can be named, and another name has none`` () =
 let ``the answers are those of prove`` () =
     let all =
         inFolder (fun folder ->
-            Proving.prove (Proving.Known []) (TestSurroundings.current ()) folder own sources
+            Proving.prove (Proofs.known ()) (TestSurroundings.current ()) folder own sources
             |> Host.run
             |> Result.defaultWith failwith
             |> Result.defaultWith (Diagnostics.text >> failwith))
@@ -190,7 +190,7 @@ let ``the fields have what the text has, and the questions only when asked for``
 let ``the list has a line for each definition with a rule`` () =
     let report =
         inFolder (fun folder ->
-            Proving.prove (Proving.Known []) (TestSurroundings.current ()) folder own sources
+            Proving.prove (Proofs.known ()) (TestSurroundings.current ()) folder own sources
             |> Host.run
             |> Result.defaultWith failwith
             |> Result.defaultWith (Diagnostics.text >> failwith))

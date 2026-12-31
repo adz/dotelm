@@ -22,36 +22,6 @@ open DotElm.Programs
 
 let private hashOf (text: string) = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes text)).Substring(0, 32)
 
-/// What the solver said before, by the question. Only what a run used is kept after it.
-/// With `everySample`, rules are tried with all their samples, however long that takes. Tests ask for it, as the
-/// answers say how many there were.
-type Known(before: (string * string) seq, ?everySample: bool) =
-    let known = ConcurrentDictionary<string, string>()
-    let used = ConcurrentDictionary<string, string>()
-    let mutable found = 0
-    do
-        for question, answer in before do
-            known[question] <- answer
-    member _.Find(question: string, ask: unit -> string * bool) : string =
-        let key = hashOf question
-        match known.TryGetValue key with
-        | true, answer ->
-            used[key] <- answer
-            Interlocked.Increment &found |> ignore
-            answer
-        | _ ->
-            let answer, stands = ask ()
-            if stands then
-                known[key] <- answer
-                used[key] <- answer
-            answer
-    /// Starts a new run, after which what the runs before used is only kept when it is used again.
-    member _.Forget() = used.Clear()
-    /// How many questions the solver did not have to answer.
-    member _.Found = found
-    member _.EverySample = defaultArg everySample false
-    member _.Used: (string * string) list = [ for entry in used -> entry.Key, entry.Value ]
-
 let private solverMemoryMegabytes = 512
 
 /// What z3 is told to print after each answer. No answer has such a line.
@@ -98,7 +68,7 @@ let private isProof (reply: string) =
 /// depend on what it was asked before: another example, or none where the work it may take is nearly used up. So that
 /// way only a proof counts, found with a small part of the work. Everything else is asked again after a reset, and an
 /// answer depends on nothing but the question.
-type private Solver(path: string) =
+type internal Solver(path: string) =
     let running = startSolver path
     /// The settings it was given for the quick way, since the last reset.
     let mutable given: string option = None
@@ -121,6 +91,50 @@ type private Solver(path: string) =
     interface IDisposable with
         member _.Dispose() = (running :> IDisposable).Dispose()
 
+/// The programs that work for a check: solvers, and those that run rules. To start them takes longer than a small
+/// check, so who makes many checks can let all of them have the same ones.
+type Helpers(surroundings: Surroundings) =
+    member val internal Solvers =
+        new RuleRuns.Reused<Solver>((fun () -> new Solver(Solver.findZ3 surroundings.Z3)), _.IsWell)
+    member val internal Workers = new RuleRuns.Workers(1000, surroundings)
+    member internal _.AreFor(others: Surroundings) = surroundings = others
+    interface IDisposable with
+        member this.Dispose() =
+            (this.Solvers :> IDisposable).Dispose()
+            (this.Workers :> IDisposable).Dispose()
+
+/// What the solver said before, by the question. Only what a run used is kept after it.
+/// With `everySample`, rules are tried with all their samples, however long that takes. Tests ask for it, as the
+/// answers say how many there were. The `helpers` are for checks with the same surroundings as theirs, and whoever made
+/// them ends them. Without them each check has its own.
+type Known(before: (string * string) seq, ?everySample: bool, ?helpers: Helpers) =
+    let known = ConcurrentDictionary<string, string>()
+    let used = ConcurrentDictionary<string, string>()
+    let mutable found = 0
+    do
+        for question, answer in before do
+            known[question] <- answer
+    member _.Find(question: string, ask: unit -> string * bool) : string =
+        let key = hashOf question
+        match known.TryGetValue key with
+        | true, answer ->
+            used[key] <- answer
+            Interlocked.Increment &found |> ignore
+            answer
+        | _ ->
+            let answer, stands = ask ()
+            if stands then
+                known[key] <- answer
+                used[key] <- answer
+            answer
+    /// Starts a new run, after which what the runs before used is only kept when it is used again.
+    member _.Forget() = used.Clear()
+    /// How many questions the solver did not have to answer.
+    member _.Found = found
+    member _.EverySample = defaultArg everySample false
+    member internal _.HelpersFor surroundings = helpers |> Option.filter _.AreFor(surroundings)
+    member _.Used: (string * string) list = [ for entry in used -> entry.Key, entry.Value ]
+
 /// What z3 says about one question, and whether that will always be so.
 let private solved (solvers: RuleRuns.Reused<Solver>) (path: string) (milliseconds: int) (script: string) =
     let solver = solvers.Take()
@@ -137,7 +151,7 @@ let private solved (solvers: RuleRuns.Reused<Solver>) (path: string) (millisecon
     | Error Ended.UnaskedLine -> "failed z3 printed more than an answer", false
 
 /// A program with rules, in this process and in others.
-type private Loaded = { Assembly: Assembly; Context: AssemblyLoadContext; Workers: RuleRuns.Reused<RuleRuns.Worker> }
+type private Loaded = { Assembly: Assembly; Context: AssemblyLoadContext; Image: byte array }
 
 let internal batchOf
     (limit: int64 option)
@@ -170,14 +184,10 @@ type private Answering
         surroundings: Surroundings
     ) =
     let programs = ConcurrentDictionary<string, Loaded>()
-    let solvers = new RuleRuns.Reused<_>((fun () -> new Solver(solver)), _.IsWell)
+    let shared = known.HelpersFor surroundings
+    let helpers = shared |> Option.defaultWith (fun () -> new Helpers(surroundings))
     /// Programs are loaded side by side, so each number is given out once and not taken from how many there are.
     let mutable numbers = 0
-    /// The module that the compiler made for the rules, whose name nothing in the project has.
-    let homeOf (assembly: Assembly) =
-        assembly.GetTypes()
-        |> Array.map _.Name
-        |> Array.find (fun name -> name.StartsWith("DotElmChecks", StringComparison.Ordinal))
     let load (text: string) =
         try
             let image = imageOf text
@@ -186,10 +196,8 @@ type private Answering
             let assembly = context.LoadFromStream stream
             let program = assembly.GetType("Image").GetConstructor(Type.EmptyTypes).Invoke([||]) :?> ElmImage
             program.Start()
-            let start () = RuleRuns.startWorker image (homeOf assembly) 1000 surroundings
-            let workers = new RuleRuns.Reused<_>(start, _.IsWell)
             let number = string (Interlocked.Increment &numbers)
-            programs[number] <- { Assembly = assembly; Context = context; Workers = workers }
+            programs[number] <- { Assembly = assembly; Context = context; Image = image }
             number
         with error ->
             "failed " + error.Message
@@ -201,11 +209,8 @@ type private Answering
         let limit = if known.EverySample then None else Some(int64 limit)
         let home, rule = name.Substring(0, name.LastIndexOf '.'), name.Substring(name.LastIndexOf '.' + 1)
         if isApart then
-            let worker = loaded.Workers.Take()
-            let client = RuleRuns.Client(worker, rule, 1000)
-            let answer = batchOf limit client.AttemptMany cases
-            loaded.Workers.Give worker
-            answer
+            helpers.Workers.With loaded.Image (fun worker ->
+                batchOf limit (RuleRuns.Client(worker, rule, 1000).AttemptMany) cases)
         else
             // A value of the program is made when it is first asked for, and only one thread may be making it.
             lock loaded.Assembly (fun () -> batchOf limit (RuleRuns.runHere loaded.Assembly home rule >> Ok) cases)
@@ -214,7 +219,7 @@ type private Answering
         match words[0] with
         | "solve" ->
             let script = Told.plain words[2]
-            known.Find(script, fun () -> solved solvers solver (int words[1]) script)
+            known.Find(script, fun () -> solved helpers.Solvers solver (int words[1]) script)
         | "pause" -> ""
         | "load" -> load (Told.plain (question.Substring 5))
         | "run" ->
@@ -223,9 +228,8 @@ type private Answering
         | other -> others other (Told.plain (question.Substring(other.Length + 1)))
     interface IDisposable with
         member _.Dispose() =
-            (solvers :> IDisposable).Dispose()
+            if shared.IsNone then (helpers :> IDisposable).Dispose()
             for loaded in programs.Values do
-                (loaded.Workers :> IDisposable).Dispose()
                 loaded.Context.Unload()
 
 /// One line of the compiler's last word about rules.

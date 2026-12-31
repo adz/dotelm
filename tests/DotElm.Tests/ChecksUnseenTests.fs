@@ -316,7 +316,7 @@ let ``forwarding contracts prove unmodelled argument work only through the provi
 
 [<Fact>]
 let ``a three module caller replays failing providers and follows resident changes both ways`` () =
-    let known = Proving.Known []
+    let known = Proofs.known ()
     let check implementation expected =
         let report = Proofs.runWith known own (contractChain implementation "Cell.make n")
         for home in [ "Cell"; "Relay"; "Client" ] do
@@ -348,7 +348,7 @@ let ``unrefuted callers lead with the failing provider through every contract st
 [<Fact>]
 let ``unknown providers stay conditional through a three module chain`` () =
     let sources = contractChain "if n == 0 then Cell 0 else make (n - 1)" "Cell.make 0"
-    let known = Proving.Known []
+    let known = Proofs.known ()
     for sources, expected in
         [
             sources, Checks.Verdict.Unknown

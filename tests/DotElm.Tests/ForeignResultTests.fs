@@ -27,7 +27,7 @@ numbers : Int -> List Int
                 Folders = [ folder.FullName ]
                 Code = [ typeof<Things.Meter>.Assembly ]
         }
-        Proofs.runWith (Proving.Known []) library [
+        Proofs.runWith (Proofs.known ()) library [
             source "Sizes" ("module Sizes exposing (..)\n\nimport Things\n\n" + text)
         ]
     finally

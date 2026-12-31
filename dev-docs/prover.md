@@ -23,6 +23,11 @@ An answer of z3 depends on nothing but the question. So `Proving.Known` keeps ea
 effort is counted in steps of z3 and not in time, so that a slow or busy computer gives the same answers. An answer that
 ran out of time is not kept.
 
+A process that runs rules goes on with the next program, as starting it takes longer than most rules do (`Workers` in
+`RuleRuns.fs`). When a rule stops one that had other programs before, it runs once more in a new one: what those left
+behind may be the cause. `Proving.Helpers` has these processes and the solvers. Many checks can share one, as the tests
+do.
+
 ## The order of work
 
 1. **Promises:** `requires`, `ensures` and `invariant` become ordinary rules (`Contracts`, `Rules`), and a call becomes

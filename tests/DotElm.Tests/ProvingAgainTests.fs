@@ -21,7 +21,7 @@ let private anew known (sources: SourceFile list) =
 let private compare (folder: string) seed edits =
     let start = sourcesOf folder
     let random = Random(seed: int)
-    let known, knownBefore = Proving.Known([], everySample = true), Proving.Known([], everySample = true)
+    let known, knownBefore = Proofs.knownWithEverySample (), Proofs.knownWithEverySample ()
     use staying = Proving.staying nowhere.Value known
     let again sources =
         Proving.proveAgain staying known None (TestSurroundings.current ()) nowhere.Value own sources |> Host.run
@@ -72,7 +72,7 @@ let ``after any edits every rule gets the answer of a new compiler`` () =
 [<Fact>]
 let ``an answer that names a line of another module follows it`` () =
     let start = sourcesOf "tests/DotElm.Tests/fixtures/apart"
-    let known = Proving.Known []
+    let known = Proofs.known ()
     use staying = Proving.staying nowhere.Value known
     let calling sources =
         let report =

@@ -330,7 +330,7 @@ let ``only what is true is proved, and a sum that can grow too large is no proof
 /// The same rules through the whole check: a rule that is proved stays proved when a promise it could use is open.
 [<Fact>]
 let ``a full check asks this prover first and keeps what it proves`` () =
-    let known = Proving.Known []
+    let known = Proofs.known ()
     let provedBy (report: Checks.Report) =
         report.Answers
         |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Proved)

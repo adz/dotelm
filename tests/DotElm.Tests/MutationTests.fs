@@ -25,7 +25,7 @@ let private lookBeyond (searched: Set<string>) (sources: SourceFile list) (count
         quickCompiler.Force() |> ignore
         let assemblies = typeof<DotElm.Core.Order>.Assembly :: DotElm.Cli.Libraries.officialCode
         Missing.look
-            (Proving.Known [])
+            (Proofs.known ())
             (fun () -> true)
             folder
             own

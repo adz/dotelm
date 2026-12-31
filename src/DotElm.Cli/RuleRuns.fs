@@ -82,18 +82,28 @@ let internal runHere (assembly: Assembly) (home: string) (name: string) : int64 
     let rule = rulesIn assembly home name
     runBatch Elapsed.live (tryCase rule)
 
-/// An implementation detail of the check host. It has no project loader and accepts only a generated replay image.
-let worker (console: IConsole) image home =
-    try
+/// The module that the compiler made for the rules, whose name nothing in the project has.
+let internal homeOf (assembly: Assembly) =
+    assembly.GetTypes()
+    |> Array.map _.Name
+    |> Array.find (fun name -> name.StartsWith("DotElmChecks", StringComparison.Ordinal))
+
+/// Starts the message that gives a worker its next program. What comes after it is where that is. No rule has this
+/// name.
+let private next = "next: "
+
+/// Nothing uses the programs that a worker had before, but .NET only notices that when it needs a lot of memory.
+let private forgetOthers loaded = if loaded % 10 = 0 then GC.Collect()
+
+/// An implementation detail of the check host. It has no project loader and accepts only generated replay images, one
+/// after the other.
+let worker (console: IConsole) image =
+    let load path =
         let context = new AssemblyLoadContext("isolated-property", true)
-        use unload =
-            { new IDisposable with
-                member _.Dispose() = context.Unload()
-            }
-        use stream = Files.now (FileSystem.openRead image)
+        use stream = Files.now (FileSystem.openRead path)
         let assembly = context.LoadFromStream stream
         let program = assembly.GetType("Image").GetConstructor(Type.EmptyTypes).Invoke([||]) :?> ElmImage
-        let rule = rulesIn assembly home
+        let rule = rulesIn assembly (homeOf assembly)
         let eager =
             try
                 program.Start()
@@ -101,19 +111,30 @@ let worker (console: IConsole) image home =
             with :? ElmFault as error ->
                 Some(fault error)
         console.WriteLine "ready"
-        let attempt rule values = eager |> Option.orElseWith (fun () -> tryCase rule values)
+        context, (fun name values -> eager |> Option.orElseWith (fun () -> tryCase (rule name) values))
+    try
+        let mutable loaded = 1
+        let mutable context, attempt = load image
         let mutable line = console.ReadLine()
         while not (isNull line) do
-            let space = line.IndexOf ' '
-            let rule, cases = rule (line.Substring(0, space)), line.Substring(space + 1)
-            // Several cases, or one.
-            if cases.StartsWith("[[", StringComparison.Ordinal) then
-                let batch = JsonSerializer.Deserialize<int64 array array> cases |> runBatch Elapsed.live (attempt rule)
-                let failure = batch.Failure |> Option.defaultValue "" |> JsonSerializer.Serialize
-                console.WriteLine $"{batch.Ran} {batch.Met} {failure}"
+            if line.StartsWith(next, StringComparison.Ordinal) then
+                context.Unload()
+                loaded <- loaded + 1
+                forgetOthers loaded
+                let following, attempting = load (line.Substring next.Length)
+                context <- following
+                attempt <- attempting
             else
-                let failure = JsonSerializer.Deserialize<int64 array> cases |> attempt rule
-                console.WriteLine(JsonSerializer.Serialize(failure |> Option.defaultValue ""))
+                let space = line.IndexOf ' '
+                let attempt, cases = attempt (line.Substring(0, space)), line.Substring(space + 1)
+                // Several cases, or one.
+                if cases.StartsWith("[[", StringComparison.Ordinal) then
+                    let batch = JsonSerializer.Deserialize<int64 array array> cases |> runBatch Elapsed.live attempt
+                    let failure = batch.Failure |> Option.defaultValue "" |> JsonSerializer.Serialize
+                    console.WriteLine $"{batch.Ran} {batch.Met} {failure}"
+                else
+                    let failure = JsonSerializer.Deserialize<int64 array> cases |> attempt
+                    console.WriteLine(JsonSerializer.Serialize(failure |> Option.defaultValue ""))
             line <- console.ReadLine()
         0
     with error ->
@@ -193,9 +214,6 @@ let private failureOf =
     | Ended.Stopped _ ->
         WorkerFailure.Crash "compiled evaluation stopped unexpectedly; recursion or indirect calls need a bound"
 
-/// Starts the message that gives a worker its next program. What comes after it is where that is.
-let private next = "next "
-
 /// What a process is told instead of a path, when it starts before there is an image.
 let private later = "-"
 
@@ -224,6 +242,8 @@ type Worker
         surroundings: Surroundings,
         ?early: Early
     ) =
+    let mutable image = image
+    let mutable hadOthers = false
     let folder = Files.now (Files.newFolder "dotelm-replay-")
     let path = Path.Combine(folder, "Replay.dll")
     let conversation =
@@ -252,6 +272,9 @@ type Worker
         Error reason
     /// Whether it can be asked more.
     member _.IsWell = failed.IsNone
+    member internal _.Runs(other: byte array) = Object.ReferenceEquals(image, other)
+    /// Whether it ran other programs before this one, whose memory may be what stops it.
+    member internal _.HadOthers = hadOthers
     member internal _.Ask(question: string, limit: int, read: string -> 'answer) =
         match failed with
         | Some reason -> Error reason
@@ -272,9 +295,11 @@ type Worker
     member this.Attempt(values: int64 array, limit: int) =
         this.Ask(JsonSerializer.Serialize values, limit, (fun text -> JsonSerializer.Deserialize<string> text))
     /// Runs another program from now on, if the process can: starting one takes longer than most tests do.
-    member _.GoesOnWith(image: byte array) =
+    member _.GoesOnWith(following: byte array) =
         failed.IsNone
-        && (Files.now (FileSystem.writeAllBytes path image)
+        && (image <- following
+            hadOthers <- true
+            Files.now (FileSystem.writeAllBytes path image)
             match conversation.Ask(next + path, timeout) with
             | Ok "ready" -> true
             | Ok _ ->
@@ -289,9 +314,55 @@ type Worker
             (conversation :> IDisposable).Dispose()
             Files.now (FileSystem.deleteDirectory folder true)
 
-/// Starts a process that runs rules of one image.
-let internal startWorker (image: byte array) (home: string) timeout surroundings =
-    new Worker(image, [ "--internal-check-replay"; home ], timeout, 268435456L, 16384, [], surroundings)
+/// The processes that run rules. To start one takes longer than most rules do, so each runs one program after the
+/// other. One that failed is not used again.
+type internal Workers(timeout: int, surroundings: Surroundings) =
+    let free = ResizeArray<Worker>()
+    /// With more than these at rest, their memory costs more than starting another.
+    let most = OwnThreads.perProcessor surroundings (fun processors -> 2 * processors)
+    let start image = new Worker(image, [ "--internal-check-replay" ], timeout, 268435456L, 16384, [], surroundings)
+    let give (worker: Worker) =
+        let isKept =
+            lock free (fun () ->
+                let isKept = worker.IsWell && free.Count < most
+                if isKept then free.Add worker
+                isKept)
+        if not isKept then (worker :> IDisposable).Dispose()
+    let take image =
+        let found =
+            lock free (fun () ->
+                if free.Count = 0 then
+                    None
+                else
+                    let place = max 0 (free.FindIndex(fun worker -> worker.Runs image))
+                    let worker = free[place]
+                    free.RemoveAt place
+                    Some worker)
+        match found with
+        | None -> start image
+        | Some worker when worker.Runs image || worker.GoesOnWith image -> worker
+        | Some worker ->
+            give worker
+            start image
+    /// Lets one of them work for this program. When it fails and ran others before, the work is done again in a new
+    /// one.
+    member _.With (image: byte array) (work: Worker -> 'answer) : 'answer =
+        let worker = take image
+        let answer = work worker
+        let isUnsure = not worker.IsWell && worker.HadOthers
+        give worker
+        if isUnsure then
+            let another = start image
+            let answer = work another
+            give another
+            answer
+        else
+            answer
+    interface IDisposable with
+        member _.Dispose() =
+            let all = lock free (fun () -> free.ToArray())
+            // Waiting for one process to end takes a while, so all of them end together.
+            all |> OwnThreads.map (max 1 all.Length) (fun worker -> (worker :> IDisposable).Dispose()) |> ignore
 
 /// Asks a worker about one rule.
 type internal Client(worker: Worker, methodName: string, timeout: int) =
@@ -340,9 +411,8 @@ let valueWorker (console: IConsole) image evaluate =
         if Files.exists path then context.LoadFromAssemblyPath path else null)
     let mutable loaded = 0
     let load path =
-        // Nothing uses the programs before this one, but .NET only notices that when it needs a lot of memory.
         loaded <- loaded + 1
-        if loaded % 10 = 0 then GC.Collect()
+        forgetOthers loaded
         use stream = Files.now (FileSystem.openRead path)
         let program = Host.Load stream
         DotElm.Core.Testing.Program <- program.GetType().Assembly

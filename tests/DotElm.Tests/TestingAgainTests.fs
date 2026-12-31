@@ -19,7 +19,14 @@ let private withTests () =
 let private assemblies = typeof<DotElm.Core.Order>.Assembly :: Libraries.officialCode
 
 let private checker folder isAskedAgain =
-    new Everything.Checker(folder, own, assemblies, TestSurroundings.current (), isAskedAgain = isAskedAgain)
+    new Everything.Checker(
+        folder,
+        own,
+        assemblies,
+        TestSurroundings.current (),
+        isAskedAgain = isAskedAgain,
+        helpers = Proofs.helpers.Value
+    )
 
 let private said (answer: Everything.Answer) = [
     for item in answer.Report.Results ->
