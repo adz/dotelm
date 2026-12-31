@@ -115,6 +115,39 @@ let ``a state machine that forgets nobody is proved, and one that does is refute
     let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "everyQuestionEndsOnce")
     Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)
 
+let private duplicates (change: string -> string) =
+    let folder = Path.Combine(__SOURCE_DIRECTORY__, "../../examples/duplicates")
+    Proofs.run [
+        for path in
+            [
+                "src/Table.elm"
+                "src/Duplicates.elm"
+                "src/Positions.elm"
+                "src/Pigeonhole.elm"
+                "checks/DuplicatesChecks.elm"
+            ] do
+            { moduleOf (change (File.ReadAllText(Path.Combine(folder, path)))) with Path = path }
+    ]
+
+/// Its README says so of every rule.
+[<Fact>]
+let ``the example that finds duplicates is proved`` () =
+    let report = duplicates id
+    Assert.Contains(report.Answers, fun answer -> answer.Property.Name = "hasDuplicate/ensures1")
+    Assert.All(
+        report.Answers,
+        fun answer -> Assert.True((answer.Verdict = Checks.Verdict.Proved), answer.Diagnostic.Found)
+    )
+
+/// The first is the mistake that its README shows.
+[<Theory>]
+[<InlineData("isWithin 65536) values then", "isWithin 65700) values then", "hasDuplicate/requires1")>]
+[<InlineData("searchList (value :: before) later", "searchList before later", "searchList/ensures1")>]
+let ``a mistake in the example that finds duplicates is refuted`` (right: string) (wrong: string) rule =
+    let report = duplicates (fun text -> if text.Contains right then text.Replace(right, wrong) else text)
+    let answer = report.Answers |> List.find (fun answer -> answer.Property.Name.StartsWith(rule: string))
+    Assert.True((answer.Verdict = Checks.Verdict.Refuted), answer.Diagnostic.Found)
+
 [<Fact>]
 let ``source conditions supply proof obligations with condition names and text`` () =
     let report =
