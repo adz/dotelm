@@ -114,7 +114,9 @@ let private select binding (inputs: ElmType list) output candidates =
     match List.filter fits possible |> List.sortBy cost with
     | [ found ] -> Ok found
     | first :: second :: _ when cost first < cost second -> Ok first
-    | _ :: _ -> Error "Several overloads have this Elm type. Use a .NET method with a unique signature."
+    | _ :: _ as several ->
+        let shown = several |> List.map (fun call -> string call.Member) |> String.concat "; "
+        Error $"Several members have this Elm type: {shown}. Call the one you mean in a method of your own."
     | [] ->
         let types = possible |> List.map Bind.signature |> List.distinct |> List.sort
         let reason =
@@ -132,7 +134,6 @@ let private select binding (inputs: ElmType list) output candidates =
 let private clrName binding =
     match binding.Operation with
     | "new" -> binding.Member + "..ctor"
-    | "get" -> binding.Member.Insert(binding.Member.LastIndexOf('.') + 1, "get_")
     | _ -> binding.Member
 
 let private wanted binding total : Bind.Wanted = {
@@ -176,14 +177,26 @@ let private references (assemblies: Assembly list) =
     |> List.distinct
     |> List.sort
 
-let private projectText paths =
+/// The version of .NET that the wrappers are built for: what the library needs itself, and otherwise the oldest that
+/// dotelm's programs work on.
+let private framework (assemblies: Assembly list) =
+    assemblies
+    |> List.choose (fun assembly ->
+        assembly.GetCustomAttribute<Runtime.Versioning.TargetFrameworkAttribute>()
+        |> Option.ofObj
+        |> Option.map (fun target -> Runtime.Versioning.FrameworkName target.FrameworkName)
+        |> Option.filter (fun target -> target.Identifier = ".NETCoreApp")
+        |> Option.map _.Version)
+    |> List.fold max (Version(8, 0))
+
+let private projectText (version: Version) paths =
     let entries =
         paths
         |> List.map (fun path -> $"    <Reference Include=\"{SecurityElement.Escape path}\" Private=\"false\" />")
         |> String.concat "\n"
     $"""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net{version.Major}.{version.Minor}</TargetFramework>
     <PathMap>$(MSBuildProjectDirectory)=/dotelm/inline</PathMap>
     <Nullable>enable</Nullable>
     <NuGetAudit>false</NuGetAudit>
@@ -194,6 +207,14 @@ let private projectText paths =
 </Project>
 """
 
+/// The members were found in the .NET that dotelm runs on, which can have more than the one of the library.
+let private olderNet (version: Version) reason =
+    if version.Major >= Environment.Version.Major then
+        reason
+    else
+        $"{reason}\nThis was built for .NET {version.Major}. A library with a .NET project for "
+        + $"net{Environment.Version.Major}.0 can use what is newer, and its programs need that .NET too."
+
 let private build folder source assemblies : Flow<Host, string, string> = flow {
     let platform = [
         typeof<DotElm.ElmAttribute>.Assembly
@@ -202,9 +223,11 @@ let private build folder source assemblies : Flow<Host, string, string> = flow {
         typeof<Never>.Assembly
         typeof<string list>.Assembly
     ]
-    let code = projectText (references (platform @ assemblies))
-    let versions = platform @ assemblies |> List.map (fun found -> string found.ManifestModule.ModuleVersionId)
-    let fingerprint = String.concat "\n" (source :: projectText [] :: List.sort versions)
+    let referred = platform @ assemblies
+    let version = framework referred
+    let code = projectText version (references referred)
+    let versions = referred |> List.map (fun found -> string found.ManifestModule.ModuleVersionId)
+    let fingerprint = String.concat "\n" (source :: projectText version [] :: List.sort versions)
     let hash = SHA256.HashData(Encoding.UTF8.GetBytes fingerprint)
     let name = "DotElm.Inline." + Convert.ToHexString(hash).Substring(0, 24)
     let directory = Path.Combine(folder, "obj", "dotelm-inline", name)
@@ -214,7 +237,7 @@ let private build folder source assemblies : Flow<Host, string, string> = flow {
     let make = flow {
         do! write project code
         do! write (Path.Combine(directory, "Bindings.cs")) source
-        let! found = Libraries.buildGenerated project directory
+        let! found = Libraries.buildGenerated project directory |> Flow.mapError (olderNet version)
         let! bytes = FileSystem.readAllBytes found |> Flow.mapError string
         do! Files.writeAtomic target bytes |> Flow.mapError string
     }

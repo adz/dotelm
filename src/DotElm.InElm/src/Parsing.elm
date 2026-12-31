@@ -1231,8 +1231,39 @@ foreignBody name state =
             else
                 Nothing
 
+        Failed problem range after ->
+            if namesPlatform state then
+                Just (Failed problem range after)
+
+            else
+                Nothing
+
+
+{-| Whether this can only be meant as a line for a platform: the word, and a class on the same line.
+-}
+namesPlatform : State -> Bool
+namesPlatform state =
+    case ( text state, take state ) of
+        ( "dotnet", Done _ after ) ->
+            line after == line state && (isUpperName after || text after == "new")
+
+        ( "pure", Done _ after ) ->
+            line after > line state && column after > 1 && text after == "dotnet" && sharesLine after
+
+        _ ->
+            False
+
+
+{-| Whether something follows this word on its line.
+-}
+sharesLine : State -> Bool
+sharesLine state =
+    case take state of
+        Done _ after ->
+            line after == line state
+
         Failed _ _ _ ->
-            Nothing
+            False
 
 
 isPlatform : Located ForeignLine -> Bool
@@ -1281,11 +1312,8 @@ dotnetMember onLine state =
         "new" ->
             take state |> andThen (\_ -> memberOn onLine 1) |> map (DotnetMember New)
 
-        "get" ->
-            take state |> andThen (\_ -> memberOn onLine 2) |> map (DotnetMember Get)
-
         _ ->
-            memberOn onLine 2 state |> map (DotnetMember Method)
+            memberOn onLine 2 state |> map (DotnetMember Member)
 
 
 memberOn : Int -> Int -> State -> Parsed QualifiedName
@@ -2461,9 +2489,56 @@ parse =
     parseWith True
 
 
+{-| `dotnet`, `native` and `pure` are ordinary names in an application. When it has no such names, a line for a platform
+is read as one all the same, so that a single error says that it belongs in a library.
+-}
 parseApplication : String -> Report
-parseApplication =
-    parseWith False
+parseApplication source =
+    let
+        ordinary =
+            parseWith False source
+    in
+    if String.contains "dotnet" source && not (mayDefineDotnet ordinary) then
+        parse source
+
+    else
+        ordinary
+
+
+mayDefineDotnet : Report -> Bool
+mayDefineDotnet { imports, declarations } =
+    let
+        exposesIt (At _ (Import _ _ names)) =
+            case names of
+                Just (At _ ExposeAll) ->
+                    True
+
+                Just (At _ (Explicit some)) ->
+                    List.any exposesDotnet some
+
+                Nothing ->
+                    False
+
+        exposesDotnet (At _ one) =
+            case one of
+                ExposedValue (At _ name) ->
+                    name == "dotnet"
+
+                _ ->
+                    False
+
+        definesIt (At _ one) =
+            case one of
+                ValueDeclaration (Named (At _ name) _) _ ->
+                    name == "dotnet"
+
+                ConditionedValue (Named (At _ name) _) _ _ ->
+                    name == "dotnet"
+
+                _ ->
+                    False
+    in
+    List.any exposesIt imports || List.any definesIt declarations
 
 
 parseWith : Bool -> String -> Report

@@ -23,29 +23,44 @@ larger =
     dotnet Math.Max
 ```
 
-| Body line | What it names |
+| Line | Meaning |
 | --- | --- |
-| `dotnet Math.Max` | A method, with its overload chosen by the annotation |
-| `dotnet new Class` | A public constructor of the named class |
-| `dotnet get Class.Property` | A public getter, static or on an object |
-| `pure` | A claim, on its own line before `dotnet`; required if the function does not return a `Task` |
-| `native Math.sqrt` | The C form; not built yet. `import native` is refused too. |
+| `import dotnet System.Math as Math` | A short name for a class. Nothing else comes with it |
+| `dotnet Math.Max` | A method, or a property that is read. The signature decides between overloads |
+| `dotnet new System.Version` | A new object of this class |
+| `pure` | The function has no effects. It has to stand there when it gives no `Task`, right below the `=` |
+| `native Math.sqrt`, `import native "math.h" as Math` | The same for C. Not built yet, and refused |
 
-Only libraries can contain these bindings. Outside the binding, `dotnet`, `native` and `pure` are ordinary Elm names.
-A .NET import is only an alias for a class; it does not bring Elm names into scope.
+Only a library may have these lines, and each such function needs a signature. Everywhere else `dotnet`, `native` and
+`pure` are ordinary names.
 
-The compiler uses the same conversions as [`dotelm bind`](bind.md): a nullable text is `Maybe String`, a receiver is the
-first argument, and a class needs an Elm type that represents it. If several numeric overloads have the same Elm type,
-it prefers the one that uses Elm's own widths (`Int64` and `Double`). If the annotation doesn't fit, the diagnostic
-names the member and the types it can implement.
+The types are those of [`dotelm bind`](bind.md#what-each-type-becomes):
 
-A `Task` defers the call and turns .NET exceptions into an error value. In its annotation use an opaque error type
-backed by `DotElm.Core.Failure`, for example `Task Errors.DotnetError Int` if the package binds that type to `Failure`.
-Axial `Flow` methods are not bound by this form yet; use a hand-written boundary for them.
+- An object comes first, before the arguments of its method.
+- A class needs an Elm type: a type of a [foreign module](#the-elm-side), and in the library's .NET code
+  `[assembly: ElmTypeIs("Shapes.Version", typeof(Version))]`.
+- When several overloads fit the signature, the one with `long` and `double` is taken, as those are `Int` and `Float`.
+- If none fits, the error shows the signatures that would.
 
-A claimed pure method that can use an effect is refused (B002). If the compiler cannot tell, it warns (B003).
-`dotelm effects` lists every such claim, including unused ones. The .NET SDK builds the wrappers into
-`obj/dotelm-inline`. Restart a watching command after editing a binding.
+Without `pure` the work is done when the `Task` runs, and what .NET throws is its error. That type is one of a foreign
+module too, `[assembly: ElmTypeIs("Shapes.DotnetError", typeof(DotElm.Core.Failure))]`:
+
+```elm
+parse : String -> Task DotnetError Int
+parse =
+    dotnet System.Int64.Parse
+```
+
+A `pure` function that .NET throws from ends the program. One that gives a `Result DotnetError` answers with `Err`
+instead.
+
+What says `pure` is [checked in the compiled code](bind.md): an effect is an error (B002), and a warning says when the
+check can't tell (B003). An object that can change afterwards, such as a new `StringBuilder`, is no pure answer.
+`dotelm effects` lists every function that says `pure`, also those that the program does not use.
+
+The code for these lines is built for .NET 8, or for a newer .NET when the library's own .NET project is. It needs the
+.NET SDK and is kept in the library's `obj` folder. A command that stays running has to be started again after such a
+line has changed.
 
 ## A whole library in C#
 

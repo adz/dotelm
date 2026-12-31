@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - Duo
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T12:54:23Z'
+updated_date: '2026-12-31T13:58:38Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T12:24:25.914Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T12:54:23.378Z'
+  content: '2026-12-31T13:58:38.444Z'
 labels:
   - language
   - native
@@ -28,6 +28,8 @@ workflow_history:
   - at: '2026-12-31T08:43:51Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-31T13:58:38Z'
+    checked: {ac: [2, 3, 5]}
 ---
 
 ## Description
@@ -69,10 +71,10 @@ exists =
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The owner has agreed to the design
-- [ ] #2 One .NET function is called through foreign
-- [ ] #3 The compiler checks the declared type against the type .NET has
+- [x] #2 One .NET function is called through foreign
+- [x] #3 The compiler checks the declared type against the type .NET has
 - [ ] #4 A foreign function that gives no Task is an error, unless its declaration says pure
-- [ ] #5 dotelm effects lists every function that says pure
+- [x] #5 dotelm effects lists every function that says pure
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -86,17 +88,16 @@ Tried on 31 Dec with gcc and the real `math.h`: a `_Generic` check in the made C
 
 The owner confirmed on 31 Dec that the form in the description is the one that counts, headers included. Questions 2 to 5 were steps on the way.
 
-Handed to Duo on 31 Dec. The .NET part is on the branch `feature/foreign-one-function`, commit 0055db4, on top of TASK-126. It is not reviewed and not on main.
-
-Reported to work: `dotnet`, `dotnet new`, `dotnet get`, `import dotnet … as`, `pure` required without a `Task`, an error that shows the signatures that fit, and `dotelm effects` listing the claims. 292 chosen tests passed. The full check did not run to its end.
+The .NET part is on main since 31 Dec: `dotnet`, `dotnet new`, `import dotnet … as`, `pure` required without a `Task`, the comparison with the .NET signature, and the claims in `dotelm effects`. A property is named as a method is, so `dotnet get` of the first version is gone (question 8). The code for the lines is built for .NET 8 unless the library's own project is newer. A line outside a library is one error that says to put the function in a library.
 
 Left to do:
 
-1. Review the branch. The test about stopping a search, which failed with `DOTELM_THREADS=2`, was wrong on `main` too and is repaired there: it waited for four processes, and with two threads only three are started.
-2. A `dotnet` line that names a function of Axial. Its `Flow` becomes a `Task`, with stopping and typed failures kept. Its environment comes from a service of the host and is declared as needed, so that a test can replace it. Its error union becomes the Elm type with the same cases, without reflection at run time.
-3. The first use: a small library in `examples/` that reads a text file through the function of Axial, tested on a pretend disk with a file that is there, one that is missing and one that may not be read.
-4. A short example of it in `docs/foreign.md`.
-5. `native` for C comes later. Today it says that it is not built yet.
+1. The word `pure` in a `foreign module` written by hand (question 9). Until then criterion 4 holds for `dotnet` lines only.
+2. A place for the reason when the check cannot tell whether a function is pure (question 10).
+3. A `dotnet` line that names a function of Axial. Its `Flow` becomes a `Task`, with stopping and typed failures kept. Its environment comes from a service of the host and is declared as needed, so that a test can replace it. Its error union becomes the Elm type with the same cases, without reflection at run time.
+4. The first use: a small library in `examples/` that reads a text file through the function of Axial, tested on a pretend disk with a file that is there, one that is missing and one that may not be read.
+5. A short example of it in `docs/foreign.md`.
+6. `native` for C comes later. Today it says that it is not built yet.
 <!-- SECTION:NOTES:END -->
 
 ## Questions & answers

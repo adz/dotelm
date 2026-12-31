@@ -78,19 +78,26 @@ let private givePlatform (project: string) : Flow<Host, FileSystemError, unit> =
 """
 }
 
-/// Where the last build put the assembly, if nothing has changed since.
-let private current (folder: string) (note: string) : Flow<Host, FileSystemError, string option> = flow {
-    let! noted = FileSystem.fileExists note
-    if not noted then
+/// What the last build noted, if nothing has changed since and the files that it names are still there.
+let private noted (folder: string) (note: string) : Flow<Host, FileSystemError, string list option> = flow {
+    let! exists = FileSystem.fileExists note
+    if not exists then
         return None
     else
-        match! FileSystem.readAllLines note with
-        | [| tool; target |] when tool = AppContext.BaseDirectory ->
-            let! built = FileSystem.fileExists target
+        match! FileSystem.readAllLines note |> Flow.map List.ofArray with
+        | tool :: files when tool = AppContext.BaseDirectory ->
+            let! there = files |> Flow.traverse FileSystem.fileExists
             let! changed = written folder
-            let! noted = FileSystem.getFileLastWriteTimeUtc note
-            return if built && changed < noted then Some target else None
+            let! since = FileSystem.getFileLastWriteTimeUtc note
+            return if List.forall id there && changed < since then Some files else None
         | _ -> return None
+}
+
+/// The note counts from when the work started, as a file could be changed during it.
+let private takeNote (note: string) (started: DateTimeOffset) files : Flow<Host, FileSystemError, unit> = flow {
+    do! FileSystem.createDirectory (Path.GetDirectoryName note)
+    do! FileSystem.writeAllLines note (AppContext.BaseDirectory :: files)
+    do! FileSystem.setFileLastWriteTimeUtc note started.UtcDateTime
 }
 
 let private notStarted (project: string) (reason: string) =
@@ -136,7 +143,9 @@ let private notBuilt (project: string) (reason: string) =
 
 let private buildWith extra (project: string) (folder: string) : Flow<Host, string, string> =
     let arguments =
-        [ "build"; project; "-t:Build"; "-restore"; "-nologo"; "-v:quiet"; "-getProperty:TargetPath" ] @ extra
+        // It runs in the folder of the project, where a path from here means something else.
+        [ "build"; Path.GetFullPath project; "-t:Build"; "-restore"; "-nologo"; "-v:quiet"; "-getProperty:TargetPath" ]
+        @ extra
     Tools.run "dotnet" arguments folder ""
     |> Flow.map (fun output -> (Encoding.UTF8.GetString output).Trim())
     |> Flow.mapError (function
@@ -163,8 +172,15 @@ let references (folder: string) : Flow<Host, string, string list> = flow {
     match! projectIn folder with
     | None -> return []
     | Some project ->
-        do! givePlatform project |> Flow.mapError string
-        return! referencesOf (Path.GetFullPath project) folder
+        let note = Path.Combine(folder, "obj", "dotelm-references.txt")
+        match! noted folder note |> Flow.mapError string with
+        | Some files -> return files
+        | None ->
+            let! started = Clock.now
+            do! givePlatform project |> Flow.mapError string
+            let! files = referencesOf (Path.GetFullPath project) folder
+            do! takeNote note started files |> Flow.mapError string
+            return files
 }
 
 /// The assembly with a library's .NET code, or nothing when it is Elm alone.
@@ -175,9 +191,9 @@ let assembly (folder: string) : Flow<Host, string, string option> = flow {
         // Where the last build put it, so that MSBuild need not start to say so.
         let note = Path.Combine(folder, "obj", "dotelm.txt")
         let failed (problem: FileSystemError) = $"{project} could not be built: {problem}"
-        match! current folder note |> Flow.mapError failed with
-        | Some target -> return Some target
-        | None ->
+        match! noted folder note |> Flow.mapError failed with
+        | Some [ target ] -> return Some target
+        | _ ->
             let! started = Clock.now
             do! givePlatform project |> Flow.mapError failed
             let! target = build project folder
@@ -187,8 +203,6 @@ let assembly (folder: string) : Flow<Host, string, string option> = flow {
             if not purity.Mistakes.IsEmpty then
                 return!
                     Error(purity.Mistakes |> List.map (fun mistake -> $"{project}: {mistake}") |> String.concat "\n")
-            do! FileSystem.createDirectory (Path.GetDirectoryName note) |> Flow.mapError failed
-            do! FileSystem.writeAllLines note [ AppContext.BaseDirectory; target ] |> Flow.mapError failed
-            do! FileSystem.setFileLastWriteTimeUtc note started.UtcDateTime |> Flow.mapError failed
+            do! takeNote note started [ target ] |> Flow.mapError failed
             return Some target
 }

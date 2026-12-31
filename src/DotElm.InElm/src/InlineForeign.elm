@@ -110,14 +110,11 @@ member tree lines =
 operationName : DotnetKind -> String
 operationName operation =
     case operation of
-        Method ->
-            "method"
+        Syntax.Member ->
+            "member"
 
         New ->
             "new"
-
-        Get ->
-            "get"
 
 
 isPure : List (Located ForeignLine) -> Bool

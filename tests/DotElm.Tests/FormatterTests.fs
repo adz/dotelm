@@ -210,7 +210,7 @@ let ``a declaration keeps its .NET binding and claim on separate lines`` () =
         "  pure"
         "  dotnet  Math.Sqrt"
         "make = dotnet new System.Object"
-        "length = dotnet get System.String.Length"
+        "length = dotnet  System.String.Length"
     ] [
         "module A exposing (length, make, root)"
         ""
@@ -228,7 +228,7 @@ let ``a declaration keeps its .NET binding and claim on separate lines`` () =
         ""
         ""
         "length ="
-        "    dotnet get System.String.Length"
+        "    dotnet System.String.Length"
     ]
 
 [<Fact>]

@@ -121,10 +121,11 @@ type ForeignLine
     | NativeMember QualifiedName
 
 
+{-| A method or a property, or an object that is made.
+-}
 type DotnetKind
-    = Method
+    = Member
     | New
-    | Get
 
 
 type ForeignImport

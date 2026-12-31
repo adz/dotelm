@@ -98,7 +98,9 @@ reportProblems allowed imports found reports =
                 DotnetImport _ (At place name) ->
                     ( Set.insert name aliases
                     , if not allowed then
-                        tell "R010" range "an Elm import" "a .NET import outside a library" before
+                        before
+                            |> tell "R010" range "an Elm import" "a .NET import outside a library"
+                            |> advise "Only a library can call .NET, and so has a use for this import."
 
                       else if Set.member name aliases then
                         tell "R004" place "unique .NET import alias" name before
@@ -138,7 +140,12 @@ checkBinding allowed binding reports =
             List.foldl one ( False, reports ) binding.lines |> Tuple.second
     in
     if not allowed then
-        tell "R010" binding.range "ordinary Elm definition" "a foreign binding outside a library" checked
+        reports
+            |> tell "R010" binding.range "an ordinary Elm definition" "a foreign binding outside a library"
+            |> advise
+                ("Only a library can call .NET. Put this function in one, "
+                    ++ "and name its folder under \"libraries\" in dotelm.json."
+                )
 
     else
         case binding.annotation of
@@ -190,14 +197,11 @@ lineText entry =
             let
                 prefix =
                     case kind of
-                        Method ->
+                        Member ->
                             "dotnet "
 
                         New ->
                             "dotnet new "
-
-                        Get ->
-                            "dotnet get "
             in
             prefix ++ String.join "." parts
 

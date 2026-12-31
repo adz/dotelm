@@ -240,6 +240,9 @@ let private isTable input (kind: Type) =
             typedefof<Collections.Generic.IEnumerable<_>>.MakeGenericType(entry).IsAssignableFrom kind)
 
 /// What a value is in Elm. `mayBeNull` says from .NET's nullability information whether a `null` has to be a `Maybe`.
+/// What gives a class its Elm type, when a list for bind has the binding.
+let private nameIt = "name it under \"types\""
+
 let rec private shapeOf (objects: Map<string, Type -> Shape>) input mayBeNull (kind: Type) (nulls: NullabilityInfo) =
     let both () =
         let part index =
@@ -268,7 +271,7 @@ let rec private shapeOf (objects: Map<string, Type -> Shape>) input mayBeNull (k
             shapeOf objects input mayBeNull (kind.GetGenericArguments()[0]) nulls.GenericTypeArguments[0]
             |> Result.map Many
         else
-            Error $"{listed kind} has no Elm type: name it under \"types\" to pass it as it is"
+            Error $"{listed kind} has no Elm type: {nameIt} to pass it as it is"
     match Nullable.GetUnderlyingType kind with
     | null when kind.IsValueType -> plain
     | null when mayBeNull nulls -> plain |> Result.map Optional
@@ -411,7 +414,15 @@ let private findMembers assemblies spec : Result<MethodBase list, string> =
                 given.Length = types.Length
                 && Array.forall2 (fun (p: ParameterInfo) t -> sameType p.ParameterType t) given types
         match List.filter fits candidates with
-        | [] -> Error $"{typeName} has no public {name} with these parameters"
+        | [] ->
+            let given = if parameters.IsSome then " with these parameters" else ""
+            let close =
+                kind.GetMembers()
+                |> Array.map _.Name
+                |> Array.tryFind (fun other -> String.Equals(other, name, StringComparison.OrdinalIgnoreCase))
+            match close with
+            | Some close when close <> name -> Error $"{typeName} has no public {name}, but {close}"
+            | _ -> Error $"{typeName} has no public {name}{given}"
         | found -> Ok found
 
 /// `System.IO.Path.Combine(System.String, System.String)`, `System.IO.StringReader..ctor(System.String)`, or a name
@@ -496,7 +507,7 @@ let private callOf allowValueReceiver (objects: Map<string, Type -> Shape>) (wan
             | Some shape -> Ok(Some(shape owner))
             | None when allowValueReceiver && (owner.IsValueType || owner = typeof<string>) ->
                 shapeOf objects true (fun _ -> false) owner null |> Result.map Some
-            | None -> Error $"it is called on a {listed owner}, which has no Elm type: name it under \"types\""
+            | None -> Error $"it is called on a {listed owner}, which has no Elm type: {nameIt}"
     let arguments =
         found.GetParameters()
         |> List.ofArray
@@ -515,7 +526,7 @@ let private callOf allowValueReceiver (objects: Map<string, Type -> Shape>) (wan
         | _ ->
             match objects.TryFind(csharp owner) with
             | Some shape -> Ok(shape owner), false, false
-            | None -> Error $"it makes a {listed owner}, which has no Elm type: name it under \"types\"", false, false
+            | None -> Error $"it makes a {listed owner}, which has no Elm type: {nameIt}", false, false
     match self, arguments, output with
     | _ when found.ContainsGenericParameters ->
         Error $"it is generic, so give its types, as in {found.Name}<System.String>"
@@ -578,9 +589,36 @@ let bind (assemblies: Assembly list) (request: Request) : Bound =
         Handles = handles
     }
 
-/// Read an inline declaration with the same shapes as bind, leaving overload selection to its Elm signature.
+/// The members with a name that a line in Elm can mean: methods, or a property that is read.
+let private membersNamed assemblies spec =
+    let typeName, name, _ = parted spec
+    let isProperty =
+        findType assemblies typeName
+        |> Option.exists (fun kind ->
+            kind.GetProperties()
+            |> Array.exists (fun found -> found.Name = name && found.GetIndexParameters().Length = 0))
+    match isProperty, findMembers assemblies spec with
+    | false, found -> found
+    // C# has no such class, and other languages can make one.
+    | true, Ok _ ->
+        Error $"{typeName} has a method and a property named {name}. Call the one you mean in a method of your own."
+    | true, Error _ -> findMembers assemblies $"{typeName}.get_{name}"
+
+/// A member can hide one of a class below it that takes the same.
+let private withoutHidden (found: MethodBase list) =
+    found
+    |> List.groupBy (fun one -> one.GetParameters() |> Array.map _.ParameterType |> List.ofArray)
+    |> List.map (fun (_, same) ->
+        same
+        |> List.reduce (fun one other -> if other.DeclaringType.IsSubclassOf one.DeclaringType then other else one))
+
+/// What a line in Elm can mean, with the same shapes as in a list for bind. Its Elm type decides between them.
 let internal candidates assemblies objects (wanted: Wanted) =
-    findMembers assemblies wanted.Method |> Result.map (List.map (callOf true objects wanted))
+    let named =
+        "say which one it is with [assembly: ElmTypeIs(\"Module.Type\", typeof(...))]" + " in the library's .NET code"
+    let fitting = Result.mapError (fun (reason: string) -> reason.Replace(nameIt, named))
+    membersNamed assemblies wanted.Method
+    |> Result.map (withoutHidden >> List.map (callOf true objects wanted >> fitting))
 
 let rec private elm shape : string =
     let inner shape =
@@ -595,8 +633,9 @@ let rec private elm shape : string =
     | Text -> "String"
     | Pair(first, second) -> $"( {elm first}, {elm second} )"
     | Table(key, value) -> elm (Many(Pair(key, value)))
+    // A line in Elm knows its types with the package before them.
     | Object(name, _)
-    | Held(name, _, _) -> name
+    | Held(name, _, _) -> name.Substring(name.LastIndexOf ' ' + 1)
     | Optional shape -> "Maybe " + inner shape
     | Many shape -> "List " + inner shape
     | Empty -> "()"

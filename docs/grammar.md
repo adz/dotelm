@@ -152,8 +152,7 @@ value-declaration ::= <lower-name> ":" type-expression
                     | <lower-name> pattern-atom+ "=" definition-body
                     | <lower-name> "=" (ensures-body | foreign-body)
 foreign-body ::= ("pure" @foreign-below)? platform-binding (@foreign-below platform-binding)*
-platform-binding ::= "dotnet" @same-line ("new" @same-line qualified-upper-name
-                    | "get" @same-line foreign-member | foreign-member)
+platform-binding ::= "dotnet" @same-line ("new" @same-line qualified-upper-name | foreign-member)
                    | "native" @same-line foreign-member
 foreign-member ::= <upper-name> (~ "." ~ <upper-name>)* (~ "." ~ (<upper-name> | <lower-name>))
 definition-body ::= conditions expression | expression

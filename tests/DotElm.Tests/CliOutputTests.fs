@@ -105,7 +105,8 @@ let private sourceProject (source: string) action =
     let directory = Directory.CreateTempSubdirectory "dotelm-inline-"
     try
         Directory.CreateDirectory(Path.Combine(directory.FullName, "src")) |> ignore
-        File.WriteAllText(Path.Combine(directory.FullName, "src/Spec.elm"), source)
+        let name = source.Substring(0, source.IndexOf " exposing").Split(' ') |> Array.last
+        File.WriteAllText(Path.Combine(directory.FullName, $"src/{name}.elm"), source)
         action directory.FullName
     finally
         directory.Delete true
@@ -157,22 +158,24 @@ answer =
         Assert.Contains("Spec.larger", effects)
         Assert.Contains("Spec.unused", effects))
 
-let private opaqueBoundary folder =
+/// The types of a library, and the .NET code that says what they are.
+let private boundary folder name types code =
     let write name (text: string) = File.WriteAllText(Path.Combine(folder, name), text)
+    let names = String.concat ", " types
+    let declared = types |> List.map (fun name -> $"type {name}\n") |> String.concat ""
+    write "src/Boundary.elm" $"foreign module Boundary exposing ({names})\n\n{declared}"
     write
-        "src/Boundary.elm"
-        """foreign module Boundary exposing (DotnetError, Token)
-
-type DotnetError
-type Token
-    """
-    write
-        "Fixture.csproj"
+        $"{name}.csproj"
         """<Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable></PropertyGroup>
 </Project>"""
-    write
-        "Token.cs"
+    write $"{name}.cs" code
+
+let private opaqueBoundary folder =
+    boundary
+        folder
+        "Fixture"
+        [ "DotnetError"; "Token" ]
         """using DotElm;
 [assembly: ElmPackage("demo/inline@1.0.0")]
 [assembly: ElmTypeIs("Boundary.DotnetError", typeof(DotElm.Core.Failure))]
@@ -199,7 +202,7 @@ token =
 label : Token -> Maybe String
 label =
     pure
-    dotnet get Fixture.Token.Label
+    dotnet Fixture.Token.Label
 
 parse : String -> Task DotnetError Int
 parse =
@@ -234,19 +237,135 @@ failed =
         finally
             loaded.Context.Unload())
 
+/// The way that most use it: a program names the folder of the library, and the command stands in the program's.
+[<Fact>]
+let ``a program calls a library with .NET lines, at paths from where the command runs`` () =
+    foreignLibrary """module Spec exposing (Version, later, version)
+
+import Boundary
+import dotnet System.Version as Clr
+
+type alias Version = Boundary.Version
+
+version : Int -> Int -> Version
+version =
+    pure
+    dotnet new Clr
+
+compared : Version -> Maybe Version -> Int
+compared =
+    pure
+    dotnet Clr.CompareTo
+
+later : Version -> Version -> Bool
+later one other =
+    compared one (Just other) > 0
+    """ (fun library ->
+        boundary
+            library
+            "Versions"
+            [ "Version" ]
+            """[assembly: DotElm.ElmPackage("demo/inline@1.0.0")]
+[assembly: DotElm.ElmTypeIs("Boundary.Version", typeof(System.Version))]
+"""
+        let program =
+            "module Main exposing (answer)\n\nimport Spec\n\nanswer : Bool\n"
+            + "answer =\n    Spec.later (Spec.version 1 10) (Spec.version 1 9)\n"
+        sourceProject program (fun folder ->
+            let fromHere path = Path.GetRelativePath(Directory.GetCurrentDirectory(), path)
+            let library = Path.GetRelativePath(folder, library).Replace('\\', '/')
+            File.WriteAllText(Path.Combine(folder, "dotelm.json"), $"{{\"libraries\":[\"{library}\"]}}")
+            let out = Path.Combine(folder, "Main.dll")
+            let code, output, errors = invoke [ "build"; "--project"; fromHere folder; "--out"; out ]
+            Assert.True((code = 0), output + errors)
+            let loaded = DotElm.Tests.Generated.Running(File.ReadAllBytes out)
+            loaded.Start()
+            Assert.Equal("True", loaded.Show("Main", "answer"))
+            loaded.Context.Unload()))
+
+let private buildErrors folder =
+    let out = Path.Combine(folder, "Spec.dll")
+    let code, output, errors = invoke [ "build"; "--project"; folder; "--out"; out ]
+    Assert.NotEqual(0, code)
+    output + errors
+
 [<Theory>]
-[<InlineData("String -> String", "    pure\n    dotnet System.Math.Sqrt", "Float -> Float", "")>]
-[<InlineData("Float -> Float", "    dotnet System.Math.Sqrt", "pure", "")>]
-[<InlineData("Int", "    pure\n    dotnet get System.Environment.TickCount64", "B002", "")>]
-[<InlineData("Float -> Float", "    pure\n    native Math.sqrt", "not built yet", "")>]
-[<InlineData("Float -> Float", "    pure\n    dotnet System.Math.Sqrt", "not built yet", "import native \"m.h\" as M")>]
-let ``invalid foreign declarations say what to change`` (declared: string) body expected importLine =
-    let source = $"module Spec exposing (answer)\n\n{importLine}\n\nanswer : {declared}\nanswer =\n{body}\n"
+[<InlineData("String -> String",
+             "pure\n    dotnet System.Math.Sqrt",
+             "Declared String -> String, but .NET offers: Float -> Float.")>]
+[<InlineData("Float -> Float", "dotnet System.Math.Sqrt", "Add pure if the function has no effects.")>]
+[<InlineData("Int",
+             "pure\n    dotnet System.Environment.TickCount64",
+             "B002: not pure: Environment.get_TickCount64: reads the clock. Remove pure and declare a Task.")>]
+[<InlineData("Float -> Float", "pure\n    dotnet System.Math.Sqr", "System.Math has no public Sqr")>]
+[<InlineData("Float -> Float", "pure\n    dotnet System.Math.sqrt", "System.Math has no public sqrt, but Sqrt")>]
+[<InlineData("Float -> Float", "pure\n    dotnet System.Maths.Sqrt", "there is no type System.Maths")>]
+[<InlineData("Float -> Float", "pure\n    dotnet Sqrt", "Give the owner and the member, separated by a dot.")>]
+[<InlineData("Float -> Float", "pure\n    dotnet math.Sqrt", "Put the name after the platform word.")>]
+[<InlineData("Float -> Float", "pure\n    dotnet\n        System.Math.Sqrt", "unknown value 'pure'")>]
+[<InlineData("Float -> Float", "pure\n    native Math.sqrt", "native is not built yet")>]
+[<InlineData("Int -> Token", "pure\n    dotnet new System.Version", "[assembly: ElmTypeIs(")>]
+let ``a line for .NET that does not fit says what to change`` (declared: string) (body: string) (expected: string) =
+    let source = $"module Spec exposing (..)\n\ntype Token = Token\n\nanswer : {declared}\nanswer =\n    {body}\n"
+    foreignLibrary source (fun folder -> Assert.Contains(expected, buildErrors folder))
+
+[<Fact>]
+let ``an import of a C header says that it is not built yet`` () =
+    foreignLibrary
+        "module Spec exposing (one)\n\nimport native \"math.h\" as Math\n\none : Int\none = 1\n"
+        (fun folder -> Assert.Contains("native is not built yet", buildErrors folder))
+
+/// One error for the line, and none for the words in it.
+[<Fact>]
+let ``only a library can call .NET`` () =
+    let source = "module Spec exposing (root)\n\nroot : Float -> Float\nroot =\n    pure\n    dotnet System.Math.Sqrt\n"
+    sourceProject source (fun folder ->
+        let errors = buildErrors folder
+        Assert.Contains("R010: ", errors)
+        Assert.Contains("Only a library can call .NET.", errors)
+        Assert.Single(errors.Split '\n' |> Array.filter _.StartsWith("src/Spec.elm:")) |> ignore)
+
+type Sized() =
+    member _.Size = 1
+
+type SizedAgain() =
+    inherit Sized()
+    member _.Size() = 2
+
+/// One class cannot have both in C#, but one of them can come from the class below it.
+[<Fact>]
+let ``a method and a property of one name are not guessed between`` () =
+    let inBoth = typeof<SizedAgain>
+    let wanted: Bind.Wanted = {
+        Elm = "size"
+        Method = inBoth.FullName + ".Size"
+        Pure = true
+        PureBecause = None
+        Total = true
+        NeverNull = false
+        Effect = None
+        Borrowed = false
+    }
+    match Bind.candidates [ inBoth.Assembly ] Map.empty wanted with
+    | Error reason ->
+        let told = "has a method and a property named Size. Call the one you mean in a method of your own."
+        Assert.EndsWith(told, reason)
+    | Ok found -> failwith $"{found.Length} were found."
+
+/// A program on .NET 8 can use a library whose only .NET is such lines.
+[<Fact>]
+let ``the code for a line is built for .NET 8 when the library needs no newer one`` () =
+    let source = "module Spec exposing (root)\n\nroot : Float -> Float\nroot =\n    pure\n    dotnet System.Math.Sqrt\n"
     foreignLibrary source (fun folder ->
-        let out = Path.Combine(folder, "Spec.dll")
-        let code, output, errors = invoke [ "build"; "--project"; folder; "--out"; out ]
-        Assert.NotEqual(0, code)
-        Assert.Contains(expected, output + errors))
+        let code, _, errors = invoke [ "check"; "--project"; folder ]
+        Assert.True((code = 0), errors)
+        let kept = Path.Combine(folder, "obj/dotelm-inline")
+        let isOwn (path: string) = Path.GetFileName(Path.GetDirectoryName path) = Path.GetFileNameWithoutExtension path
+        let own = Directory.GetFiles(kept, "DotElm.Inline.*.dll", SearchOption.AllDirectories) |> Array.find isOwn
+        let target =
+            Reflection.Assembly.Load(File.ReadAllBytes own)
+            |> Reflection.CustomAttributeExtensions.GetCustomAttribute<Runtime.Versioning.TargetFrameworkAttribute>
+        Assert.Equal(".NETCoreApp,Version=v8.0", target.FrameworkName))
 
 [<Fact>]
 let ``the foreign words remain ordinary Elm names in an application`` () =
