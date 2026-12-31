@@ -4,9 +4,9 @@ title: fsync for folders in writeAtomic
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-31T00:08:00Z'
+updated_date: '2026-12-31T03:17:30Z'
 field_updated_at:
-  content: '2026-12-31T00:08:00.491Z'
+  content: '2026-12-31T03:17:30.793Z'
 labels:
   - axial
   - owner-decides
@@ -17,6 +17,8 @@ ordinal: 109000
 workflow_history:
   - at: '2026-12-29T12:04:34Z'
     status: To Do
+  - at: '2026-12-31T03:17:30Z'
+    checked: {ac: [1]}
 ---
 
 ## Description
@@ -27,9 +29,15 @@ In Axial, fsync for folders in writeAtomic. The owner decides.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The owner has agreed to the design
+- [x] #1 The owner has agreed to the design
 - [ ] #2 writeAtomic fsyncs the folder
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+The owner said yes on 31 December.
+<!-- SECTION:NOTES:END -->
 
 ## Questions & answers
 

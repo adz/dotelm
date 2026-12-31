@@ -4,15 +4,17 @@ title: Several things at once in native programs through Axial
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:28Z'
-updated_date: '2026-12-30T23:49:12Z'
+updated_date: '2026-12-31T03:17:33Z'
 field_updated_at:
-  content: '2026-12-30T23:49:12.412Z'
+  content: '2026-12-31T03:17:33.840Z'
 labels:
   - native
   - axial
   - owner-decides
 milestone: m-7
 dependencies: []
+references:
+  - TASK-121
 priority: medium
 ordinal: 54000
 workflow_history:

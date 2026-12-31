@@ -4,10 +4,16 @@ title: Check that a foreign function that says pure is pure
 status: To Do
 assignee: []
 created_date: '2026-12-31T03:10:55Z'
+updated_date: '2026-12-31T03:17:33Z'
+field_updated_at:
+  content: '2026-12-31T03:17:33.561Z'
 labels:
   - language
   - net
+milestone: m-1
 dependencies: []
+references:
+  - TASK-9
 priority: medium
 ordinal: 126000
 workflow_history:
@@ -38,3 +44,9 @@ The answer has three values, as in the prover: **pure**, **not pure** with the p
 - [ ] #3 Every pure function of the packages and examples has an answer
 - [ ] #4 Work done before a Task runs is refused
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Agreed on 31 Dec: reading the compiled code comes first, after TASK-122, and is run first on the pure functions of the packages and examples.
+<!-- SECTION:NOTES:END -->

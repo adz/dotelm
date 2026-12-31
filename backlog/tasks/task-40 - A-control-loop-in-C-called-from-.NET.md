@@ -4,9 +4,9 @@ title: A control loop in C called from .NET
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:27Z'
-updated_date: '2026-12-30T02:01:55Z'
+updated_date: '2026-12-31T03:17:30Z'
 field_updated_at:
-  content: '2026-12-30T02:01:55.061Z'
+  content: '2026-12-31T03:17:30.552Z'
 labels:
   - control
   - native
@@ -18,6 +18,8 @@ ordinal: 40000
 workflow_history:
   - at: '2026-12-29T12:04:27Z'
     status: To Do
+  - at: '2026-12-31T03:17:30Z'
+    checked: {ac: [1]}
 ---
 
 ## Description
@@ -28,10 +30,16 @@ Try a control loop in C called from .NET, with the heated tank, and measure whet
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The owner has agreed to the design
+- [x] #1 The owner has agreed to the design
 - [ ] #2 Scan times are measured
 - [ ] #3 It stops if the scans do not stay on time
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+The owner said yes on 30 December.
+<!-- SECTION:NOTES:END -->
 
 ## Questions & answers
 

@@ -4,15 +4,16 @@ title: Close the prover gaps with derived elm/json code
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:22Z'
-updated_date: '2026-12-30T03:39:58Z'
+updated_date: '2026-12-31T03:17:31Z'
 field_updated_at:
   status: '2026-12-29T13:23:47.582Z'
-  content: '2026-12-30T03:39:58.974Z'
+  content: '2026-12-31T03:17:31.357Z'
 labels:
   - prover
   - json
 milestone: m-0
-dependencies: []
+dependencies:
+  - TASK-116
 priority: high
 ordinal: 1000
 workflow_history:

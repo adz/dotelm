@@ -4,6 +4,9 @@ title: Modbus over the serial port
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:28Z'
+updated_date: '2026-12-31T03:17:31Z'
+field_updated_at:
+  content: '2026-12-31T03:17:31.975Z'
 labels:
   - messages
   - control
@@ -11,6 +14,7 @@ labels:
 milestone: m-6
 dependencies:
   - TASK-50
+  - TASK-84
 priority: high
 ordinal: 51000
 workflow_history:

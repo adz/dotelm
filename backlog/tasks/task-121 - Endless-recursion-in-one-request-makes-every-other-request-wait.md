@@ -4,12 +4,15 @@ title: Endless recursion in one request makes every other request wait
 status: To Do
 assignee: []
 created_date: '2026-12-30T22:42:00Z'
-updated_date: '2026-12-31T00:07:03Z'
+updated_date: '2026-12-31T03:17:33Z'
 field_updated_at:
-  content: '2026-12-31T00:07:03.928Z'
+  content: '2026-12-31T03:17:33.949Z'
 labels:
   - runtime
+milestone: m-7
 dependencies: []
+references:
+  - TASK-54
 priority: medium
 ordinal: 121000
 workflow_history:

@@ -4,12 +4,13 @@ title: Names and scope of derived code
 status: To Do
 assignee: []
 created_date: '2026-12-29T13:50:04Z'
-updated_date: '2026-12-29T13:50:08Z'
+updated_date: '2026-12-31T03:17:32Z'
 field_updated_at:
-  content: '2026-12-29T13:50:08.843Z'
   labels: '2026-12-29T13:50:08.935Z'
+  content: '2026-12-31T03:17:32.628Z'
 labels:
   - owner-decides
+milestone: m-0
 dependencies: []
 priority: medium
 ordinal: 115000

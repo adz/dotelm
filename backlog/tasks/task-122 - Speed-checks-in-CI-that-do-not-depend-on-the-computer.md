@@ -4,9 +4,13 @@ title: Speed checks in CI that do not depend on the computer
 status: To Do
 assignee: []
 created_date: '2026-12-30T22:59:31Z'
+updated_date: '2026-12-31T03:17:33Z'
+field_updated_at:
+  content: '2026-12-31T03:17:33.192Z'
 labels:
   - tests
   - speed
+milestone: m-9
 dependencies: []
 priority: medium
 ordinal: 122000
@@ -36,3 +40,9 @@ They take about a minute together and run beside the tests of a release. Millise
 - [ ] #2 Each was seen failing with a deliberate slowdown
 - [ ] #3 Ten runs on unchanged code all pass
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Depends on nothing. The step that downloads language data for letters in release.yml may be needless since 0053ebe; to be proved here.
+<!-- SECTION:NOTES:END -->

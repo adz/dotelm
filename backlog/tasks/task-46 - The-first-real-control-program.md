@@ -4,9 +4,9 @@ title: The first real control program
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:27Z'
-updated_date: '2026-12-30T13:09:32Z'
+updated_date: '2026-12-31T03:17:43Z'
 field_updated_at:
-  content: '2026-12-30T13:09:32.514Z'
+  content: '2026-12-31T03:17:43.078Z'
 labels:
   - control
   - owner-decides
@@ -15,6 +15,7 @@ dependencies:
   - TASK-41
   - TASK-43
   - TASK-44
+  - TASK-40
 priority: medium
 ordinal: 46000
 workflow_history:

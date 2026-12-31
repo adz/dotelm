@@ -4,12 +4,13 @@ title: Decide on the platform beside the runtime
 status: To Do
 assignee: []
 created_date: '2026-12-29T22:01:27Z'
-updated_date: '2026-12-29T22:01:28Z'
+updated_date: '2026-12-31T03:17:32Z'
 field_updated_at:
-  content: '2026-12-29T22:01:28.159Z'
   labels: '2026-12-29T22:01:28.402Z'
+  content: '2026-12-31T03:17:32.832Z'
 labels:
   - owner-decides
+milestone: m-11
 dependencies: []
 priority: medium
 ordinal: 117000

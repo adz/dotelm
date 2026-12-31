@@ -4,15 +4,17 @@ title: foreign for one function from .NET or C
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T03:10:55Z'
+updated_date: '2026-12-31T03:17:33Z'
 field_updated_at:
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T03:10:55.244Z'
+  content: '2026-12-31T03:17:33.661Z'
 labels:
   - language
   - native
 milestone: m-1
 dependencies: []
+references:
+  - TASK-126
 priority: high
 ordinal: 9000
 workflow_history:

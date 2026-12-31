@@ -4,10 +4,15 @@ title: A full check of the repository under 5 minutes
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:31Z'
+updated_date: '2026-12-31T03:17:32Z'
+field_updated_at:
+  content: '2026-12-31T03:17:32.538Z'
 labels:
   - tests
 milestone: m-9
-dependencies: []
+dependencies:
+  - TASK-75
+  - TASK-76
 priority: medium
 ordinal: 78000
 workflow_history:

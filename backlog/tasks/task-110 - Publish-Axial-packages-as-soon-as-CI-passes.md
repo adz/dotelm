@@ -4,9 +4,9 @@ title: Publish Axial packages as soon as CI passes
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-31T00:07:25Z'
+updated_date: '2026-12-31T03:17:30Z'
 field_updated_at:
-  content: '2026-12-31T00:07:25.983Z'
+  content: '2026-12-31T03:17:30.915Z'
 labels:
   - axial
   - owner-decides
@@ -17,6 +17,8 @@ ordinal: 110000
 workflow_history:
   - at: '2026-12-29T12:04:34Z'
     status: To Do
+  - at: '2026-12-31T03:17:30Z'
+    checked: {ac: [1]}
 ---
 
 ## Description
@@ -27,9 +29,15 @@ Publish Axial packages as soon as CI has passed. The owner decides.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The owner has agreed to the design
+- [x] #1 The owner has agreed to the design
 - [ ] #2 Axial packages are published when CI passes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+The owner said yes on 31 December.
+<!-- SECTION:NOTES:END -->
 
 ## Questions & answers
 

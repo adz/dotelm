@@ -4,8 +4,12 @@ title: dotelm docs of the package writes the compiler's own modules too
 status: To Do
 assignee: []
 created_date: '2026-12-30T22:59:31Z'
+updated_date: '2026-12-31T03:17:33Z'
+field_updated_at:
+  content: '2026-12-31T03:17:33.286Z'
 labels:
   - docs
+milestone: m-12
 dependencies: []
 priority: low
 ordinal: 123000

@@ -4,10 +4,16 @@ title: Run the public Elm test suite against dotelm
 status: To Do
 assignee: []
 created_date: '2026-12-31T00:22:34Z'
+updated_date: '2026-12-31T03:17:33Z'
+field_updated_at:
+  content: '2026-12-31T03:17:33.372Z'
 labels:
   - tests
   - elm
+milestone: m-9
 dependencies: []
+references:
+  - TASK-79
 priority: medium
 ordinal: 125000
 workflow_history:

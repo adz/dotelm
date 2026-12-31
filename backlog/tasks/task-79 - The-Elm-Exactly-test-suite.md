@@ -4,11 +4,16 @@ title: The Elm Exactly test suite
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:31Z'
+updated_date: '2026-12-31T03:17:33Z'
+field_updated_at:
+  content: '2026-12-31T03:17:33.462Z'
 labels:
   - tests
   - compiler
 milestone: m-9
 dependencies: []
+references:
+  - TASK-125
 priority: medium
 ordinal: 79000
 workflow_history:

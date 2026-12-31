@@ -4,7 +4,11 @@ title: A function that calls itself keeps the rule of the items
 status: To Do
 assignee: []
 created_date: '2026-12-29T14:12:43Z'
+updated_date: '2026-12-31T03:17:32Z'
+field_updated_at:
+  content: '2026-12-31T03:17:32.719Z'
 labels: []
+milestone: m-3
 dependencies: []
 priority: medium
 ordinal: 116000
