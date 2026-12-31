@@ -4,11 +4,11 @@ title: fuzzy on a rule that is tested and not proved yet
 status: To Do
 assignee: []
 created_date: '2026-12-31T05:28:01Z'
-updated_date: '2026-12-31T05:28:42Z'
+updated_date: '2026-12-31T05:31:17Z'
 field_updated_at:
-  content: '2026-12-31T05:28:42.764Z'
+  content: '2026-12-31T05:31:17.084Z'
+  labels: '2026-12-31T05:31:17.084Z'
 labels:
-  - owner-decides
   - prover
   - language
 milestone: m-3
@@ -18,6 +18,8 @@ ordinal: 131000
 workflow_history:
   - at: '2026-12-31T05:28:01Z'
     status: To Do
+  - at: '2026-12-31T05:31:17Z'
+    checked: {ac: [1]}
 ---
 
 ## Description
@@ -50,7 +52,7 @@ Risks:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The owner has answered the questions
+- [x] #1 The owner has answered the questions
 - [ ] #2 fuzzy with a count and a size sets the samples of that rule, and the proof is still tried first
 - [ ] #3 fuzzy on a rule that a full check proves is an error that says to remove it
 - [ ] #4 A release still needs the entry with its reason
@@ -66,11 +68,19 @@ Asked 2026-12-31T05:28:01Z
 
 > Is `fuzzy` wanted, when release-exceptions.json covers the release already? Recommended: yes, as it shows in the source that a rule is not proved, and it goes away when it is.
 
+Answered 2026-12-31T05:31:16Z
+
+> Yes.
+
 ### Q2
 
 Asked 2026-12-31T05:28:01Z
 
 > Does an entry in release-exceptions.json count only when its rule says `fuzzy`? Recommended: yes, for an `ensures` and a rule in checks/. A `requires` at a call and the rule of a type have no place for the word, so there the entry is enough. A project that has entries now gets an error at its next release that names each rule and where to write `fuzzy`.
+
+Answered 2026-12-31T05:31:16Z
+
+> Yes, for an `ensures` and a rule in checks/. Elsewhere the entry is enough. Projects with entries get an error that names each rule and where to write the word.
 
 ### Q3
 
@@ -78,11 +88,19 @@ Asked 2026-12-31T05:28:02Z
 
 > Is it an error when too few cases count, because most break a `requires` or an `invariant`? Recommended: yes, below 64, which is what a simple rule runs today, unless every value there is was tried.
 
+Answered 2026-12-31T05:31:16Z
+
+> Yes, below 64, unless every value there is was tried.
+
 ### Q4
 
 Asked 2026-12-31T05:28:02Z
 
 > Should `fuzzy` do without generators of your own? Recommended: yes. Where the values from the types are not good enough, write a `fuzz` test, which has them.
+
+Answered 2026-12-31T05:31:16Z
+
+> Yes, without them. A `fuzz` test has them.
 
 ### Q5
 
@@ -90,9 +108,17 @@ Asked 2026-12-31T05:28:42Z
 
 > When several conditions of a function are not proved, is `fuzzy` written on each of them, or once around a block? Recommended: on each. Then taking it away from one that is proved changes one line, and a condition that is added later is not covered unseen.
 
+Answered 2026-12-31T05:31:16Z
+
+> On each condition.
+
 ### Q6
 
 Asked 2026-12-31T05:28:42Z
 
 > May `fuzzy` stand on an `invariant`? Each function that gives the type has to keep it, so the word there would count for all of them. Recommended: no. The entry alone names the one function that is not proved, such as `Bst.insert/Tree.invariant1`.
+
+Answered 2026-12-31T05:31:16Z
+
+> No. The entry alone names the function.
 <!-- SECTION:QUESTIONS:END -->
