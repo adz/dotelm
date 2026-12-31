@@ -2,8 +2,12 @@
 id: TASK-25
 title: Prove counters that may overflow
 status: To Do
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-29T12:04:25Z'
+updated_date: '2026-12-31T07:59:46Z'
+field_updated_at:
+  assignee: '2026-12-31T07:59:46.815Z'
 labels:
   - prover
 milestone: m-3

@@ -2,8 +2,12 @@
 id: TASK-131
 title: mise run affected without the corpus
 status: To Do
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-31T05:04:06Z'
+updated_date: '2026-12-31T07:59:48Z'
+field_updated_at:
+  assignee: '2026-12-31T07:59:48.207Z'
 labels: []
 milestone: m-9
 dependencies: []

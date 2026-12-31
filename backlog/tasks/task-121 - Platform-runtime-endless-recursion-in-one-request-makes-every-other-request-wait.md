@@ -4,12 +4,14 @@ title: >-
   Platform, runtime: endless recursion in one request makes every other request
   wait
 status: To Do
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-30T22:42:00Z'
-updated_date: '2026-12-31T07:58:20Z'
+updated_date: '2026-12-31T07:59:45Z'
 field_updated_at:
-  content: '2026-12-31T07:58:20.606Z'
   labels: '2026-12-31T07:58:20.605Z'
+  content: '2026-12-31T07:58:20.606Z'
+  assignee: '2026-12-31T07:59:45.254Z'
 labels:
   - runtime
   - platform

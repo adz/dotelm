@@ -2,8 +2,12 @@
 id: TASK-77
 title: No leftover .tmp and .making files
 status: To Do
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-29T12:04:31Z'
+updated_date: '2026-12-31T07:59:47Z'
+field_updated_at:
+  assignee: '2026-12-31T07:59:47.859Z'
 labels:
   - tests
 milestone: m-9

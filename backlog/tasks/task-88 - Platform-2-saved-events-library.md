@@ -2,12 +2,14 @@
 id: TASK-88
 title: 'Platform 2: saved events library'
 status: To Do
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-29T12:04:32Z'
-updated_date: '2026-12-31T07:58:20Z'
+updated_date: '2026-12-31T07:59:44Z'
 field_updated_at:
-  content: '2026-12-31T07:58:20.141Z'
   labels: '2026-12-31T07:58:20.141Z'
+  content: '2026-12-31T07:58:20.141Z'
+  assignee: '2026-12-31T07:59:44.049Z'
 labels:
   - native
   - simulation

@@ -2,8 +2,12 @@
 id: TASK-76
 title: ItemProofTests small programs as modules of one project
 status: To Do
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-29T12:04:31Z'
+updated_date: '2026-12-31T07:59:47Z'
+field_updated_at:
+  assignee: '2026-12-31T07:59:47.673Z'
 labels:
   - tests
 milestone: m-9

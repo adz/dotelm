@@ -2,12 +2,14 @@
 id: TASK-54
 title: 'Platform, runtime: several things at once in native programs through Axial'
 status: To Do
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-29T12:04:28Z'
-updated_date: '2026-12-31T07:58:20Z'
+updated_date: '2026-12-31T07:59:45Z'
 field_updated_at:
-  content: '2026-12-31T07:58:20.484Z'
   labels: '2026-12-31T07:58:20.484Z'
+  content: '2026-12-31T07:58:20.484Z'
+  assignee: '2026-12-31T07:59:45.083Z'
 labels:
   - native
   - axial

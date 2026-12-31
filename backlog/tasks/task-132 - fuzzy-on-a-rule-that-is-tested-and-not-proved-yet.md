@@ -2,12 +2,14 @@
 id: TASK-132
 title: fuzzy on a rule that is tested and not proved yet
 status: To Do
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-31T05:28:01Z'
-updated_date: '2026-12-31T07:26:30Z'
+updated_date: '2026-12-31T07:59:46Z'
 field_updated_at:
   labels: '2026-12-31T05:31:17.084Z'
   content: '2026-12-31T07:26:30.507Z'
+  assignee: '2026-12-31T07:59:46.297Z'
 labels:
   - prover
   - language

@@ -2,11 +2,13 @@
 id: TASK-78
 title: A full check of the repository under 5 minutes
 status: To Do
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-29T12:04:31Z'
-updated_date: '2026-12-31T03:17:32Z'
+updated_date: '2026-12-31T07:59:48Z'
 field_updated_at:
   content: '2026-12-31T03:17:32.538Z'
+  assignee: '2026-12-31T07:59:48.039Z'
 labels:
   - tests
 milestone: m-9

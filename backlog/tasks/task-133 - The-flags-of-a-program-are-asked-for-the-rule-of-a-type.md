@@ -2,12 +2,14 @@
 id: TASK-133
 title: The flags of a program are asked for the rule of a type
 status: Done
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-31T06:19:50Z'
-updated_date: '2026-12-31T07:11:08Z'
+updated_date: '2026-12-31T07:59:49Z'
 field_updated_at:
   status: '2026-12-31T07:11:08.654Z'
   content: '2026-12-31T07:11:08.654Z'
+  assignee: '2026-12-31T07:59:49.743Z'
 labels:
   - prover
 milestone: m-3

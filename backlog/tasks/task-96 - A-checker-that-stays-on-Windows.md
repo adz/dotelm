@@ -2,8 +2,12 @@
 id: TASK-96
 title: A checker that stays on Windows
 status: To Do
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-29T12:04:33Z'
+updated_date: '2026-12-31T07:59:48Z'
+field_updated_at:
+  assignee: '2026-12-31T07:59:48.720Z'
 labels:
   - release
   - compiler

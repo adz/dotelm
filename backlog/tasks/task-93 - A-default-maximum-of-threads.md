@@ -2,8 +2,12 @@
 id: TASK-93
 title: A default maximum of threads
 status: To Do
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-29T12:04:33Z'
+updated_date: '2026-12-31T07:59:48Z'
+field_updated_at:
+  assignee: '2026-12-31T07:59:48.378Z'
 labels:
   - release
   - compiler

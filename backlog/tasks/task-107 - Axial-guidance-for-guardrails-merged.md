@@ -2,12 +2,14 @@
 id: TASK-107
 title: Axial guidance for guardrails merged
 status: In Progress
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-31T07:47:35Z'
+updated_date: '2026-12-31T07:59:42Z'
 field_updated_at:
-  content: '2026-12-31T03:26:03.027Z'
   status: '2026-12-31T07:47:35.871Z'
+  content: '2026-12-31T03:26:03.027Z'
+  assignee: '2026-12-31T07:59:42.636Z'
 labels:
   - axial
   - owner-decides

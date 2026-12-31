@@ -2,12 +2,14 @@
 id: TASK-9
 title: foreign for one function from .NET or C
 status: To Do
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T03:17:33Z'
+updated_date: '2026-12-31T07:59:43Z'
 field_updated_at:
   labels: '2026-12-29T12:41:37.725Z'
   content: '2026-12-31T03:17:33.661Z'
+  assignee: '2026-12-31T07:59:43.696Z'
 labels:
   - language
   - native

@@ -2,12 +2,14 @@
 id: TASK-122
 title: Speed checks in CI that do not depend on the computer
 status: Done
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-30T22:59:31Z'
-updated_date: '2026-12-31T06:59:06Z'
+updated_date: '2026-12-31T07:59:45Z'
 field_updated_at:
   status: '2026-12-31T06:59:06.744Z'
   content: '2026-12-31T06:59:06.744Z'
+  assignee: '2026-12-31T07:59:45.426Z'
 labels:
   - tests
   - speed

@@ -2,8 +2,12 @@
 id: TASK-130
 title: Errors about derived code name the field and one cause
 status: To Do
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-31T05:04:06Z'
+updated_date: '2026-12-31T07:59:46Z'
+field_updated_at:
+  assignee: '2026-12-31T07:59:46.119Z'
 labels:
   - json
   - prover

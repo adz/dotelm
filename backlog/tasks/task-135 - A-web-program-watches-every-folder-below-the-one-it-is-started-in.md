@@ -2,8 +2,12 @@
 id: TASK-135
 title: A web program watches every folder below the one it is started in
 status: In Progress
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-31T07:47:36Z'
+updated_date: '2026-12-31T07:59:43Z'
+field_updated_at:
+  assignee: '2026-12-31T07:59:43.524Z'
 labels: []
 dependencies: []
 priority: high

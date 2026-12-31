@@ -2,12 +2,14 @@
 id: TASK-89
 title: A database library
 status: To Do
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-29T12:04:32Z'
-updated_date: '2026-12-31T03:26:03Z'
+updated_date: '2026-12-31T07:59:44Z'
 field_updated_at:
   labels: '2026-12-29T12:10:57.262Z'
   content: '2026-12-31T03:26:03.723Z'
+  assignee: '2026-12-31T07:59:44.220Z'
 labels:
   - native
   - owner-decides

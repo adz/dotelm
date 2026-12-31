@@ -2,12 +2,14 @@
 id: TASK-116
 title: A function that calls itself keeps the rule of the items
 status: Done
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-29T14:12:43Z'
-updated_date: '2026-12-31T06:02:45Z'
+updated_date: '2026-12-31T07:59:49Z'
 field_updated_at:
   status: '2026-12-31T06:02:45.315Z'
   content: '2026-12-31T06:02:45.315Z'
+  assignee: '2026-12-31T07:59:49.059Z'
 labels: []
 milestone: m-3
 dependencies: []

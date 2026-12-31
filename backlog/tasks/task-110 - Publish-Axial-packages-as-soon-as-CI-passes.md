@@ -2,12 +2,14 @@
 id: TASK-110
 title: Publish Axial packages as soon as CI passes
 status: In Progress
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-31T07:47:36Z'
+updated_date: '2026-12-31T07:59:43Z'
 field_updated_at:
-  content: '2026-12-31T03:26:03.265Z'
   status: '2026-12-31T07:47:36.130Z'
+  content: '2026-12-31T03:26:03.265Z'
+  assignee: '2026-12-31T07:59:43.176Z'
 labels:
   - axial
   - owner-decides

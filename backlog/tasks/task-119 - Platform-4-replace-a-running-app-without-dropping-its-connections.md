@@ -2,12 +2,14 @@
 id: TASK-119
 title: 'Platform 4: replace a running app without dropping its connections'
 status: To Do
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-29T22:01:29Z'
-updated_date: '2026-12-31T07:58:20Z'
+updated_date: '2026-12-31T07:59:44Z'
 field_updated_at:
-  content: '2026-12-31T07:58:20.364Z'
   labels: '2026-12-31T07:58:20.364Z'
+  content: '2026-12-31T07:58:20.364Z'
+  assignee: '2026-12-31T07:59:44.905Z'
 labels:
   - platform
 milestone: m-16

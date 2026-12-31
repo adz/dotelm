@@ -2,12 +2,14 @@
 id: TASK-109
 title: fsync for folders in writeAtomic
 status: In Progress
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-31T07:47:36Z'
+updated_date: '2026-12-31T07:59:42Z'
 field_updated_at:
-  content: '2026-12-31T03:26:03.185Z'
   status: '2026-12-31T07:47:36.041Z'
+  content: '2026-12-31T03:26:03.185Z'
+  assignee: '2026-12-31T07:59:42.996Z'
 labels:
   - axial
   - owner-decides

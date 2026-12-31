@@ -2,12 +2,14 @@
 id: TASK-128
 title: Json deriving for a Dict of a type with a rule
 status: Done
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-31T05:04:06Z'
-updated_date: '2026-12-31T06:39:54Z'
+updated_date: '2026-12-31T07:59:49Z'
 field_updated_at:
   status: '2026-12-31T06:39:54.641Z'
   content: '2026-12-31T06:39:54.641Z'
+  assignee: '2026-12-31T07:59:49.401Z'
 labels:
   - json
   - prover

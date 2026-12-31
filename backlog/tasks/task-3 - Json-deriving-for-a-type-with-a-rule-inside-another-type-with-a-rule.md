@@ -2,12 +2,14 @@
 id: TASK-3
 title: Json deriving for a type with a rule inside another type with a rule
 status: Done
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T04:18:49Z'
+updated_date: '2026-12-31T07:59:48Z'
 field_updated_at:
   status: '2026-12-31T04:18:49.379Z'
   content: '2026-12-31T04:18:49.379Z'
+  assignee: '2026-12-31T07:59:48.888Z'
 labels:
   - json
   - prover

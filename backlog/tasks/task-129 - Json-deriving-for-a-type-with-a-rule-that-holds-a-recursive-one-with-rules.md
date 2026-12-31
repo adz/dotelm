@@ -2,12 +2,14 @@
 id: TASK-129
 title: Json deriving for a type with a rule that holds a recursive one with rules
 status: Done
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-31T05:04:06Z'
-updated_date: '2026-12-31T07:39:22Z'
+updated_date: '2026-12-31T07:59:49Z'
 field_updated_at:
   status: '2026-12-31T07:39:22.789Z'
   content: '2026-12-31T07:39:22.789Z'
+  assignee: '2026-12-31T07:59:49.572Z'
 labels:
   - json
   - prover

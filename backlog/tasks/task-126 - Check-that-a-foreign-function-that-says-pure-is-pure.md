@@ -2,12 +2,14 @@
 id: TASK-126
 title: Check that a foreign function that says pure is pure
 status: In Progress
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-31T03:10:55Z'
-updated_date: '2026-12-31T06:22:14Z'
+updated_date: '2026-12-31T07:59:43Z'
 field_updated_at:
-  content: '2026-12-31T03:26:02.945Z'
   status: '2026-12-31T06:22:14.487Z'
+  content: '2026-12-31T03:26:02.945Z'
+  assignee: '2026-12-31T07:59:43.355Z'
 labels:
   - language
   - net

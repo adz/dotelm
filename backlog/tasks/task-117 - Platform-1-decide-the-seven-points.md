@@ -2,12 +2,14 @@
 id: TASK-117
 title: 'Platform 1: decide the seven points'
 status: To Do
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-29T22:01:27Z'
-updated_date: '2026-12-31T07:58:28Z'
+updated_date: '2026-12-31T07:59:44Z'
 field_updated_at:
   labels: '2026-12-31T07:58:20.035Z'
   content: '2026-12-31T07:58:28.671Z'
+  assignee: '2026-12-31T07:59:44.558Z'
 labels:
   - owner-decides
   - platform

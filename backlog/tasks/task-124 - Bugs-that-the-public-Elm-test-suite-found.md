@@ -2,12 +2,14 @@
 id: TASK-124
 title: Bugs that the public Elm test suite found
 status: Done
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-31T00:22:34Z'
-updated_date: '2026-12-31T02:34:20Z'
+updated_date: '2026-12-31T07:59:45Z'
 field_updated_at:
   status: '2026-12-31T02:34:20.083Z'
   content: '2026-12-31T02:34:20.083Z'
+  assignee: '2026-12-31T07:59:45.608Z'
 labels:
   - compiler
   - elm

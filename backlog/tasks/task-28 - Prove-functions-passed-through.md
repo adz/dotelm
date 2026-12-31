@@ -2,8 +2,12 @@
 id: TASK-28
 title: Prove functions passed through >>
 status: To Do
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-29T12:04:25Z'
+updated_date: '2026-12-31T07:59:47Z'
+field_updated_at:
+  assignee: '2026-12-31T07:59:47.325Z'
 labels:
   - prover
 milestone: m-3

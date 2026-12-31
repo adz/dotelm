@@ -2,8 +2,12 @@
 id: TASK-95
 title: Programs for Windows 7
 status: To Do
-assignee: []
+assignee:
+  - Duo
 created_date: '2026-12-29T12:04:33Z'
+updated_date: '2026-12-31T07:59:48Z'
+field_updated_at:
+  assignee: '2026-12-31T07:59:48.548Z'
 labels:
   - release
   - native

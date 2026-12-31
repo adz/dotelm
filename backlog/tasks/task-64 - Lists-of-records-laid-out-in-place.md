@@ -2,8 +2,12 @@
 id: TASK-64
 title: Lists of records laid out in place
 status: To Do
-assignee: []
+assignee:
+  - X13
 created_date: '2026-12-29T12:04:29Z'
+updated_date: '2026-12-31T07:59:43Z'
+field_updated_at:
+  assignee: '2026-12-31T07:59:43.873Z'
 labels:
   - compiler
   - native
