@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - X13
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T08:44:18Z'
+updated_date: '2026-12-31T08:51:38Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T07:59:43.696Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T08:44:18.335Z'
+  content: '2026-12-31T08:51:38.171Z'
 labels:
   - language
   - native
@@ -79,4 +79,24 @@ Asked 2026-12-31T08:44:18Z
 > ```
 >
 > The line below names the .NET function, and the compiler reads its type there. Without a Task the declaration must say pure. As now, only a library may have such lines, and a program cannot.
+
+### Q3
+
+Asked 2026-12-31T08:51:38Z
+
+> This replaces question 2, which had an uglier form. Is this how a single foreign function should look? Recommended: yes.
+>
+> ```elm
+> readAllText : String -> Task FileError String
+> readAllText =
+>     foreign Axial.FileSystem.FileSystem.readAllText
+>
+>
+> larger : Int -> Int -> Int
+> larger =
+>     pure
+>     foreign System.Math.Max
+> ```
+>
+> It is an ordinary signature and definition. `pure` stands right below the `=`, where `needs` and `requires` stand too. The meaning is as in question 2: the type is compared with the one .NET has, without a Task it must say pure, and only a library may have it.
 <!-- SECTION:QUESTIONS:END -->
