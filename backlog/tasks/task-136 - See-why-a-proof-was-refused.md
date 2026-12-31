@@ -1,10 +1,14 @@
 ---
 id: TASK-136
 title: See why a proof was refused
-status: To Do
+status: In Progress
 assignee:
   - Duo
 created_date: '2026-12-31T08:00:42Z'
+updated_date: '2026-12-31T08:21:09Z'
+field_updated_at:
+  status: '2026-12-31T08:21:09.259Z'
+  content: '2026-12-31T08:21:09.259Z'
 labels:
   - prover
   - tools
@@ -19,6 +23,9 @@ ordinal: 129700
 workflow_history:
   - at: '2026-12-31T08:00:42Z'
     status: To Do
+  - at: '2026-12-31T08:21:09Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -44,3 +51,13 @@ This goes on `dotelm prove`, as `--why NAME`, and not into a new command. The te
 - [ ] #5 inspect and the MCP server give the same answer
 - [ ] #6 Tried on refusals that were met, among them the result of a reader (TASK-1), and docs/checks.md shows one
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. The prover keeps, for the wanted rule or definition only, each step that it could not finish: the place, the check it made there, what it tried, and every question to z3 with its answer. Without --why nothing is kept and no question changes.
+2. A step is written with the names of the source: what the branches, names and rules around the place say comes under 'Known', the condition under 'Asked', and each way that was tried under 'Tried' with its result.
+3. dotelm prove --why NAME prints that, --z3 adds the questions, --format json has the same in fields. NAME is a definition, or a rule as the messages write it.
+4. dotelm prove --list prints one line for each definition with a rule: proved, tested only, refused or false.
+5. inspect and the MCP server take why for prove.
+<!-- SECTION:PLAN:END -->
