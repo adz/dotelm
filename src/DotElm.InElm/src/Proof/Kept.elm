@@ -73,6 +73,7 @@ type alias Problem =
 type Finding
     = CouldNotCheck Int String
     | FromOutside Int
+    | CouldNotFollow Int String
     | HandedOn ( TypeName, Int )
     | SmallInputs Int
     | PossibleFailure Int Mark String
@@ -122,7 +123,7 @@ add world modules opened ordinary =
                 }
 
             arguments =
-                argumentRequests context texts promises
+                argumentRequests context texts known promises
 
             known =
                 Handed.knownOf modules
@@ -160,7 +161,7 @@ checkDefinition opened context texts promises known arguments owner definition =
         report =
             answer opened context texts owner definition
 
-        owed =
+        { owed, lost } =
             Handed.inDefinition known definition
 
         calls =
@@ -173,12 +174,26 @@ checkDefinition opened context texts promises known arguments owner definition =
                     frame
                     definition.body
     in
-    case dutiesFor context texts report signature definition frame ++ calls of
+    case dutiesFor context texts report signature definition frame ++ calls ++ List.map (loose report) lost of
         [] ->
             Nothing
 
         duties ->
             Just (Asking.all duties |> Asking.map together)
+
+
+{-| A value such as `lineCodec : Codec Line` is used where nobody can ask what is written with it.
+-}
+loose : Reporter -> Handed.Use -> Asking Reply
+loose report ( ( _, name ), site ) =
+    report
+        { key = "what " ++ name ++ " is given at " ++ String.fromInt site
+        , subject = "value that " ++ name ++ " is given"
+        , condition = "its rule"
+        , outcome = ""
+        , isInside = True
+        }
+        (Err (CouldNotFollow site name))
 
 
 promisesOf : Set TypeName -> Core.Module -> Promises
@@ -296,6 +311,11 @@ dutiesFor context texts report signature definition frame =
 
         requests =
             requestsOf context texts "result" result signature.gives
+                |> List.filter (Tuple.first >> .mark >> isAskedOfUsers >> not)
+
+        -- Whoever uses the value is asked for what it is given.
+        isAskedOfUsers mark =
+            isGivenOn mark && Handed.isNamed frame.known (typeName definition.name)
 
         siblings =
             requests |> List.filter (Tuple.first >> follows) |> List.map (Tuple.first >> .mark >> complete)
@@ -324,8 +344,8 @@ type alias ArgumentRequests =
     Dict TypeName (List ( Int, ( Missing, RuleWords ) ))
 
 
-argumentRequests : Model.Context -> Dict TypeName String -> Promises -> ArgumentRequests
-argumentRequests context texts promises =
+argumentRequests : Model.Context -> Dict TypeName String -> Handed.Known -> Promises -> ArgumentRequests
+argumentRequests context texts known promises =
     let
         forDefinition name ( signature, _ ) =
             case Dict.get name context.definitions of
@@ -337,7 +357,12 @@ argumentRequests context texts promises =
                                 ("argument " ++ String.fromInt (index + 1) ++ " of " ++ definition.name.name)
                                 kind
                                 rules
+                                |> List.filter (Tuple.first >> .mark >> isAskedByTaker index >> not)
                                 |> List.map (Tuple.pair index)
+
+                        -- The function asks itself for what it gives to a function that it is given.
+                        isAskedByTaker index mark =
+                            isGivenOn mark && Handed.keeps known name index
 
                         kinds =
                             splitAt (List.length signature.takes) (kindOf definition.body) |> Tuple.first
@@ -370,19 +395,22 @@ callsIn : Calls -> List (List Rule) -> Frame -> Expr -> List (Asking Reply)
 callsIn calls =
     overCalls
         (\frame (Expr _ place form) arguments ->
+            let
+                owed =
+                    calls.owed
+                        |> List.filter (.call >> (==) place)
+                        |> List.filterMap (askOwed calls frame arguments)
+            in
             case form of
                 Global name _ ->
                     (Dict.get (typeName name) calls.requests
                         |> Maybe.withDefault []
                         |> List.map (askArgument calls.context calls.report frame arguments ( typeName name, place ))
                     )
-                        ++ (calls.owed
-                                |> List.filter (.call >> (==) place)
-                                |> List.filterMap (askOwed calls frame arguments)
-                           )
+                        ++ owed
 
                 _ ->
-                    []
+                    owed
         )
 
 
@@ -515,6 +543,11 @@ requestsOf context texts position subject rules =
             List.range 1 label.count |> List.filterMap one
     in
     List.concatMap request rules
+
+
+isGivenOn : Mark -> Bool
+isGivenOn mark =
+    modBy 2 (timesReceived mark) == 1
 
 
 follows : Missing -> Bool
@@ -855,6 +888,13 @@ refusal texts rule name say finding =
             unchecked site
                 detail
                 "Make the value in a separate step, test the rule there, and handle the case where it fails."
+
+        CouldNotFollow site value ->
+            say Refused
+                "Q006"
+                site
+                ("nothing checks what " ++ value ++ " is given, because the proof cannot follow it from here.")
+                "Use it directly, or name the type with the rule in the signature of what takes or gives it."
 
         FromOutside site ->
             unchecked site "the flags of a program come from outside" Wording.flagsHint
@@ -1268,6 +1308,28 @@ output context frame marks ((Expr _ _ form) as value) =
                     _ ->
                         called context frame relevant value (leaf relevant)
 
+        canBeAsked mark =
+            keeping context value mark frame.next /= Nothing
+
+        inPlace pending =
+            let
+                -- The predicate checks the finished value, not the inputs used to make it.
+                ( immediate, nested ) =
+                    List.partition (\mark -> List.isEmpty mark.path && not (openCase value mark)) pending
+            in
+            combine [ leaf immediate, descend nested ]
+
+        -- What can't be asked of the part itself is asked of the value that it is taken from.
+        ofTarget target step pending =
+            let
+                ( here, hidden ) =
+                    List.partition canBeAsked pending
+            in
+            combine
+                [ leaf here
+                , push context frame (List.map (\mark -> { mark | path = step :: mark.path }) hidden) target
+                ]
+
         follow pending =
             case form of
                 Local local [] ->
@@ -1275,13 +1337,28 @@ output context frame marks ((Expr _ _ form) as value) =
                         |> Maybe.map (push context frame pending)
                         |> Maybe.withDefault (leaf pending)
 
-                _ ->
+                Part target (Core.Label label) ->
+                    ofTarget target (Field label) pending
+
+                Part target (Core.Item index) ->
+                    ofTarget target (Item index) pending
+
+                Core.Update target fields ->
                     let
-                        -- The predicate checks the finished value, not the inputs used to make it.
-                        ( immediate, nested ) =
-                            List.partition (\mark -> List.isEmpty mark.path && not (openCase value mark)) pending
+                        ( here, hidden ) =
+                            List.partition canBeAsked pending
+
+                        isLeft { path } =
+                            not (List.any (\( label, _ ) -> List.head path == Just (Field label)) fields)
                     in
-                    combine [ leaf immediate, descend nested ]
+                    combine
+                        [ inPlace here
+                        , parts hidden Field fields
+                        , push context frame (List.filter isLeft hidden) target
+                        ]
+
+                _ ->
+                    inPlace pending
     in
     promising context frame marks value follow
 

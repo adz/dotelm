@@ -10,6 +10,8 @@ module Proof.RulePlaces exposing
     , marksOf
     , payload
     , pieces
+    , piecesOf
+    , placesOf
     , pull
     , pullOf
     , sameMark
@@ -134,7 +136,7 @@ pullOf taking variables kind mark =
         _ ->
             case mark.path of
                 first :: rest ->
-                    (pieces kind ++ taken taking kind)
+                    piecesOf taking kind
                         |> List.filter (Tuple.first >> (==) first)
                         |> List.head
                         |> Maybe.andThen (\( _, part ) -> pullOf taking variables part { mark | path = rest })
@@ -161,11 +163,18 @@ spreadOf taking kind (( id, mark ) as assignment) =
                 []
 
         _ ->
-            (pieces kind ++ taken taking kind)
+            piecesOf taking kind
                 |> List.concatMap
                     (\( step, part ) ->
                         spreadOf taking part assignment |> List.map (\sub -> { sub | path = step :: sub.path })
                     )
+
+
+{-| All parts, and what the functions in a hidden type are given.
+-}
+piecesOf : Taking -> Type -> List ( Step, Type )
+piecesOf taking kind =
+    pieces kind ++ taken taking kind
 
 
 taken : Taking -> Type -> List ( Step, Type )
@@ -242,7 +251,7 @@ variablesIn taking times kind =
                     else
                         number
             in
-            List.concatMap within (pieces kind ++ taken taking kind)
+            List.concatMap within (piecesOf taking kind)
 
 
 pieces : Type -> List ( Step, Type )
@@ -349,3 +358,26 @@ received step =
 
         _ ->
             0
+
+
+{-| Where the names of a branch come from in the value that is taken apart.
+-}
+placesOf : Int -> Core.Tree -> List Core.Place
+placesOf wanted tree =
+    case tree of
+        Core.Leaf index places ->
+            if index == wanted then
+                places
+
+            else
+                []
+
+        Core.Switch _ tests otherwise ->
+            (List.map Tuple.second tests ++ (Maybe.map List.singleton otherwise |> Maybe.withDefault []))
+                |> List.map (placesOf wanted)
+                |> List.filter (not << List.isEmpty)
+                |> List.head
+                |> Maybe.withDefault []
+
+        Core.Stuck _ ->
+            []

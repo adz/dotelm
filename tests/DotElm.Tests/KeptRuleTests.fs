@@ -710,6 +710,18 @@ let ``what a type carries has to be given what it needs`` () =
     let _, right, wrong = judged [ "Carried"; "Carriers" ]
     Assert.Equal((12, 37), (right, wrong))
 
+/// The rule is asked wherever a value goes into the codec, also in another module.
+[<Fact>]
+let ``a codec that several definitions share is asked for the rule where it is used`` () =
+    let report, right, wrong = judged [ "Shares"; "Shared"; "Carriers" ]
+    Assert.Equal((20, 49), (right, wrong))
+    // Nothing is said against the codec itself.
+    for name in [ "lineCodec"; "lineWriter"; "setup" ] do
+        Assert.True(isProved name report, name)
+    for name in [ "lostWithoutSignature"; "lostToArgument"; "lostInType"; "lostInList"; "lostInMap2"; "lostHidden" ] do
+        let isOpen (answer: Checks.Answer) = answer.Verdict <> Checks.Verdict.Proved
+        Assert.True(answersFor name report |> List.exists isOpen, name)
+
 /// For a list of any length: with the rule in the signature, and through a function for every type.
 [<Fact>]
 let ``a function that calls itself keeps the rule of the items`` () =

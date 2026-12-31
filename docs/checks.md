@@ -523,9 +523,12 @@ It is found in more than the name itself:
 - An opaque argument with a named rule is checked wherever it is passed to a written call, even when the caller has
   no result rule of its own. If the function is passed on and no proof checks what it receives, the use is told as
   Q006 `NOT CHECKED` rather than an error.
-- A type of your own can hold a function that needs a rule, as `Codec.codec lineFromJson lineToJson` does. What is then
-  written with that codec is checked when both stand in one definition. A definition that gives such a codec to others is
-  refused, because nothing would check what they write with it.
+- A type of your own can hold a function that needs a rule, as `lineCodec = Codec.codec lineFromJson lineToJson` does.
+  The codec itself is right. The rule is asked wherever a value goes into it, also in another module and through your own
+  functions: `Codec.encode lineCodec line` asks it of `line`.
+- That needs the codec in sight. It is refused where it goes to a place that can't be followed: into a function of a
+  library, as in `List.map write [ lineCodec ]`, into a constructor, to a function that is itself an argument, or to a
+  definition whose signature says a type without the rule. Then the message is "nothing checks what lineCodec is given".
 
 It is not asked of:
 

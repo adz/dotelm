@@ -702,7 +702,7 @@ emitSafety parameters arguments contract state =
                 { baseName | name = "$requiresSafe/" ++ baseName.name }
 
             predicate =
-                call site contract.requires (requiredArguments contract arguments)
+                call site contract.requires (requiredArguments contract arguments) |> withoutUnused state
 
             ( conditionLocal, afterCondition ) =
                 freshLocal state
@@ -716,7 +716,7 @@ emitSafety parameters arguments contract state =
             definition =
                 { name = name
                 , quantified = contract.function.quantified
-                , body = lambda site parameters body
+                , body = lambda site (neededIn body parameters) body
                 }
 
             afterEmit =
@@ -732,6 +732,18 @@ emitSafety parameters arguments contract state =
                 }
             )
             afterEmit
+
+
+{-| The parameters that this uses. The others can be of a type that no value can be made of here, such as a reader.
+-}
+neededIn : Expr -> List Parameter -> List Parameter
+neededIn body parameters =
+    case List.filter (\{ local } -> mentionsLocal local body) parameters of
+        [] ->
+            parameters
+
+        needed ->
+            needed
 
 
 emitEntryPremise : GlobalName -> List Contract -> State -> State
@@ -783,12 +795,12 @@ emitInhabitedPremise target first site parameters premise state =
                 { baseName | name = "$requiresInhabited/" ++ baseName.name }
 
             negated =
-                expression site boolType (If premise (falseExpression site) (truth site))
+                expression site boolType (If (withoutUnused state premise) (falseExpression site) (truth site))
 
             inhabitedDefinition =
                 { name = name
                 , quantified = first.function.quantified
-                , body = lambda site parameters negated
+                , body = lambda site (neededIn negated parameters) negated
                 }
         in
         emitProperty True inhabitedDefinition state
@@ -941,7 +953,7 @@ requiredCalls state site contracts given arguments =
                     supplied ++ argumentsFor site remaining
 
                 check =
-                    call site contract.requires values
+                    call site contract.requires values |> withoutUnused state
 
                 use =
                     { contract = contract
@@ -952,6 +964,65 @@ requiredCalls state site contracts given arguments =
                     }
             in
             ( [ use ], next )
+
+
+{-| The same without arguments that nothing is asked about, when they are only names or functions. So a rule of one
+argument does not wait for what is known of another.
+-}
+withoutUnused : State -> Expr -> Expr
+withoutUnused state ((Expr kind site form) as check) =
+    let
+        isPlain item =
+            case formOf item of
+                Global _ _ ->
+                    True
+
+                Local _ _ ->
+                    True
+
+                Lambda _ _ ->
+                    True
+
+                _ ->
+                    False
+
+        without parameters body items =
+            let
+                shorter =
+                    withoutUnused state body
+
+                isUsed ( parameter, item ) =
+                    not (isPlain item) || mentionsLocal parameter.local shorter
+
+                ( used, unused ) =
+                    List.map2 Tuple.pair parameters items |> List.partition isUsed
+
+                ( names, values ) =
+                    List.unzip used
+            in
+            if List.length items /= List.length parameters || List.isEmpty unused || List.isEmpty used then
+                check
+
+            else
+                expression site kind (Apply (lambda site names shorter) values)
+    in
+    case form of
+        If test yes no ->
+            expression site kind (If (withoutUnused state test) (withoutUnused state yes) (withoutUnused state no))
+
+        Apply (Expr _ _ (Lambda parameters body)) items ->
+            without parameters body items
+
+        Apply (Expr _ _ (Global { home, name } [])) items ->
+            case definitionOf state home name |> Maybe.map (.body >> formOf) of
+                Just (Lambda parameters body) ->
+                    without parameters body items
+
+                _ ->
+                    check
+
+        _ ->
+            check
 
 
 transformUses : (Expr -> Expr) -> List CallUse -> List CallUse
@@ -1978,7 +2049,7 @@ findCalls byFunction original prepared state =
             Handed.knownOf original
 
         handed =
-            known.definitions |> Dict.map (\_ -> Handed.inDefinition known >> List.map .use >> Set.fromList)
+            known.definitions |> Dict.map (\_ -> Handed.inDefinition known >> .followed)
     in
     inspectAll { byFunction = byFunction, owners = owners, declarations = declarations, handed = handed }
         definitions

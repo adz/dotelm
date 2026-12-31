@@ -23,6 +23,7 @@ import Proof.RulePlaces
         , flatten
         , kindOf
         , marksAt
+        , placesOf
         , pull
         , sameMark
         , splitAt
@@ -219,29 +220,6 @@ reachedBy context value marks =
 
             _ ->
                 []
-
-
-{-| Where the names of a branch come from in the value that is taken apart.
--}
-placesOf : Int -> Core.Tree -> List Core.Place
-placesOf wanted tree =
-    case tree of
-        Core.Leaf index places ->
-            if index == wanted then
-                places
-
-            else
-                []
-
-        Core.Switch _ tests otherwise ->
-            (List.map Tuple.second tests ++ (Maybe.map List.singleton otherwise |> Maybe.withDefault []))
-                |> List.map (placesOf wanted)
-                |> List.filter (not << List.isEmpty)
-                |> List.head
-                |> Maybe.withDefault []
-
-        Core.Stuck _ ->
-            []
 
 
 {-| The rule that a value has to keep, so that this part of it keeps its own.

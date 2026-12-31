@@ -58,6 +58,11 @@ the rule too (`Taking` in `RulePlaces`). `Contracts` leaves out exactly the uses
 `Kept` asks what is owed for them. Anything else stays with `Contracts`. It asks for every value, or for the items when
 the function that is called gives nothing but the items of a list, or the keys and values of a `Dict` (`eachItem`).
 
+A definition that gives such a codec to others owes nothing by itself. `Handed` follows the codec through names, records,
+`let`, `case` and calls of functions in Elm (`inValue`), and `Kept` asks at each call that ends in the writer. A function
+that does more with an argument than that is remembered with the argument's number (`unkept`), and every definition that
+hands it a codec is refused. So a use that can't be followed is told where the codec is given away, not where it is made.
+
 A running program gives `update` and `view` only what its other functions made. When the signature of the program names
 the type, `Kept` asks where that is made, and `Contracts` asks nothing more of the function (`collectHandedUses`).
 Otherwise it asks for every value, and always for the flags. The type of the function that makes the program, such as
