@@ -204,11 +204,11 @@ type Raw =
 
     [<Elm("ChildProcess.Raw.thisProgram"); Needs(typeof<Starter>)>]
     static member ThisProgram() =
-        let path = Environment.ProcessPath |> Option.ofObj
         let work =
-            match path with
-            | Some path -> Flow.succeed path
-            | None -> Flow.fail (Failures.failure "IoFailed" "its path is not known")
+            Flow.delay (fun () ->
+                match Environment.ProcessPath |> Option.ofObj with
+                | Some path -> Flow.succeed path
+                | None -> Flow.fail (Failures.failure "IoFailed" "its path is not known"))
         Task<ElmTuple<string, string>, string>(work)
 
     /// The program runs in a scope of its own, so leaving that stops it.

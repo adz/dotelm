@@ -62,8 +62,7 @@ let private stepOf (method: MethodBase) (previous: Instruction option) (instruct
     elif code = OpCodes.Call || code = OpCodes.Callvirt then
         let constrained =
             match previous with
-            | Some hint when hint.Code = OpCodes.Constrained ->
-                Some(typeAt method hint.Token)
+            | Some hint when hint.Code = OpCodes.Constrained -> Some(typeAt method hint.Token)
             | _ -> None
         call constrained (code = OpCodes.Callvirt) (target ())
     elif code = OpCodes.Div || code = OpCodes.Rem || code = OpCodes.Div_Un || code = OpCodes.Rem_Un then

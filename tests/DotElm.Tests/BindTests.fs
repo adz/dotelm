@@ -85,11 +85,14 @@ let ``bind rejects a pure claim that depends on the current culture`` () =
     let folder = Directory.CreateTempSubdirectory "dotelm-purity"
     try
         let path = Path.Combine(folder.FullName, "parse.bind.json")
-        File.WriteAllText(path, """{
+        File.WriteAllText(
+            path,
+            """{
           "package": "demo/parse@1.0.0", "module": "Parse",
           "functions": [{"elm": "parse", "method": "System.Int32.Parse(System.String)",
                          "pure": true, "pureBecause": "only decimal digits"}]
-        }""")
+        }"""
+        )
         Assert.Equal(1, Bind.run [ path; "--library"; folder.FullName ])
         Assert.False(File.Exists(Path.Combine(folder.FullName, "Parse.Bound.cs")))
     finally

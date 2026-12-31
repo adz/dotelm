@@ -125,13 +125,17 @@ let ``pureBecause silences only an unknown purity warning`` explain =
         File.WriteAllText(list, json + reason + "}]}")
         let code, _, errors = invoke [ "bind"; list; "--library"; folder.FullName ]
         Assert.Equal(0, code)
-        if explain then Assert.DoesNotContain("B003", errors)
+        if explain then
+            Assert.DoesNotContain("B003", errors)
         else
             Assert.Contains("B003", errors)
             Assert.Contains("Type.GetType: uses reflection", errors)
         Assert.True(File.Exists(Path.Combine(folder.FullName, "Types.Bound.cs")))
-        File.WriteAllText(list, """{"package":"demo/types@1.0.0","module":"Types","functions":[
-             {"elm":"parse","method":"System.Int32.Parse(System.String)","pure":true,"pureBecause":"only digits"}]}""")
+        File.WriteAllText(
+            list,
+            """{"package":"demo/types@1.0.0","module":"Types","functions":[
+             {"elm":"parse","method":"System.Int32.Parse(System.String)","pure":true,"pureBecause":"only digits"}]}"""
+        )
         let code, _, errors = invoke [ "bind"; list; "--library"; folder.FullName; "--check" ]
         Assert.Equal(1, code)
         Assert.Contains("B002", errors)
@@ -139,46 +143,77 @@ let ``pureBecause silences only an unknown purity warning`` explain =
     finally
         folder.Delete true
 
-[<Fact>]
-let ``hand-written code warns about effects only when its library is built`` () =
+/// A library with one hand-written method for each of these, built with what it says on the error output.
+let private handWritten (methods: string) action =
     let folder = Directory.CreateTempSubdirectory "dotelm-purity"
     let previous = Console.Error
     use errors = new StringWriter()
     try
-        let project = """<Project Sdk="Microsoft.NET.Sdk">
+        let project =
+            """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
 </Project>"""
-        let source = """using System;
-using DotElm;
-[assembly: ElmPackage("demo/prices@1.0.0")]
-public static class Prices {
-    [Elm("Prices.clock")] public static long Clock() => DateTime.UtcNow.Ticks;
-    [Elm("Prices.find")] public static int Find() => typeof(Prices).GetMethods().Length;
-    [Elm("Prices.fortyTwo")] public static long FortyTwo() => 42;
-    [Elm("Prices.work")] public static DotElm.Core.Task<string, long> Work() { Clock(); return default; }
-}
-[System.CodeDom.Compiler.GeneratedCode("dotelm bind", "1")]
-public static class Bindings {
-    [Elm("Prices.generated")] public static long Generated() => DateTime.UtcNow.Ticks;
-}
-"""
+        let source =
+            "using System;\nusing DotElm;\n[assembly: ElmPackage(\"demo/prices@1.0.0\")]\n"
+            + "public static class Prices {\n"
+            + methods
+            + "\n}\n"
         File.WriteAllText(Path.Combine(folder.FullName, "Prices.csproj"), project)
         File.WriteAllText(Path.Combine(folder.FullName, "Prices.cs"), source)
         Console.SetError errors
-        let build () = Libraries.assembly folder.FullName |> Host.run |> Result.defaultWith failwith
-        let built = build ()
-        Assert.True(built.IsSome)
-        Assert.Contains("Prices.clock: warning B002: not pure: Prices.Clock → DateTime.get_UtcNow", errors.ToString())
-        Assert.Contains("Prices.find: warning B003: purity is not known", errors.ToString())
-        Assert.DoesNotContain("Prices.fortyTwo", errors.ToString())
-        Assert.DoesNotContain("Prices.work", errors.ToString())
-        Assert.DoesNotContain("Prices.generated", errors.ToString())
-        errors.GetStringBuilder().Clear() |> ignore
-        Assert.Equal(built, build ())
-        Assert.Empty(errors.ToString())
+        action (fun () ->
+            errors.GetStringBuilder().Clear() |> ignore
+            let built = Libraries.assembly folder.FullName |> Host.run
+            built, errors.ToString())
     finally
         Console.SetError previous
         folder.Delete true
+
+[<Fact>]
+let ``hand-written code whose purity is not known is told once, when its library is built`` () =
+    handWritten """
+    [Elm("Prices.find")] public static int Find() => typeof(Prices).GetMethods().Length;
+    [Elm("Prices.fortyTwo")] public static long FortyTwo() => 42;
+    [Elm("Prices.work")] public static DotElm.Core.Task<string, long> Work() =>
+        DotElm.Core.Work.Now<string, long>(_ => DateTime.UtcNow.Ticks);
+    [Elm("Prices.reflecting")] public static DotElm.Core.Task<string, long> Reflecting() {
+        var count = typeof(Prices).GetMethods().Length;
+        return DotElm.Core.Work.Now<string, long>(_ => count);
+    }""" (fun build ->
+        let built, errors = build ()
+        Assert.True(Result.isOk built)
+        let line = errors.Split('\n', StringSplitOptions.RemoveEmptyEntries) |> Assert.Single
+        Assert.Contains("Prices.find: warning B003: purity is not known: Prices.Find → ", line)
+        Assert.Equal((built, ""), build ()))
+
+[<Fact>]
+let ``hand-written code with an effect outside a task is refused, with the path to it`` () =
+    handWritten """
+    [Elm("Prices.clock")] public static long Clock() => DateTime.UtcNow.Ticks;
+    [Elm("Prices.fortyTwo")] public static long FortyTwo() => 42;
+    [Elm("Prices.early")] public static DotElm.Core.Task<string, long> Early(string path) {
+        var length = System.IO.File.ReadAllText(path).Length;
+        return DotElm.Core.Work.Now<string, long>(_ => length);
+    }
+    [System.CodeDom.Compiler.GeneratedCode("dotelm bind", "1")]
+    public static class Bindings {
+        [Elm("Prices.generated")] public static long Generated() => DateTime.UtcNow.Ticks;
+    }""" (fun build ->
+        let expected = [
+            "Prices.clock: B002: not pure: Prices.Clock → DateTime.get_UtcNow: reads the clock. "
+            + "Give a Task that does this when it runs."
+            "Prices.early: B002: works before its task runs: Prices.Early → File.ReadAllText: uses files. "
+            + "Do this in the work that the task describes."
+        ]
+        // Nothing is kept of a library that was refused, so the next command refuses it again.
+        for _ in 1..2 do
+            match build () with
+            | Error reason, _ ->
+                let lines = reason.Split '\n'
+                Assert.Equal(expected.Length, lines.Length)
+                for line, ending in Seq.zip lines expected do
+                    Assert.EndsWith("Prices.csproj: " + ending, line)
+            | other -> failwith $"{other}")
 
 [<Fact>]
 let ``a folder given to format stands for its Elm files`` () =

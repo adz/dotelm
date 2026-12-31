@@ -72,16 +72,20 @@ This is how a method or class is written:
 | `"effect": "files"` | `dotelm effects` should show a better word than the .NET class | it shows the class |
 | `"borrowed": true` | the library closes the object that this gives | the caller owns it, and it is closed for them |
 
-- **Purity is checked in the compiled .NET code.** A call to a known effect or a write to the caller's data or
-  to static state in library code gives an error with the call path (B002). Initializing a type's own fields
-  or filling a compiler-generated lambda cache is not itself an effect. The checker reads the shared .NET
-  frameworks and FSharp.Core to prove purity, not to report errors from their internal calls or writes.
-- **Uncertain work gives a warning (B003).** This includes work that an ordinary callback or iterator can do
-  later, and a returned interface or unsealed class whose callable code cannot be proved pure. DotElm's own
-  `Task`, `Cmd` and `Sub` can hold descriptions of work; computing their arguments still counts as work now.
-  A nonempty `pureBecause` silences only the warning.
-- **When in doubt, leave `pure` out.** A wrong claim can make a proof false. For example, `Int32.Parse(string)`
-  uses the current culture. Use fixed rules for parsing, as the example's `DecimalInteger.Parse` does.
+- **`pure` is checked in the compiled .NET code,** with every call that it makes:
+
+  | The check finds | `dotelm bind` | Such as |
+  | --- | --- | --- |
+  | An effect | gives an error with the path of calls (B002), and writes nothing | a file, the clock, chance, the console, a write to what the caller gave or to a static field |
+  | Neither | warns (B003), unless `pureBecause` says why it is pure | reflection, an object whose class is not known, a static array, an effect in a function that is only made |
+  | That it is pure | says nothing | |
+
+  Code inside .NET and dotelm can show that a method is pure, and never that it is not. An answer that can change
+  afterwards, such as a new `StringBuilder`, is no pure answer.
+- **The language of the computer is an effect too.** `Int32.Parse(string)` reads a minus sign by its rules. Use a method
+  that takes `CultureInfo.InvariantCulture`, or write one with fixed rules, as `DecimalInteger.Parse` in
+  [examples/files](../examples/files).
+- **When in doubt, leave `pure` out.** A wrong claim can make a proof false.
 - **These cannot be pure:** an async method, one that can be stopped, and one that gives nothing.
 - **When you doubt whether it is total,** leave that out as well. `dotelm bind` looks into the compiled code of each
   `total` method and of all that it calls. When it finds a way to throw, or can't rule one out, it says so and goes on:

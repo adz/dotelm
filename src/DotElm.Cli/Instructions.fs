@@ -12,12 +12,7 @@ open System.Runtime.CompilerServices
 open Microsoft.FSharp.NativeInterop
 
 [<Struct>]
-type Instruction = {
-    Offset: int
-    Code: OpCode
-    Token: int
-    Destinations: int list
-}
+type Instruction = { Offset: int; Code: OpCode; Token: int; Destinations: int list }
 
 let private opCodes =
     lazy
@@ -57,8 +52,9 @@ let decode (bytes: byte array) = [
             match code.OperandType with
             | OperandType.ShortInlineBrTarget -> [ next + int (sbyte bytes[at]) ]
             | OperandType.InlineBrTarget -> [ next + token ]
-            | OperandType.InlineSwitch ->
-                [ for index in 1..token -> next + BitConverter.ToInt32(bytes, at + 4 * index) ]
+            | OperandType.InlineSwitch -> [
+                for index in 1..token -> next + BitConverter.ToInt32(bytes, at + 4 * index)
+              ]
             | _ -> []
         { Offset = offset; Code = code; Token = token; Destinations = destinations }
         at <- next
@@ -105,6 +101,7 @@ let moduleInitializer (part: Module) =
                 if metadata.StringComparer.Equals(entry.Name, ConstructorInfo.TypeConstructorName) then
                     let entity: EntityHandle = MethodDefinitionHandle.op_Implicit handle
                     Some(part.ResolveMethod(MetadataTokens.GetToken entity))
-                else None)
+                else
+                    None)
             |> Ok
     moduleInitializers.GetValue(part, fun part -> StrongBox(read part)).Value

@@ -166,12 +166,17 @@ type Clocks =
 When a program is made, every foreign function it can reach is compared with its method. A missing method, or one with
 another type, is an error that shows both types.
 
-When `dotelm` builds a library's .NET project, it reads the compiled code of hand-written methods that do not return
-`Task`, `Cmd` or `Sub`. It warns with the call path if it finds an effect (B002) or cannot tell (B003).
-It skips the check when it reuses an unchanged library. A known effect called by library code can be reported
-as not pure; an effect found only inside the shared .NET frameworks or FSharp.Core cannot. Throwing and setting
-up a type's own static fields are not effects by themselves. A mutable static read, a callback or iterator that
-can do work later, or an unknown implementation of a returned interface can make purity unknown.
+Elm calls a function without a `Task` where it evaluates it, or not at all, so it may do nothing to the world. When
+`dotelm` builds the .NET project of a library, it reads the compiled code of each hand-written method:
+
+| It finds | Then |
+| --- | --- |
+| An effect in a method that gives no `Task`, `Cmd` or `Sub` | The library is refused (B002), with the path of calls to the effect |
+| An effect before a `Task` is handed over, instead of in its work | Refused too (B002) |
+| Something that it cannot follow in a method that gives no `Task` | A warning (B003) |
+
+[bind.md](bind.md) says what counts as an effect. Throwing doesn't, and neither does setting up a class's own static
+fields. A library that did not change is not read again.
 
 | Elm | .NET |
 | --- | --- |

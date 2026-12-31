@@ -73,8 +73,8 @@ names, fuller missing cases and others) improved on it, so none was kept.
 | F009 | a value from Elm or a library that describes its types |
 | F010 | a condition or invariant that holds |
 | B001 | a service of the type the host needs |
-| B002 | a method claimed pure can use an effect |
-| B003 | the compiled code does not show whether a method is pure |
+| B002 | a pure function without effects, or a task that works only when it runs |
+| B003 | a pure function whose compiled code shows that it is |
 | Q001 | Proved |
 | Q002 | Fails |
 | Q003 | Prover bug |

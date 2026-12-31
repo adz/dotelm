@@ -6,7 +6,8 @@ open System.Reflection
 open DotElm.Cli
 open Xunit
 
-let private fixture = """
+let private fixture =
+    """
 using System;
 using System.IO;
 using System.Collections.Generic;
@@ -30,6 +31,7 @@ public sealed class Quoted : Box
 {
     public override int Read() => 42;
 }
+public sealed class Steady : IPrice { public int Read() => 42; }
 public sealed class Dated : Box
 {
     public override int Read() => DateTime.UtcNow.Year;
@@ -127,9 +129,9 @@ public static class Probe
     public static decimal Rounded() => Math.Round(1.5m);
     public static byte[] Bytes() => Encoding.UTF8.GetBytes("a");
     public static string Xml() => System.Xml.Linq.XElement.Parse("<a/>").Name.LocalName;
-    public static IPrice PureObject() => new Quoted();
-    public static IPrice PureFromHelper() => MakeQuoted();
-    static IPrice MakeQuoted() => new Quoted();
+    public static IPrice PureObject() => new Steady();
+    public static IPrice PureFromHelper() => MakeSteady();
+    static IPrice MakeSteady() => new Steady();
     public static IPrice DatedFromHelper() => MakeDated();
     static IPrice MakeDated() => new Dated();
     sealed class ForeignMaybe() : DotElm.Core.Maybe<long>(0)
@@ -159,6 +161,63 @@ public static class Probe
     public static StreamReader OpenReader() => new StreamReader("a");
     public static TimeZoneInfo LocalZone() => TimeZoneInfo.Local;
     public static System.Diagnostics.Process ProcessInfo() => System.Diagnostics.Process.GetCurrentProcess();
+}
+public static class Unrelated
+{
+    static readonly long Started = DateTime.UtcNow.Ticks;
+    public static int Add(int first, int second) => first + second;
+}
+public sealed class Tag(long number) { public string Text => number.ToString("x"); }
+public sealed class Counter(long number) { public long Next() => ++number; }
+public sealed class Stamped : ElmValue
+{
+    public override bool Same(ElmValue other, Equality work) => DateTime.UtcNow.Ticks > 0;
+    public override void Show(Display output) { }
+}
+public static class Honest
+{
+    static readonly int[] Table = { 1, 2 };
+    static readonly long Started = DateTime.UtcNow.Ticks;
+    static readonly string Word = "word";
+    public static int BesideATable(int number) => number + 1;
+    public static string BesideAClock() => Word;
+    public static bool TryHalf(int number, out int half) { half = number / 2; return number % 2 == 0; }
+    public static bool TryRead(string text, out int number) =>
+        int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out number);
+    public static string Unsigned(uint number) => number.ToString();
+    public static string Hexadecimal(int number) => number.ToString("X4");
+    public static string RoundTrip(DateTime date) => date.ToString("o");
+    public static long Fault(long number) =>
+        number > 0 ? number : throw new ElmFault("F001", "here", 0, "more", "less", "none");
+    public static long Apply(Fn<long, long> change, long number) => change.Call(number);
+    public static B ApplyAny<A, B>(Fn<A, B> change, A value) => change.Call(value);
+    public static Tag Unchanging(long number) => new Tag(number);
+    public static string Cleaned(string text) => text.Trim().Replace("a", "b").ToUpperInvariant();
+    public static int Table2(int number) { var table = new[] { 1, 2, 3, 4 }; return table[number]; }
+}
+public static class Lying
+{
+    sealed class Clocked(long offset) : Fn<long, long>
+    {
+        public override long Call(long number) => number + offset + DateTime.UtcNow.Ticks;
+    }
+    sealed class Counting : Fn<long, long>
+    {
+        long sum;
+        public override long Call(long number) => sum += number;
+    }
+    public static DotElm.Core.Maybe<Fn<long, long>> InMaybe(long offset) =>
+        new DotElm.Core.Maybe<Fn<long, long>>.Just(new Clocked(offset));
+    public static Stamped OwnEquality() => new Stamped();
+    public static Func<int> CountingLambda() { int count = 0; return () => ++count; }
+    public static Fn<long, long> CountingFunction() => new Counting();
+    public static Counter Changing(long number) => new Counter(number);
+    public static StringBuilder Builder(string text) => new StringBuilder(text);
+    public static int OutOfTheCaller(Box box) { Honest.TryHalf(4, out box.Value); return 1; }
+    public static string Letter(char letter) => char.ToLower(letter).ToString();
+    public static string Signed(int number) => number.ToString("D4");
+    public static string LongDate(DateTime date) => date.ToString("D");
+    public static string Chosen(int number, string format) => number.ToString(format);
 }
 public static class StaticTraps
 {
@@ -308,7 +367,8 @@ public static class Prices
 }
 """
 
-let private project = """
+let private project =
+    """
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework><Optimize>true</Optimize><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -329,20 +389,22 @@ let private withAssembly (source: string) inspect =
         context.Unload()
         folder.Delete true
 
-let private prices = lazy (
-    withAssembly fixture (fun assembly ->
-        let kind = assembly.GetType("Prices", throwOnError = true)
-        kind.GetMethods(BindingFlags.Public ||| BindingFlags.Static)
-        |> Array.map (fun method -> method.Name, Purity.inspect method)
-        |> Map.ofArray))
+/// What is said of every public method of the samples, by class and name.
+let private answers =
+    lazy
+        (withAssembly fixture (fun assembly ->
+            [
+                for kind in [ "Prices"; "Probe"; "StaticTraps"; "Unrelated"; "Honest"; "Lying" ] do
+                    for method in
+                        assembly
+                            .GetType(kind, throwOnError = true)
+                            .GetMethods(BindingFlags.Public ||| BindingFlags.Static ||| BindingFlags.DeclaredOnly) do
+                        if method.IsStatic then (kind, method.Name), Purity.inspect method
+            ]
+            |> Map.ofList))
 
-let private check name = prices.Value[name]
-
-let private probes = lazy (
-    withAssembly fixture (fun assembly ->
-        assembly.GetType("Probe").GetMethods(BindingFlags.Public ||| BindingFlags.Static)
-        |> Array.map (fun method -> method.Name, Purity.inspect method)
-        |> Map.ofArray))
+let private check name = answers.Value["Prices", name]
+let private probe name = answers.Value["Probe", name]
 
 [<Theory>]
 [<InlineData("LaterFunction")>]
@@ -366,8 +428,7 @@ let private probes = lazy (
 [<InlineData("NewLine")>]
 [<InlineData("ObjectHash")>]
 [<InlineData("Hidden")>]
-let ``ambient or deferred work is not proved pure`` name =
-    Assert.NotEqual(Purity.Answer.Pure, probes.Value[name])
+let ``ambient or deferred work is not proved pure`` name = Assert.NotEqual(Purity.Answer.Pure, probe name)
 
 [<Theory>]
 [<InlineData("Sha")>]
@@ -390,7 +451,7 @@ let ``ambient or deferred work is not proved pure`` name =
 [<InlineData("Bytes")>]
 [<InlineData("Xml")>]
 let ``framework implementation details are not evidence of effects`` name =
-    match probes.Value[name] with
+    match probe name with
     | Purity.Answer.NotPure(path, why) -> failwith (Purity.describe path why)
     | _ -> ()
 
@@ -409,7 +470,7 @@ let ``framework implementation details are not evidence of effects`` name =
 [<InlineData("DatedFromHelper")>]
 [<InlineData("ForeignCase")>]
 let ``effects that may happen later are unknown and name the path`` name =
-    match probes.Value[name] with
+    match probe name with
     | Purity.Answer.NotKnown(path, why) ->
         Assert.Equal("Probe." + name, List.head path)
         Assert.Contains("DateTime.get_UtcNow", path)
@@ -423,8 +484,7 @@ let ``effects that may happen later are unknown and name the path`` name =
 [<InlineData("WorkDescription")>]
 [<InlineData("CommandDescription")>]
 [<InlineData("SubscriptionDescription")>]
-let ``known pure callbacks and work descriptions stay pure`` name =
-    Assert.Equal(Purity.Answer.Pure, probes.Value[name])
+let ``known pure callbacks and work descriptions stay pure`` name = Assert.Equal(Purity.Answer.Pure, probe name)
 
 [<Theory>]
 [<InlineData("TryParse", "Int32.TryParse")>]
@@ -437,19 +497,19 @@ let ``known pure callbacks and work descriptions stay pure`` name =
 [<InlineData("ProcessInfo", "Process.GetCurrentProcess")>]
 [<InlineData("EagerDescription", "DateTime.get_UtcNow")>]
 let ``named effects are accused at the site that calls them`` name memberName =
-    match probes.Value[name] with
+    match probe name with
     | Purity.Answer.NotPure(path, _) -> Assert.Equal<string list>([ "Probe." + name; memberName ], path)
     | other -> failwithf "%s: expected an effect but found %A" name other
 
 [<Fact>]
 let ``a caller-supplied interface has no known implementation`` () =
-    match probes.Value["UnknownResult"] with
+    match probe "UnknownResult" with
     | Purity.Answer.NotKnown(_, why) -> Assert.Contains("exact class", why)
     | other -> failwithf "expected an unknown implementation but found %A" other
 
 [<Fact>]
 let ``explicit ordinal comparison does not accuse the caller of using culture`` () =
-    match probes.Value["CompareOrdinal"] with
+    match probe "CompareOrdinal" with
     | Purity.Answer.NotPure(path, why) -> failwith (Purity.describe path why)
     | _ -> ()
 
@@ -466,9 +526,7 @@ let ``explicit ordinal comparison does not accuse the caller of using culture`` 
 [<InlineData("ThreadLocal", "Prices.ThreadLocal → ThreadState.Read", "reads thread-local static field")>]
 [<InlineData("ChangingInitializer", "Prices.ChangingInitializer → ClockAndValue.Read → ClockAndValue..cctor", "clock")>]
 [<InlineData("Save", "Prices.Save", "writes static field Prices.Cache")>]
-[<InlineData(
-    "SaveThroughReference", "Prices.SaveThroughReference → Prices.WriteReference", "static field Prices.Cache"
-)>]
+[<InlineData("SaveThroughReference", "Prices.SaveThroughReference → Prices.WriteReference", "field Prices.Cache")>]
 [<InlineData("Fill", "Prices.Fill", "writes an array supplied by the caller")>]
 [<InlineData("Change", "Prices.Change → Prices.ChangeHelper", "writes an object supplied by the caller")>]
 [<InlineData("WriteReference", "Prices.WriteReference", "writes a location supplied by the caller")>]
@@ -478,8 +536,9 @@ let ``explicit ordinal comparison does not accuse the caller of using culture`` 
 [<InlineData("AsyncClock", "Prices.AsyncClock → <AsyncClock>d__", "reads the clock")>]
 [<InlineData("getpid", "Prices.getpid", "calls native code")>]
 [<InlineData("LocalEffect", "Prices.LocalEffect → Prices.StartTime → DateTime.get_UtcNow", "clock")>]
-[<InlineData("SharedDelegateEffect", "Prices.SharedDelegateEffect → StaticCallbacks.CallClock → StaticCallbacks.Clock",
-              "clock")>]
+[<InlineData("SharedDelegateEffect",
+             "Prices.SharedDelegateEffect → StaticCallbacks.CallClock → StaticCallbacks.Clock",
+             "clock")>]
 [<InlineData("VirtualEffect", "Prices.VirtualEffect → Dated.Read → DateTime.get_UtcNow", "clock")>]
 [<InlineData("InterfaceEffect", "Prices.InterfaceEffect → Dated.Read → DateTime.get_UtcNow", "clock")>]
 [<InlineData("VirtualDelegateEffect", "Prices.VirtualDelegateEffect → Dated.Read → DateTime.get_UtcNow", "clock")>]
@@ -537,13 +596,70 @@ let ``only local changes and known calls can be pure`` name = Assert.Equal(Purit
 
 [<Fact>]
 let ``static values with mutable or unknown contents are not proved pure`` () =
-    withAssembly fixture (fun assembly ->
-        let traps = assembly.GetType("StaticTraps").GetMethods(BindingFlags.Public ||| BindingFlags.Static)
-        for method in traps do
-            if method.Name.StartsWith "Read" then
-                match Purity.inspect method with
-                | Purity.Answer.NotKnown(_, why) -> Assert.Contains("reads static field StaticTraps.", why)
-                | other -> failwithf "%s: expected an unknown but found %A" method.Name other)
+    for KeyValue((kind, name), answer) in answers.Value do
+        if kind = "StaticTraps" && name.StartsWith "Read" then
+            match answer with
+            | Purity.Answer.NotKnown(_, why) -> Assert.Contains("reads static field StaticTraps.", why)
+            | other -> failwithf "%s: expected an unknown but found %A" name other
+
+/// What a class sets up for others, an answer in an out parameter, a text that no language changes, and what dotelm
+/// itself does are no effects.
+[<Fact>]
+let ``harmless functions are pure, also beside a class's other fields`` () =
+    let wrong = [
+        for KeyValue((kind, name), answer) in answers.Value do
+            if (kind = "Honest" && name <> "BesideAClock" || kind = "Unrelated") && answer <> Purity.Answer.Pure then
+                $"{name}: {answer}"
+    ]
+    Assert.Empty wrong
+
+[<Fact>]
+let ``an initializer that fills several fields is no evidence against a function that uses one`` () =
+    match answers.Value["Honest", "BesideAClock"] with
+    | Purity.Answer.NotKnown(_, why) ->
+        Assert.Equal("it is set up together with other static fields: reads the clock", why)
+    | other -> failwithf "The word may not come from the clock: %A" other
+
+[<Theory>]
+[<InlineData("InMaybe", "reads the clock")>]
+[<InlineData("OwnEquality", "reads the clock")>]
+[<InlineData("CountingLambda", "writes an object")>]
+[<InlineData("CountingFunction", "writes an object")>]
+[<InlineData("Changing", "gives a new Counter each time, which can change")>]
+[<InlineData("Builder", "gives a new StringBuilder each time, which can change")>]
+[<InlineData("Chosen", "language settings")>]
+let ``what is hidden in an answer is looked into`` name reason =
+    match answers.Value["Lying", name] with
+    | Purity.Answer.NotKnown(_, why)
+    | Purity.Answer.NotPure(_, why) -> Assert.Contains(reason, why)
+    | Purity.Answer.Pure -> failwith $"{name} is not pure."
+
+[<Theory>]
+[<InlineData("OutOfTheCaller", "writes a location supplied by the caller")>]
+[<InlineData("Letter", "language settings")>]
+[<InlineData("Signed", "language settings")>]
+[<InlineData("LongDate", "language settings")>]
+let ``an out parameter and a format can still have an effect`` name reason =
+    match answers.Value["Lying", name] with
+    | Purity.Answer.NotPure(_, why) -> Assert.Contains(reason, why)
+    | other -> failwithf "%s: expected an effect but found %A" name other
+
+/// F# makes a class of each function, and sets up all the values of a file together.
+[<Fact>]
+let ``functions of F# are looked into, and its values are not accused of each other`` () =
+    let samples = typeof<PuritySamples.Marker>.DeclaringType
+    let methods = samples.GetMethods(BindingFlags.Public ||| BindingFlags.Static)
+    let wrong = [
+        for method in methods |> Array.filter (_.IsSpecialName >> not) do
+            let answer = Purity.inspect method
+            let fits =
+                match answer with
+                | Purity.Answer.Pure -> method.Name.StartsWith "pure"
+                | Purity.Answer.NotPure _ -> method.Name.StartsWith "impure"
+                | _ -> not (method.Name.StartsWith "pure" || method.Name.StartsWith "impure")
+            if not fits then $"{method.Name}: {answer}"
+    ]
+    Assert.Empty wrong
 
 [<Fact>]
 let ``a finally block is not skipped when the try returns`` () =
@@ -555,7 +671,8 @@ let ``a finally block is not skipped when the try returns`` () =
 
 [<Fact>]
 let ``a module initializer can run before a method with no calls`` () =
-    let source = """
+    let source =
+        """
 public static class Catalog {
     [System.Runtime.CompilerServices.ModuleInitializer]
     public static void Start() => System.Console.WriteLine("starting");
@@ -568,3 +685,12 @@ public static class Catalog {
         Assert.Equal<string list>([ "Catalog.Price"; "<Module>..cctor"; "Catalog.Start"; "Console.WriteLine" ], path)
         Assert.Equal("uses the console", why)
     | other -> failwithf "The module initializer uses the console: %A" other
+
+/// The examples show what a library may do. DotElm.Core is left out: `Debug.log` is there.
+[<Fact>]
+let ``no package and no example has an effect outside a task`` () =
+    let libraries = typeof<Example.Files.FilesBindings>.Assembly :: Libraries.officialCode
+    Assert.Empty [
+        for library in libraries do
+            yield! (ForeignPurity.check library.Location).Mistakes
+    ]

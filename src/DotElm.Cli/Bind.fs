@@ -993,7 +993,7 @@ let doubts (bound: Bound) = [
             | None -> ()
 ]
 
-let private checkPurity source assemblies request =
+let private checkPurity (source: string) assemblies request =
     let mutable hasError = false
     for wanted in request.Functions do
         if wanted.Pure then
@@ -1008,7 +1008,7 @@ let private checkPurity source assemblies request =
                 Say.asideLine $"{label}: warning {Purity.notKnownCode}: purity is not known: {details}."
                 Say.asideLine "Remove the pure claim or explain why it holds with pureBecause."
             | _ -> ()
-    if hasError then Error "Bindings were not written because a method is not pure." else Ok ()
+    if hasError then Error "Bindings were not written because a method is not pure." else Ok()
 
 /// Writes both files, or only says whether they are current. Gives the exit code.
 let private make check (list: string) library (request: Request) : Flow<Host, string, int> = flow {
