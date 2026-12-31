@@ -322,6 +322,64 @@ type alias Line =
     let report = Proofs.run [ source "Lines" text ]
     Assert.True(isProved "lineFromJson" report, Checks.text report)
 
+let private nested orderRule holds =
+    $"""module Orders exposing (..)
+
+import Json
+import Json.Decode as Decode exposing (Decoder)
+
+type alias Line =
+    deriving Json
+    invariant {{ count }} -> count >= 1
+    {{ name : String, count : Int }}
+
+type alias Order =
+    deriving Json
+{orderRule}    {{ id : Int, held : {holds}, note : Maybe String }}
+"""
+
+/// The value of one type with a rule goes into another through its own reader, which keeps the rule.
+[<Theory>]
+[<InlineData("    invariant { id } -> id >= 1\n", "Line")>]
+[<InlineData("    invariant { id } -> id >= 1\n", "Maybe Line")>]
+[<InlineData("    invariant { id } -> id >= 1\n", "List Line")>]
+[<InlineData("    invariant { id } -> id >= 1\n", "( Int, Line )")>]
+[<InlineData("    invariant { id, held } -> id >= held.count\n", "Line")>]
+[<InlineData("", "Line")>]
+let ``the generated decoder keeps the rules of a type inside`` (orderRule: string) (holds: string) =
+    let report = Proofs.run [ source "Orders" (nested orderRule holds) ]
+    Assert.True(isProved "lineFromJson" report, Checks.text report)
+    Assert.True(isProved "orderFromJson" report, Checks.text report)
+    Assert.DoesNotContain(report.Answers, fun answer -> answer.Verdict = Checks.Verdict.Refused)
+
+/// A reader that gives what breaks the rule of a type inside is refused, wherever in the pipe it stands.
+[<Theory>]
+[<InlineData("""Decode.succeed orderFrom
+        |> Json.and Decode.int
+        |> Json.and (Decode.succeed { name = "", count = 0 })
+        |> Json.and (Decode.succeed Nothing)
+        |> Json.checked""")>]
+[<InlineData("""Decode.succeed (\id held note -> orderFrom id { held | count = 0 } note)
+        |> Json.and Decode.int
+        |> Json.and lineFromJson
+        |> Json.and (Decode.succeed Nothing)
+        |> Json.checked""")>]
+[<InlineData("""Decode.succeed (\id held note -> Ok { id = id, held = held, note = note })
+        |> Json.and Decode.int
+        |> Json.and lineFromJson
+        |> Json.and (Decode.succeed Nothing)
+        |> Json.checked""")>]
+[<InlineData("""Decode.map3 orderFrom Decode.int
+        (Decode.map (\count -> { name = "", count = count }) Decode.int)
+        (Decode.succeed Nothing)
+        |> Json.checked""")>]
+let ``a decoder that breaks a rule of a type inside is refused`` (body: string) =
+    let text =
+        nested "    invariant { id } -> id >= 1\n" "Line" + "\nwrong : Decoder Order\nwrong =\n    " + body + "\n"
+    let report = Proofs.run [ source "Orders" text ]
+    let refused = answersFor "wrong" report |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Refused)
+    Assert.True(not (List.isEmpty refused), Checks.text report)
+
 /// What a decoder for a type with a rule is known to keep is not a fact about extracting its payload.
 /// The extractor's ordinary result proof does not yet use the payload promise.
 [<Fact>]
@@ -620,6 +678,29 @@ let ``named result diagnostics show the written rule and the task outcome`` () =
         Assert.NotEmpty answers
         Assert.All(answers, fun answer -> Assert.NotEqual(Checks.Verdict.Proved, answer.Verdict))
     Assert.Empty(answersFor "wrongPlain" report)
+
+/// The definitions of the fixture say by their names what is to be found.
+[<Fact>]
+let ``a function that is handed to a decoder gets only what the other arguments give`` () =
+    let text =
+        System.IO.File.ReadAllText(System.IO.Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "kept", "Handed.elm"))
+    let report = Proofs.run [ source "Handed" text ]
+    let named (start: string) =
+        text.Split '\n'
+        |> Seq.filter (fun line -> line.StartsWith start && line.EndsWith " =")
+        |> Seq.map (fun line -> (line.Split ' ')[0])
+        |> List.ofSeq
+    let isRefused (answer: Checks.Answer) =
+        answer.Verdict = Checks.Verdict.Refused || answer.Verdict = Checks.Verdict.Refuted
+    let problems =
+        (named "right" |> List.filter (fun name -> not (isProved name report)))
+        @ (named "wrong" |> List.filter (fun name -> not (answersFor name report |> List.exists isRefused)))
+    Assert.Equal(33, List.length (named "right" @ named "wrong"))
+    Assert.True(List.isEmpty problems, String.concat ", " problems + "\n" + Checks.text report)
+    // The rule is broken for the function and for the finished order, by one mistake.
+    let told =
+        answersFor "wrongTask" report |> List.filter isRefused |> List.map (fun answer -> answer.Diagnostic.Found)
+    Assert.Equal<string list>(List.distinct told, told)
 
 let private moreAppCases =
     """
