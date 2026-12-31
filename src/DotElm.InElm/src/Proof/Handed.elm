@@ -17,7 +17,20 @@ import Checked exposing (Signature, Type(..), TypeName, typeName)
 import Core exposing (Definition, Expr(..), Form(..), Module)
 import Dict exposing (Dict)
 import Proof.Model exposing (Modules)
-import Proof.RulePlaces as RulePlaces exposing (Mark, Step(..), kindOf, marksAt, pull, splitAt, spread, timesReceived)
+import Proof.RulePlaces as RulePlaces
+    exposing
+        ( Mark
+        , Step
+        , Taking
+        , kindOf
+        , marksAt
+        , pullOf
+        , splitAt
+        , spread
+        , spreadOf
+        , takingOf
+        , timesReceived
+        )
 import Set exposing (Set)
 import Syntax exposing (ConditionKind(..))
 
@@ -28,6 +41,7 @@ type alias Known =
     { definitions : Dict TypeName Definition
     , signatures : Dict TypeName Signature
     , hidden : Set TypeName
+    , taking : Taking
     }
 
 
@@ -82,6 +96,7 @@ knownOf modules =
             |> Dict.fromList
     , signatures = owners |> List.map plainSignatures |> List.foldl Dict.union Dict.empty
     , hidden = owners |> List.concatMap hiddenTypes |> Set.fromList
+    , taking = owners |> List.concatMap .types |> takingOf
     }
 
 
@@ -244,7 +259,7 @@ inCall known site definition arguments =
             List.map (follow kind) found.open |> List.foldl both { found | open = [] }
 
         follow kind need =
-            case pull definition.quantified kind need.mark of
+            case pullOf known.taking definition.quantified kind need.mark of
                 Just assignment ->
                     placed { need | through = typeName definition.name :: need.through } assignment
 
@@ -257,7 +272,7 @@ inCall known site definition arguments =
                     kinds |> List.indexedMap (inArgument need assignment) |> List.foldl both nothing
 
                 after =
-                    spread result assignment |> List.filter (timesReceived >> isOdd)
+                    spreadOf known.taking result assignment |> List.filter (timesReceived >> isOdd)
             in
             if List.any (\mark -> timesReceived mark > 1) after then
                 { nothing | lost = [ need.use ] }

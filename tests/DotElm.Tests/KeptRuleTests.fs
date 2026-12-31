@@ -680,27 +680,50 @@ let ``named result diagnostics show the written rule and the task outcome`` () =
     Assert.Empty(answersFor "wrongPlain" report)
 
 /// The definitions of the fixture say by their names what is to be found.
-[<Fact>]
-let ``a function that is handed to a decoder gets only what the other arguments give`` () =
-    let text =
-        System.IO.File.ReadAllText(System.IO.Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "kept", "Handed.elm"))
-    let report = Proofs.run [ source "Handed" text ]
+/// What is said of the modules in these files. In the first one a name says whether it has to be proved or refused.
+let private judged (files: string list) =
+    let texts =
+        files
+        |> List.map (fun name ->
+            name,
+            System.IO.File.ReadAllText(System.IO.Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "kept", name + ".elm")))
+    let report = Proofs.run (texts |> List.map (fun (name, text) -> source name text))
     let named (start: string) =
-        text.Split '\n'
+        (snd texts[0]).Split '\n'
         |> Seq.filter (fun line -> line.StartsWith start && line.EndsWith " =")
         |> Seq.map (fun line -> (line.Split ' ')[0])
         |> List.ofSeq
-    let isRefused (answer: Checks.Answer) =
-        answer.Verdict = Checks.Verdict.Refused || answer.Verdict = Checks.Verdict.Refuted
+    // Without an answer nothing holds a wrong program back.
+    let isHeldBack name = answersFor name report |> List.exists (fun answer -> answer.Verdict <> Checks.Verdict.Proved)
     let problems =
         (named "right" |> List.filter (fun name -> not (isProved name report)))
-        @ (named "wrong" |> List.filter (fun name -> not (answersFor name report |> List.exists isRefused)))
-    Assert.Equal(33, List.length (named "right" @ named "wrong"))
+        @ (named "wrong" |> List.filter (isHeldBack >> not))
     Assert.True(List.isEmpty problems, String.concat ", " problems + "\n" + Checks.text report)
+    report, List.length (named "right"), List.length (named "wrong")
+
+let private isRefused (answer: Checks.Answer) =
+    answer.Verdict = Checks.Verdict.Refused || answer.Verdict = Checks.Verdict.Refuted
+
+[<Fact>]
+let ``a function that is handed to a decoder gets only what the other arguments give`` () =
+    let report, right, wrong = judged [ "Handed" ]
+    Assert.Equal((12, 21), (right, wrong))
     // The rule is broken for the function and for the finished order, by one mistake.
     let told =
         answersFor "wrongTask" report |> List.filter isRefused |> List.map (fun answer -> answer.Diagnostic.Found)
     Assert.Equal<string list>(List.distinct told, told)
+
+/// Every way that elm/json and the library Json give to make a reader, to read with it and to write.
+[<Fact>]
+let ``no reader or writer beside the derived ones gets around a rule`` () =
+    let _, right, wrong = judged [ "Derived" ]
+    Assert.Equal((7, 59), (right, wrong))
+
+/// A type can hold functions, and those need the rule of what they are given.
+[<Fact>]
+let ``what a type carries has to be given what it needs`` () =
+    let _, right, wrong = judged [ "Carried"; "Carriers" ]
+    Assert.Equal((12, 37), (right, wrong))
 
 let private moreAppCases =
     """

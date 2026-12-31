@@ -1,12 +1,13 @@
 ---
 id: TASK-127
 title: Wrong programs for derived code
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-31T05:04:06Z'
-updated_date: '2026-12-31T05:04:18Z'
+updated_date: '2026-12-31T05:32:51Z'
 field_updated_at:
-  status: '2026-12-31T05:04:18.016Z'
+  status: '2026-12-31T05:32:51.836Z'
+  content: '2026-12-31T05:32:51.836Z'
 labels:
   - json
   - prover
@@ -23,6 +24,10 @@ workflow_history:
   - at: '2026-12-31T05:04:18Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-31T05:32:51Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -33,8 +38,19 @@ A wrong program that dotelm check proves is worse than a right one that it refus
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Each way that elm/json and Json.and give to make a decoder has a wrong program that is refused
-- [ ] #2 Wrong writers, and wrong libraries for a deriving line, are refused too
-- [ ] #3 Every wrong program that was proved is refused now, and its right twin still passes
-- [ ] #4 Each of these programs is a test
+- [x] #1 Each way that elm/json and Json.and give to make a decoder has a wrong program that is refused
+- [x] #2 Wrong writers, and wrong libraries for a deriving line, are refused too
+- [x] #3 Every wrong program that was proved is refused now, and its right twin still passes
+- [x] #4 Each of these programs is a test
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+115 programs are tests now, 96 of them wrong. Two kinds were proved and are refused now:
+
+- Something written with a codec that holds a derived writer, such as `encode (codec lineFromJson lineToJson) empty`. The type of the codec did not show that it also takes a `Line`.
+- A function that gives a value to the function it is given, such as `cont (\go -> go empty)` as a `Cont Line Int`.
+
+The right twin of each passes. Still refused, though right: a definition that gives others a codec with a derived writer, because nothing would check what they write with it.
+<!-- SECTION:FINAL_SUMMARY:END -->

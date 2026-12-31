@@ -44,13 +44,15 @@ ran out of time is not kept.
    Open a written constructor to check the rules of its case. Ask for opaque argument rules at written calls,
    including calls outside the path to a ruled result, with the caller's received rules. Reuse an ordinary named
    result proof only after asking for the rules of the arguments; do not use a bounded proof. Where a value without
-   arguments is used in itself, what is being shown of it holds there too: that part was finished before.
+   arguments is used in itself, what is being shown of it holds there too: that part was finished before. In
+   `\next -> next line` the function itself gives `next` its argument, so each call of `next` is asked about (`handingOn`).
 
 `Handed` finds functions that are given to a library inside a value that a proof can't look into, as `orderFrom` in
 `Decode.map2 orderFrom Decode.int lineFromJson`. A function that works for every type can't make a value of one, so the
-types say which arguments the `Line` for `orderFrom` can come from, and those owe its rule. `Contracts` leaves out exactly
-the uses that `Handed` can follow to the end, and `Kept` asks what is owed for them. Anything else stays with `Contracts`,
-which asks for every value.
+types say which arguments the `Line` for `orderFrom` can come from, and those owe its rule. A type can also take values:
+with `type Codec item = Codec (Decoder item) (item -> Value)`, whoever writes with a codec that holds `lineToJson` owes
+the rule too (`Taking` in `RulePlaces`). `Contracts` leaves out exactly the uses that `Handed` can follow to the end, and
+`Kept` asks what is owed for them. Anything else stays with `Contracts`, which asks for every value.
 
 A counterexample is only told after the compiled program failed with those very values. When it does not fail, the
 answer is unknown and says that the prover is wrong. A rule that relies on what untested .NET code returns is refused

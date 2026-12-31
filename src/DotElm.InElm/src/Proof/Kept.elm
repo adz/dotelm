@@ -363,13 +363,38 @@ type alias Calls =
 
 
 callsIn : Calls -> List (List Rule) -> Frame -> Expr -> List (Asking Reply)
-callsIn calls taking frame ((Expr _ site form) as value) =
+callsIn calls =
+    overCalls
+        (\frame (Expr _ place form) arguments ->
+            case form of
+                Global name _ ->
+                    (Dict.get (typeName name) calls.requests
+                        |> Maybe.withDefault []
+                        |> List.map (askArgument calls.context calls.report frame arguments ( typeName name, place ))
+                    )
+                        ++ (calls.owed
+                                |> List.filter (.call >> (==) place)
+                                |> List.filterMap (askOwed calls frame arguments)
+                           )
+
+                _ ->
+                    []
+        )
+
+
+{-| What `ask` finds at each use of a name, with what it is given there and all that holds at that place.
+-}
+overCalls : (Frame -> Expr -> List Expr -> List found) -> List (List Rule) -> Frame -> Expr -> List found
+overCalls ask taking frame ((Expr _ site form) as value) =
     let
         walk =
-            callsIn calls
+            overCalls ask
 
         under guard =
             walk taking { frame | surround = frame.surround << guard }
+
+        used name arguments =
+            ask frame name arguments ++ List.concatMap (walk [] frame) arguments
     in
     case form of
         Lambda parameters body ->
@@ -402,20 +427,11 @@ callsIn calls taking frame ((Expr _ site form) as value) =
 
         _ ->
             case flatten value [] of
-                ( Expr _ place (Global name _), arguments ) ->
-                    let
-                        key =
-                            typeName name
-                    in
-                    (Dict.get key calls.requests
-                        |> Maybe.withDefault []
-                        |> List.map (askArgument calls.context calls.report frame arguments ( key, place ))
-                    )
-                        ++ (calls.owed
-                                |> List.filter (.call >> (==) place)
-                                |> List.filterMap (askOwed calls frame arguments)
-                           )
-                        ++ List.concatMap (walk [] frame) arguments
+                ( (Expr _ _ (Global _ _)) as name, arguments ) ->
+                    used name arguments
+
+                ( (Expr _ _ (Local _ _)) as name, arguments ) ->
+                    used name arguments
 
                 _ ->
                     List.concatMap (walk [] frame) (Core.children form)
@@ -1057,19 +1073,124 @@ function context frame input marks value =
 
         outputMarks =
             below Returned marks
+
+        -- What the function gives to a function that it is given is for this one to keep.
+        ( owed, given ) =
+            below Received marks |> List.partition (\mark -> mark.wanted && timesReceived mark > 0)
+
+        result =
+            push context
+                { frame
+                    | parameters = frame.parameters ++ [ parameter ]
+                    , received = ( parameter, given ) :: frame.received
+                    , next = frame.next + 1
+                }
+                outputMarks
+                (apply site value [ argument ])
     in
     if List.length outputMarks + List.length (below Received marks) /= List.length marks then
         Err ( site, "the rule cannot be followed through this function" )
 
+    else if List.isEmpty owed then
+        result
+
     else
-        push context
-            { frame
-                | parameters = frame.parameters ++ [ parameter ]
-                , received = ( parameter, below Received marks ) :: frame.received
-                , next = frame.next + 1
-            }
-            outputMarks
-            (apply site value [ argument ])
+        combine [ handingOn context { frame | remaining = frame.remaining - 1 } marks owed value, result ]
+
+
+{-| `owed` are the rules of what a function gives to its first argument, as `line` is in `\next -> next line`. Each
+call of that argument is asked for them.
+-}
+handingOn : Model.Context -> Frame -> List Mark -> List Mark -> Expr -> Result Problem (List Goal)
+handingOn context frame marks owed value =
+    let
+        ( Expr _ site head, applied ) =
+            flatten value []
+
+        lost =
+            Err ( site, "the proof cannot follow what this function gives to the function that it is given" )
+
+        receivedBy index parameter =
+            ( parameter
+            , List.range 1 index
+                |> List.foldl (\_ -> below Returned) marks
+                |> below Received
+                |> List.filter (\mark -> not (List.member mark owed))
+            )
+
+        atArgument index mark =
+            case mark.path of
+                Returned :: rest ->
+                    atArgument (index + 1) { mark | path = rest }
+
+                Received :: rest ->
+                    Just ( index, { mark | path = rest } )
+
+                _ ->
+                    Nothing
+
+        givenTo name place inside arguments ( index, mark ) =
+            case List.drop index arguments of
+                argument :: _ ->
+                    push context inside [ mark ] argument
+
+                [] ->
+                    Err ( place, "the proof cannot follow " ++ name ++ " when it is passed on" )
+    in
+    case head of
+        Lambda parameters body ->
+            let
+                bound =
+                    List.map2 (\parameter -> Binding parameter.local parameter.name []) parameters applied
+
+                left =
+                    List.drop (List.length applied) parameters
+
+                inside =
+                    withinLet site (Group False bound) frame
+
+                asked =
+                    List.filterMap (atArgument 0) owed
+
+                ask first within (Expr _ place form) arguments =
+                    case form of
+                        Local local _ ->
+                            if local == first.local then
+                                List.map (givenTo first.name place within arguments) asked
+
+                            else
+                                []
+
+                        _ ->
+                            []
+            in
+            case left of
+                first :: _ ->
+                    if List.length asked == List.length owed && List.length applied < List.length parameters then
+                        overCalls (ask first)
+                            []
+                            { inside | received = List.indexedMap receivedBy left ++ inside.received }
+                            (lambda site left body)
+                            |> combine
+
+                    else
+                        lost
+
+                [] ->
+                    lost
+
+        Global name types ->
+            case Dict.get (typeName name) context.definitions of
+                Just definition ->
+                    owed
+                        |> List.map (\mark -> { mark | path = Received :: mark.path })
+                        |> (\all -> global context frame all site applied types definition)
+
+                Nothing ->
+                    lost
+
+        _ ->
+            lost
 
 
 output : Model.Context -> Frame -> List Mark -> Expr -> Result Problem (List Goal)
@@ -1269,10 +1390,9 @@ global context frame marks site arguments types definition =
                 |> List.filterMap (pull definition.quantified kind)
                 |> List.filter isAskedHere
 
-        -- What comes from elsewhere, or through a function that a function is given, is not asked of an argument.
+        -- What comes from elsewhere is not asked of an argument.
         isAskedHere assignment =
-            List.all (\part -> spread part assignment |> List.all (\mark -> timesReceived mark <= 1)) taken
-                && (spread left assignment |> List.all (\mark -> modBy 2 (timesReceived mark) == 0))
+            spread left assignment |> List.all (\mark -> modBy 2 (timesReceived mark) == 0)
 
         all =
             assignments ++ List.concat (List.map2 more taken arguments)

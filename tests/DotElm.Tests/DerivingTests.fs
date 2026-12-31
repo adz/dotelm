@@ -92,6 +92,51 @@ let ``what a library writes has to keep the rules`` (body: string) isKept =
     Assert.NotEmpty found
     Assert.True((found |> List.forall (fun one -> one.Verdict = Checks.Verdict.Proved)) = isKept, Checks.text report)
 
+/// The same for a reader, which can be wrong in more ways.
+[<Theory>]
+[<InlineData("Decoder Line", "one |> Json.checked", true)>]
+[<InlineData("Decoder Line", "loose |> Json.checked", false)>]
+[<InlineData("Decoder Line", "Decode.map (\\\\count -> { name = \\\"\\\", count = count }) Decode.int", false)>]
+[<InlineData("Decoder Line", "Decode.map (\\\\line -> { line | count = 0 }) (Json.checked one)", false)>]
+[<InlineData("Decoder Line", "Decode.oneOf [ Json.checked one, Json.checked loose ]", false)>]
+[<InlineData("Decoder (List Line)", "Decode.list (Json.checked one)", true)>]
+[<InlineData("Decoder (List Line)", "Decode.list (Json.checked loose)", false)>]
+let ``a reader that a library writes has to keep the rules`` (kind: string) (body: string) isKept =
+    let made name test =
+        $"{name} : Decoder (Result String {{ name : String, count : Int }})\\n{name} =\\n    "
+        + "Decode.map2 (\\\\name count -> "
+        + $"if {test} then Ok {{ name = name, count = count }} else Err \\\"\\\") Decode.string Decode.int\\n\\n\\n"
+    let library =
+        "Ok \"import Json\\nimport Json.Decode as Decode exposing (Decoder)\\n\\n\\n"
+        + made "one" "count >= 1"
+        + made "loose" "count >= 0"
+        + $"read : {kind}\\nread =\\n    {body}\""
+        |> library
+    let report = Proofs.run [ library; source "Line" (lineWith "Library") ]
+    let found = report.Answers |> List.filter (fun answer -> answer.Property.Name.StartsWith "read/")
+    Assert.NotEmpty found
+    Assert.True((found |> List.forall (fun one -> one.Verdict = Checks.Verdict.Proved)) = isKept, Checks.text report)
+
+/// A type that is written out says nothing of the rule, so the place that needs the rule is refused.
+[<Fact>]
+let ``a reader without the name of the type is asked where it is used`` () =
+    let library =
+        "Ok \"import Json.Decode\\n\\n\\nread =\\n"
+        + "    Json.Decode.map (\\\\count -> { name = \\\"\\\", count = count }) Json.Decode.int\""
+        |> library
+    let main =
+        source
+            "Main"
+            ("module Main exposing (..)\n\nimport Json.Decode exposing (Decoder)\nimport Line\n\n\n"
+             + "lines : Decoder Line.Line\nlines =\n    Line.read\n")
+    let line = (lineWith "Library").Replace("exposing (Line)", "exposing (..)")
+    let report = Proofs.run [ library; source "Line" line; main ]
+    Assert.True(
+        report.Answers
+        |> List.exists (fun one -> one.Property.Name.StartsWith "lines/" && one.Verdict = Checks.Verdict.Refused),
+        Checks.text report
+    )
+
 let private shop =
     source
         "Shop"

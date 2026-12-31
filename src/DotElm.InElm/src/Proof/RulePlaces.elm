@@ -1,6 +1,7 @@
 module Proof.RulePlaces exposing
     ( Mark
     , Step(..)
+    , Taking
     , below
     , constructorFields
     , flatten
@@ -10,9 +11,12 @@ module Proof.RulePlaces exposing
     , payload
     , pieces
     , pull
+    , pullOf
     , sameMark
     , splitAt
     , spread
+    , spreadOf
+    , takingOf
     , timesReceived
     )
 
@@ -20,18 +24,33 @@ module Proof.RulePlaces exposing
 back and values that it receives, and for the second kind it is the caller that has to keep the rule.
 -}
 
-import Checked exposing (Rule(..), Type(..), VariableInfo)
+import Checked exposing (Rule(..), Type(..), TypeName, VariableInfo, typeName)
 import Core exposing (Expr(..), Form(..))
-import Dict
+import Dict exposing (Dict)
 import RecordRules
+import Set exposing (Set)
 
 
+{-| `Argument` is all that a value has to do with one argument of its type. `Taken` is only what the functions in it are
+given of that, and how often the way there goes into what a function is given.
+-}
 type Step
     = Argument Int
     | Field String
     | Item Int
     | Received
     | Returned
+    | Taken Int Int
+
+
+{-| For each type the arguments that a function in it is given, as `item` is in
+
+    type Codec item
+        = Codec (Decoder item) (item -> Value)
+
+-}
+type alias Taking =
+    Dict TypeName (Set ( Int, Int ))
 
 
 type alias Mark =
@@ -92,7 +111,14 @@ splitAt count kind =
 
 
 pull : List VariableInfo -> Type -> Mark -> Maybe ( Int, Mark )
-pull variables kind mark =
+pull =
+    pullOf Dict.empty
+
+
+{-| The variable that the way leads to, with what is left of the way.
+-}
+pullOf : Taking -> List VariableInfo -> Type -> Mark -> Maybe ( Int, Mark )
+pullOf taking variables kind mark =
     case kind of
         Variable id ->
             let
@@ -108,17 +134,24 @@ pull variables kind mark =
         _ ->
             case mark.path of
                 first :: rest ->
-                    pieces kind
+                    (pieces kind ++ taken taking kind)
                         |> List.filter (Tuple.first >> (==) first)
                         |> List.head
-                        |> Maybe.andThen (\( _, part ) -> pull variables part { mark | path = rest })
+                        |> Maybe.andThen (\( _, part ) -> pullOf taking variables part { mark | path = rest })
 
                 [] ->
                     Nothing
 
 
 spread : Type -> ( Int, Mark ) -> List Mark
-spread kind (( id, mark ) as assignment) =
+spread =
+    spreadOf Dict.empty
+
+
+{-| Every way to the variable.
+-}
+spreadOf : Taking -> Type -> ( Int, Mark ) -> List Mark
+spreadOf taking kind (( id, mark ) as assignment) =
     case kind of
         Variable found ->
             if found == id then
@@ -128,9 +161,88 @@ spread kind (( id, mark ) as assignment) =
                 []
 
         _ ->
-            pieces kind
+            (pieces kind ++ taken taking kind)
                 |> List.concatMap
-                    (\( step, part ) -> spread part assignment |> List.map (\sub -> { sub | path = step :: sub.path }))
+                    (\( step, part ) ->
+                        spreadOf taking part assignment |> List.map (\sub -> { sub | path = step :: sub.path })
+                    )
+
+
+taken : Taking -> Type -> List ( Step, Type )
+taken taking kind =
+    case kind of
+        Named name parts ->
+            let
+                ofPart ( index, times ) =
+                    List.drop index parts |> List.head |> Maybe.map (Tuple.pair (Taken index times))
+            in
+            Dict.get (typeName name) taking |> Maybe.withDefault Set.empty |> Set.toList |> List.filterMap ofPart
+
+        _ ->
+            []
+
+
+{-| Goes over the types until nothing new is found, as they can contain each other.
+-}
+takingOf : List Core.TypeDefinition -> Taking
+takingOf types =
+    let
+        again before =
+            let
+                after =
+                    types |> List.foldl (\one -> Dict.insert (typeName one.name) (inType before one)) before
+            in
+            if after == before then
+                after
+
+            else
+                again after
+
+        inType before { parameters, cases } =
+            let
+                index id =
+                    parameters
+                        |> List.indexedMap Tuple.pair
+                        |> List.filter (Tuple.second >> .id >> (==) id)
+                        |> List.map Tuple.first
+
+                found ( id, times ) =
+                    if times == 0 then
+                        []
+
+                    else
+                        List.map (\one -> ( one, times )) (index id)
+            in
+            cases
+                |> List.concatMap Tuple.second
+                |> List.concatMap (variablesIn before 0)
+                |> List.concatMap found
+                |> Set.fromList
+    in
+    again Dict.empty
+
+
+{-| Each variable, with how often the way to it goes into what a function is given. Above 3 only odd or even matters.
+-}
+variablesIn : Taking -> Int -> Type -> List ( Int, Int )
+variablesIn taking times kind =
+    case kind of
+        Variable id ->
+            [ ( id, times ) ]
+
+        _ ->
+            let
+                within ( step, part ) =
+                    variablesIn taking (few (times + received step)) part
+
+                few number =
+                    if number > 3 then
+                        few (number - 2)
+
+                    else
+                        number
+            in
+            List.concatMap within (pieces kind ++ taken taking kind)
 
 
 pieces : Type -> List ( Step, Type )
@@ -223,4 +335,17 @@ kindOf (Expr kind _ _) =
 -}
 timesReceived : Mark -> Int
 timesReceived mark =
-    mark.path |> List.filter ((==) Received) |> List.length
+    mark.path |> List.map received |> List.sum
+
+
+received : Step -> Int
+received step =
+    case step of
+        Received ->
+            1
+
+        Taken _ times ->
+            times
+
+        _ ->
+            0
