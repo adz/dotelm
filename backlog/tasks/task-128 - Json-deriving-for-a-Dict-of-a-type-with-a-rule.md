@@ -1,9 +1,12 @@
 ---
 id: TASK-128
 title: Json deriving for a Dict of a type with a rule
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-31T05:04:06Z'
+updated_date: '2026-12-31T06:02:57Z'
+field_updated_at:
+  status: '2026-12-31T06:02:57.866Z'
 labels:
   - json
   - prover
@@ -17,6 +20,9 @@ ordinal: 127000
 workflow_history:
   - at: '2026-12-31T05:04:06Z'
     status: To Do
+  - at: '2026-12-31T06:02:57Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
