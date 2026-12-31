@@ -5,9 +5,9 @@ status: To Do
 assignee:
   - X13
 created_date: '2026-12-31T09:25:39Z'
-updated_date: '2026-12-31T09:30:13Z'
+updated_date: '2026-12-31T09:40:49Z'
 field_updated_at:
-  content: '2026-12-31T09:30:13.250Z'
+  content: '2026-12-31T09:40:49.786Z'
 labels: []
 dependencies: []
 priority: medium
@@ -15,6 +15,8 @@ ordinal: 133000
 workflow_history:
   - at: '2026-12-31T09:25:40Z'
     status: To Do
+  - at: '2026-12-31T09:40:49Z'
+    checked: {ac: [1]}
 ---
 
 ## Description
@@ -25,7 +27,7 @@ The owner dislikes that Elm code has to be under src while the .NET code is else
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The owner has agreed to the layout
+- [x] #1 The owner has agreed to the layout
 - [ ] #2 The packages, the examples and the documents use it
 - [ ] #3 Every command follows source-directories of an application
 <!-- AC:END -->
@@ -62,4 +64,8 @@ Asked 2026-12-31T09:30:13Z
 > ```
 >
 > Without the line it is `src`, as in Elm. A library in Elm alone keeps `src`, so that Elm can use it. One with .NET code cannot be used by Elm anyway.
+
+Answered 2026-12-31T09:40:49Z
+
+> Yes (said on 31 Dec).
 <!-- SECTION:QUESTIONS:END -->
