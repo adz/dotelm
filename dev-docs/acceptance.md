@@ -28,7 +28,8 @@ While you work, use `mise run affected`. It builds, and runs only the tests that
 pass. `tools/Affected` reads the built assemblies, finds all the code that each test can reach, and leaves a test out only
 when none of that code changed, and none of the files that it could read. A comment, or a line that moved, affects only
 the tests that read source files. What passed is remembered in the shared Git folder, so another worktree with the same
-code does not repeat it.
+code does not repeat it. A test that needs `DOTELM_CORPUS` is left out and named where that setting is missing. `mise run
+check` still fails there.
 
 Tests that go through every Elm file of the repository, or of the corpus, look only at files they have not seen pass
 (`SeenBefore.fs`). Everything else that the answer depends on counts too, such as the grammar or the parser.

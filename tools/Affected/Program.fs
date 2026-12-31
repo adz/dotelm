@@ -4,6 +4,7 @@
 ///     affected why NAME   says what the tests with this in their name reach
 ///     affected passed     remembers that every test passes as it was at the last filter
 ///     affected passed F   the same for the tests that passed in F, the results of `dotnet test --logger trx`
+/// A test that needs a setting which this computer lacks can't pass here. It is left out, and `show` names it.
 /// The copies of this repository share what is remembered, as a test with the same fingerprint passes in each.
 module Affected.Program
 
@@ -43,6 +44,10 @@ let private isCode (path: string) =
 /// The compiler in Elm. Whatever uses it has to name its folder: here, or among the files of the installed tool.
 let private isInElm (path: string) = path.StartsWith "src/DotElm.InElm/"
 let private namesInElm (text: string) = text.Contains "DotElm.InElm" || text.Contains "native"
+
+/// Settings that only some computers have. A test that needs one says its name.
+let private settings = [ "DOTELM_CORPUS" ]
+let private isMissing (setting: string) = String.IsNullOrEmpty(Environment.GetEnvironmentVariable setting)
 
 let private isDocument (path: string) = path.EndsWith ".md" && not (path.Contains "/fixtures/")
 
@@ -96,7 +101,8 @@ let private tests () =
                     if reads ".fs" || reads ".cs" then sources.Value
                     if reads ".md" || reads "docs" || reads "README" then documents.Value
                 ],
-                found.Methods
+                found.Methods,
+                settings |> List.filter (fun setting -> isMissing setting && reads setting)
     ]
 
 let private git (arguments: string list) =
@@ -169,29 +175,33 @@ let private printFilter (affected: string list) (others: string list) =
     else printfn "%s" (named "!=" "&" others)
 
 let private run arguments =
-    let before, all = remembered (), tests ()
+    let before, found = remembered (), tests ()
+    let all, leftOut = found |> List.partition (fun (_, _, _, missing) -> missing.IsEmpty)
     let isAffected (name, now) =
         match before.TryGetValue name with
         | true, old -> not (Array.contains now old)
         | _ -> true
     let affected = [
-        for name, now, _ in all do
+        for name, now, _, _ in all do
             if isAffected (name, now) then name
     ]
     match arguments with
     | [| "show" |] ->
         printfn $"{affected.Length} of {all.Length} tests are affected."
+        for name, _, _, missing in leftOut do
+            let needed = String.concat " and " missing
+            printfn $"Left out: {name}. It needs the setting {needed}, which is missing here."
         0
     | [| "filter" |] ->
-        File.WriteAllText(running, JsonSerializer.Serialize(dict [ for name, now, _ in all -> name, now ]))
+        File.WriteAllText(running, JsonSerializer.Serialize(dict [ for name, now, _, _ in all -> name, now ]))
         let isLeft = Set.ofList affected
         printFilter affected [
-            for name, _, _ in all do
+            for name, _, _, _ in found do
                 if not (isLeft.Contains name) then name
         ]
         0
     | [| "why"; part: string |] ->
-        for name, now, methods in all do
+        for name, now, methods, _ in found do
             if name.Contains part then
                 let state = if isAffected (name, now) then "affected" else "same"
                 printfn $"{state}: {name}: reaches {methods} methods, {now.Substring(0, 12)}"
