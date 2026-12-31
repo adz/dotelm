@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - X13
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T08:54:27Z'
+updated_date: '2026-12-31T08:59:01Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T07:59:43.696Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T08:54:27.835Z'
+  content: '2026-12-31T08:59:01.583Z'
 labels:
   - language
   - native
@@ -143,4 +143,28 @@ Asked 2026-12-31T08:54:27Z
 > ```
 >
 > One line for each platform that the function supports. The compiler takes the line of the platform it builds for. A program that uses a function without such a line is refused, and the error names the function and the platform. Every foreign name comes from an import. .NET is built first, and C later.
+
+### Q6
+
+Asked 2026-12-31T08:59:01Z
+
+> This replaces question 5: the word for the platform stands in the function, and an import is only for short names. Is this how foreign functions should look? Recommended: yes.
+>
+> ```elm
+> import dotnet System.IO.File as File
+>
+>
+> squareRoot : Float -> Float
+> squareRoot =
+>     pure
+>     dotnet System.Math.Sqrt
+>     native sqrt
+>
+>
+> exists : String -> Task DotnetError Bool
+> exists =
+>     dotnet File.Exists
+> ```
+>
+> `dotnet` and `native` take the place of `foreign`, one line for each platform. They have a meaning only there, below the `=` in a library, and stay ordinary names elsewhere. How `native` names a header is decided when C is built.
 <!-- SECTION:QUESTIONS:END -->
