@@ -4,9 +4,9 @@ title: Endless recursion in one request makes every other request wait
 status: To Do
 assignee: []
 created_date: '2026-12-30T22:42:00Z'
-updated_date: '2026-12-30T23:54:02Z'
+updated_date: '2026-12-31T00:07:03Z'
 field_updated_at:
-  content: '2026-12-30T23:54:02.757Z'
+  content: '2026-12-31T00:07:03.928Z'
 labels:
   - runtime
 dependencies: []
@@ -50,4 +50,12 @@ Memory grows by about 125 MB with every fault and hardly goes back, so this woul
 
 - A lower limit for requests of a web server than for other programs.
 - Memory and a stack for each request in native programs, see TASK-54.
+
+**A lower limit does not solve it either** (31 Dec, one run each). The limit stays at two further stacks, about 100,000 calls.
+
+| Further stacks, .NET | Requests a second | Slowest answer |
+|---|---|---|
+| 2, as now | 454 | 327 ms |
+| 1 | 562 | 325 ms |
+| None | 1,514 | 174 ms |
 <!-- SECTION:NOTES:END -->
