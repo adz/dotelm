@@ -1,15 +1,16 @@
 ---
 id: TASK-9
 title: foreign for one function from .NET or C
-status: To Do
+status: In Progress
 assignee:
   - X13
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T07:59:43Z'
+updated_date: '2026-12-31T08:43:51Z'
 field_updated_at:
+  assignee: '2026-12-31T07:59:43.696Z'
   labels: '2026-12-29T12:41:37.725Z'
   content: '2026-12-31T03:17:33.661Z'
-  assignee: '2026-12-31T07:59:43.696Z'
+  status: '2026-12-31T08:43:51.569Z'
 labels:
   - language
   - native
@@ -24,6 +25,9 @@ workflow_history:
     status: To Do
   - at: '2026-12-29T12:41:37Z'
     checked: {ac: [1]}
+  - at: '2026-12-31T08:43:51Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
