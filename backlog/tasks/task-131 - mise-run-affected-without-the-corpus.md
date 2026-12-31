@@ -1,13 +1,14 @@
 ---
 id: TASK-131
 title: mise run affected without the corpus
-status: To Do
+status: In Progress
 assignee:
   - Duo
 created_date: '2026-12-31T05:04:06Z'
-updated_date: '2026-12-31T07:59:48Z'
+updated_date: '2026-12-31T08:08:38Z'
 field_updated_at:
   assignee: '2026-12-31T07:59:48.207Z'
+  status: '2026-12-31T08:08:38.517Z'
 labels: []
 milestone: m-9
 dependencies: []
@@ -16,6 +17,9 @@ ordinal: 130000
 workflow_history:
   - at: '2026-12-31T05:04:06Z'
     status: To Do
+  - at: '2026-12-31T08:08:38Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
