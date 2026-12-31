@@ -3,12 +3,14 @@ module Proof.Kept exposing (add)
 {-| A payload promise is about normal results, not about whether running the value can fault or finish.
 -}
 
-import Checked exposing (Rule(..), Signature, Type(..), TypeName, VariableInfo, typeName)
+import Checked exposing (GlobalName, Rule(..), Signature, Type(..), TypeName, VariableInfo, typeName)
 import Core exposing (Binding(..), Branch(..), Definition, Expr(..), Form(..), Group(..), Parameter)
 import Dict exposing (Dict)
 import Inlining
 import Proof.Asking as Asking exposing (Asking)
 import Proof.CallbackInputs as CallbackInputs
+import Proof.Explained as Explained
+import Proof.Faultless as Faultless
 import Proof.Handed as Handed
 import Proof.Inputs as Inputs
 import Proof.Model as Model exposing (Answer, Modules, Outcome(..), Verdict(..))
@@ -25,17 +27,21 @@ import Proof.RulePlaces
         , marksOf
         , payload
         , pieces
+        , placesOf
         , pull
+        , pullOf
         , sameMark
         , splitAt
         , spread
+        , spreadOf
         , timesReceived
         )
 import Proof.Solver as Solver
+import Proof.Tested as Tested
 import Proof.Wording as Wording
 import RecordRules
 import Set exposing (Set)
-import Syntax exposing (ConditionKind(..))
+import Syntax exposing (ConditionKind(..), Range(..))
 import Types
 
 
@@ -52,7 +58,38 @@ type alias Frame =
     , known : Handed.Known
     , next : Int
     , remaining : Int
+    , way : Way
+    , origins : Dict Int Origin
+
+    -- What the value goes to when it is an argument itself.
+    , goesTo : Maybe HandedOver
     }
+
+
+{-| How far a rule is followed back. `Near` stops at a value that z3 can be asked about, and that knows all that holds
+around it. Not much is known of what comes out of `Json.read`, so `Far` goes on to where the value was made, through
+the calls and the patterns that it came through. It leaves out what the matches on the way say. `FarWith` also counts on
+the same rule for what a pattern took out, and asks for that where that was made.
+-}
+type Way
+    = Near
+    | Far
+    | FarWith
+
+
+{-| Where the value of a name comes from: a pattern took it out of another value, or a function such as `List.map` gives
+it to a function among its arguments, as that one's argument with this number.
+-}
+type Origin
+    = TakenOut Expr Core.Place
+    | GivenBy HandedOver Int
+
+
+{-| The argument with this number of a call. In `List.map (first >> second)` what `first` gets comes from the list, so
+the call can go to another one in turn.
+-}
+type HandedOver
+    = HandedOver GlobalName (List Expr) Int (Maybe HandedOver)
 
 
 {-| The rules of what the function gives that are proved, by the names that `RecordRules` gives them.
@@ -128,8 +165,19 @@ add world modules opened ordinary =
 
             known =
                 Handed.knownOf modules
+
+            again =
+                lookAgain
+                    { opened = opened
+                    , context = context
+                    , texts = texts
+                    , known = known
+                    , shown = withoutFaults ordinary
+                    }
+                    promises
+                    modules
         in
-        modules
+        [ modules
             |> Dict.values
             |> List.concatMap
                 (\owner ->
@@ -138,7 +186,323 @@ add world modules opened ordinary =
                         |> List.filterMap (checkDefinition opened context texts promises known arguments owner)
                 )
             |> Asking.all
-            |> Asking.map (List.concat >> List.append ordinary >> List.sortBy (.property >> typeName))
+            |> Asking.map List.concat
+        , ordinary
+            |> List.map again
+            |> Asking.all
+        ]
+            |> Asking.all
+            |> Asking.map (List.concat >> List.sortBy (.property >> typeName))
+
+
+{-| Functions with a rule for the result. When that is proved, they never fault.
+-}
+withoutFaults : List Answer -> Set TypeName
+withoutFaults answers =
+    let
+        aboutResult { property, verdict } =
+            case String.split "/ensures" property.name of
+                [ name, _ ] ->
+                    Just ( typeName { property | name = name }, verdict )
+
+                _ ->
+                    Nothing
+
+        named isWanted =
+            List.filterMap aboutResult answers
+                |> List.filter (Tuple.second >> isWanted)
+                |> List.map Tuple.first
+                |> Set.fromList
+    in
+    Set.diff (named ((==) Proved)) (named ((/=) Proved))
+
+
+{-| An open rule that is there because a signature names a type with an invariant. The proof could not follow the value,
+as it is with what comes out of `Json.read`: nothing is known of the text. The rule can still be followed back to where
+the value was made. That says nothing about faults, so for a result those are looked at apart.
+-}
+lookAgain :
+    { opened : Definition -> Asking Bool
+    , context : Model.Context
+    , texts : Dict TypeName String
+    , known : Handed.Known
+    , shown : Set TypeName
+    }
+    -> Promises
+    -> Modules
+    -> Answer
+    -> Asking Answer
+lookAgain { opened, context, texts, known, shown } promises modules open =
+    let
+        ownerName =
+            open.property.name |> String.split "/" |> List.head |> Maybe.withDefault ""
+
+        property =
+            open.property
+
+        about =
+            { property | name = ownerName }
+
+        isCall =
+            String.startsWith (ownerName ++ "/requires") open.property.name
+
+        -- What a function such as `List.map2` gives to a function is any value for a test, also one that never comes.
+        isOpen =
+            open.verdict == Unknown || open.verdict == Refuted && isCall
+
+        isAsked { isFromName, number } =
+            isFromName && ownerName ++ "/ensures" ++ String.fromInt number == open.property.name
+
+        followedIn owner definition =
+            let
+                signature =
+                    Dict.get (typeName about) owner.signatures |> Maybe.withDefault { takes = [], gives = [] }
+
+                again =
+                    { open = open
+                    , context = context
+                    , modules = modules
+                    , definition = definition
+                    , signature = signature
+                    , frame = startFrame context texts promises known signature definition
+                    , placeOf = Model.placeOf owner >> .range
+                    , answered =
+                        \subject wording mark result ->
+                            result
+                                |> Result.mapError (\( place, detail ) -> CouldNotCheck place detail)
+                                |> (words context texts subject wording mark
+                                        |> answer opened context texts owner definition
+                                   )
+                    }
+            in
+            case List.filter isAsked (conditionsOf modules about Ensures) of
+                { text } :: _ ->
+                    case Faultless.reasonAgainst context shown definition of
+                        Nothing ->
+                            resultAgain again text
+
+                        Just reason ->
+                            Asking.answered [] |> toldAgain again (\_ -> reason) |> Asking.map (\_ -> open)
+
+                [] ->
+                    if isCall then
+                        callAgain again
+
+                    else
+                        Asking.answered open
+    in
+    if isOpen then
+        Maybe.map2 followedIn
+            (Dict.get ( about.home.package, about.home.name ) modules)
+            (Dict.get (typeName about) context.definitions)
+            |> Maybe.withDefault (Asking.answered open)
+
+    else
+        Asking.answered open
+
+
+type alias Again =
+    { open : Answer
+    , context : Model.Context
+    , modules : Modules
+    , definition : Definition
+    , signature : Signature
+    , frame : Frame
+    , placeOf : Int -> Range
+    , answered : Type -> String -> Mark -> Result Problem (List Goal) -> Asking Reply
+    }
+
+
+conditionsOf : Modules -> GlobalName -> ConditionKind -> List Core.Condition
+conditionsOf modules name kind =
+    Dict.get ( name.home.package, name.home.name ) modules
+        |> Maybe.map .conditions
+        |> Maybe.withDefault []
+        |> List.filter (\condition -> typeName condition.function == typeName name && condition.kind == kind)
+
+
+{-| The first way that shows it is enough. Each way gives one reply for everything that has to hold.
+-}
+firstProof : Again -> List (() -> List (Asking Reply)) -> Asking Answer
+firstProof ({ open } as again) ways =
+    let
+        isProved reply =
+            reply.answer.verdict == Proved
+
+        told replies =
+            case ( List.filter (not << isProved) replies, replies ) of
+                ( found :: _, _ ) ->
+                    found.answer.found
+
+                ( [], [] ) ->
+                    "it has no such value"
+
+                _ ->
+                    proved
+
+        proved =
+            "proved"
+
+        settled proof =
+            { open
+                | verdict = Proved
+                , code = "Q001"
+                , expected = proof.expected
+                , found = proof.found
+                , hint = proof.hint
+                , reason = Nothing
+                , bound = Nothing
+            }
+
+        next others replies =
+            case ( List.all isProved replies, replies ) of
+                ( True, reply :: _ ) ->
+                    Asking.answered (settled reply.answer)
+
+                _ ->
+                    firstProof again others
+    in
+    case ways of
+        [] ->
+            Asking.answered open
+
+        way :: others ->
+            (if open.verdict == Refuted then
+                -- What it was found false for says more than a way that did not help.
+                Asking.all (way ())
+                    |> Asking.andThen
+                        (\replies ->
+                            if told replies == proved then
+                                Asking.answered replies |> toldAgain again told
+
+                            else
+                                Asking.answered replies
+                        )
+
+             else
+                Asking.all (way ()) |> toldAgain again told
+            )
+                |> Asking.andThen (next others)
+
+
+toldAgain : Again -> (List Reply -> String) -> Asking (List Reply) -> Asking (List Reply)
+toldAgain { open, context, definition } =
+    Explained.attempt context.explaining
+        context.definitions
+        -- The rule itself is told with the ways that were tried before.
+        { definition | name = open.property, body = truth (siteOf definition.body) }
+        "following the value back to where it is made"
+
+
+{-| `text` says which rule of the result is open.
+-}
+resultAgain : Again -> String -> Asking Answer
+resultAgain ({ definition, signature, frame } as again) text =
+    let
+        count =
+            List.length signature.takes
+
+        subject =
+            splitAt count (kindOf definition.body) |> Tuple.second
+
+        marks =
+            List.concatMap (marksAt []) signature.gives
+
+        assumed =
+            List.map (\mark -> { mark | wanted = False }) (marksOf signature.takes)
+
+        isMeant rule number =
+            let
+                label =
+                    RecordRules.meant "result" rule
+            in
+            label.name number ++ " of " ++ label.place == text
+
+        asked rule =
+            List.range 1 (RecordRules.meant "" rule).count |> List.filter (isMeant rule) |> List.map (payload [] rule)
+
+        follow way mark =
+            marks
+                |> List.map
+                    (\other ->
+                        { other | path = List.repeat count Returned ++ other.path, wanted = sameMark mark other }
+                    )
+                |> (\wanted -> push again.context { frame | way = way } (wanted ++ assumed) definition.body)
+                |> again.answered subject text mark
+    in
+    [ Near, Far, FarWith ]
+        |> List.map (\way _ -> List.concatMap asked signature.gives |> List.map (follow way))
+        |> firstProof again
+
+
+{-| What a call asks of its arguments, where each condition is one that a signature names.
+-}
+callAgain : Again -> Asking Answer
+callAgain ({ open, definition, signature, frame } as again) =
+    let
+        -- The answer stands at the call, which can be a long one: `lines |> List.map amount`. So each use of the
+        -- function in there has to be proved.
+        isInside place =
+            let
+                (Range start _ _ end _ _) =
+                    again.placeOf place
+
+                (Range askedStart _ _ askedEnd _ _) =
+                    open.place.range
+            in
+            askedStart <= start && end <= askedEnd
+
+        isMeant name place =
+            String.endsWith (" of " ++ String.join "." (name.home.name ++ [ name.name ])) open.property.name
+                && isInside place
+                && List.all .isFromName (conditionsOf again.modules name Requires)
+
+        rulesOf ((Expr _ place form) as used) =
+            case form of
+                Global name _ ->
+                    if isMeant name place then
+                        Dict.get ( name.home.package, name.home.name ) again.modules
+                            |> Maybe.andThen (.signatures >> Dict.get (typeName name))
+                            |> Maybe.map (.takes >> List.map (List.concatMap (marksAt [])))
+                            |> Maybe.withDefault []
+                            |> List.map2 Tuple.pair (Tuple.first (splitAt 255 (kindOf used)))
+
+                    else
+                        []
+
+                _ ->
+                    []
+
+        ask inside used arguments =
+            rulesOf used
+                |> List.indexedMap (askEach inside arguments)
+                |> List.concat
+
+        askEach inside arguments index ( subject, marks ) =
+            let
+                found mark =
+                    case ( List.drop index arguments, inside.goesTo ) of
+                        ( argument :: _, _ ) ->
+                            push again.context inside [ mark ] argument
+
+                        ( [], Just handed ) ->
+                            givenThrough again.context inside handed (givenAt (index - List.length arguments) mark)
+
+                        ( [], Nothing ) ->
+                            Err ( siteOf definition.body, "not every argument is given here" )
+            in
+            List.map (\mark -> found mark |> again.answered subject open.property.name mark) marks
+    in
+    [ Far, FarWith ]
+        |> List.map (\way _ -> overCalls ask signature.takes { frame | way = way } definition.body)
+        |> firstProof again
+
+
+{-| The rule for what a function is given as its argument with this number.
+-}
+givenAt : Int -> Mark -> Mark
+givenAt index mark =
+    { mark | path = List.repeat index Returned ++ Received :: mark.path }
 
 
 checkDefinition :
@@ -170,10 +534,32 @@ checkDefinition opened context texts promises known arguments owner definition =
                 []
 
             else
-                callsIn { context = context, texts = texts, report = report, requests = arguments, owed = owed }
-                    signature.takes
-                    frame
-                    definition.body
+                List.map2 orElse (callsOn Near) (callsOn Far)
+
+        callsOn way =
+            callsIn { context = context, texts = texts, report = report, requests = arguments, owed = owed }
+                signature.takes
+                { frame | way = way }
+                definition.body
+
+        -- What is given can be proved by where it comes from.
+        orElse near far =
+            near
+                |> Asking.andThen
+                    (\reply ->
+                        if reply.answer.verdict == Proved then
+                            Asking.answered reply
+
+                        else
+                            far |> Asking.map (better reply)
+                    )
+
+        better reply other =
+            if other.answer.verdict == Proved then
+                other
+
+            else
+                reply
     in
     case dutiesFor context texts report signature definition frame ++ calls ++ List.map (loose report) lost of
         [] ->
@@ -295,6 +681,9 @@ startFrame context texts promises known signature definition =
     , active = Dict.singleton (typeName definition.name) shown
     , next = Inlining.highest definition.body 0 + 1
     , remaining = 64
+    , way = Near
+    , origins = Dict.empty
+    , goesTo = Nothing
     }
 
 
@@ -418,8 +807,11 @@ callsIn calls =
 {-| What `ask` finds at each use of a name, with what it is given there and all that holds at that place.
 -}
 overCalls : (Frame -> Expr -> List Expr -> List found) -> List (List Rule) -> Frame -> Expr -> List found
-overCalls ask taking frame ((Expr _ site form) as value) =
+overCalls ask taking around ((Expr _ site form) as value) =
     let
+        frame =
+            { around | goesTo = Nothing }
+
         walk =
             overCalls ask
 
@@ -427,7 +819,30 @@ overCalls ask taking frame ((Expr _ site form) as value) =
             walk taking { frame | surround = frame.surround << guard }
 
         used name arguments =
-            ask frame name arguments ++ List.concatMap (walk [] frame) arguments
+            ask { frame | goesTo = around.goesTo } name arguments
+                ++ List.concat (List.indexedMap (walkArgument name arguments) arguments)
+
+        walkArgument (Expr _ _ head) arguments index argument =
+            case ( frame.way == Near, head, argument ) of
+                ( False, Global name _, Expr _ _ argumentForm ) ->
+                    let
+                        handed =
+                            HandedOver name arguments index around.goesTo
+
+                        origins =
+                            case argumentForm of
+                                Lambda parameters _ ->
+                                    List.indexedMap (\number { local } -> ( local, GivenBy handed number )) parameters
+
+                                _ ->
+                                    []
+                    in
+                    walk []
+                        { frame | goesTo = Just handed, origins = Dict.union (Dict.fromList origins) frame.origins }
+                        argument
+
+                _ ->
+                    walk [] frame argument
     in
     case form of
         Lambda parameters body ->
@@ -446,8 +861,8 @@ overCalls ask taking frame ((Expr _ site form) as value) =
 
         Match subject tree branches ->
             let
-                branch index (Branch _ body) =
-                    under (\check -> boolean site (Match subject tree (checkedBranches site index check branches))) body
+                branch index ((Branch _ body) as chosen) =
+                    walk taking (inBranch site subject tree branches index chosen frame) body
             in
             walk [] frame subject ++ List.concat (List.indexedMap branch branches)
 
@@ -974,56 +1389,65 @@ solve opened context definition { parameters, site, check, mark } =
                             finding
                     )
     in
-    case Inputs.make context.types (List.map .kind named) of
-        Ok plan ->
-            if plan.isBounded then
-                openedOr (Just (SmallInputs site))
+    if Tested.holds context check then
+        Asking.answered Nothing
+            |> Explained.attempt context.explaining
+                context.definitions
+                question
+                "finding the same test on the way there"
+                (\_ -> "proved")
 
-            else
-                Solver.solve { milliseconds = 2000, asksTwice = True } context question plan
-                    |> Asking.map
-                        (\outcome ->
-                            case outcome of
-                                Valid ->
-                                    Nothing
+    else
+        case Inputs.make context.types (List.map .kind named) of
+            Ok plan ->
+                if plan.isBounded then
+                    openedOr (Just (SmallInputs site))
 
-                                Counterexample values _ ->
-                                    let
-                                        given parameter shape =
-                                            if parameter.name == "_" then
-                                                Nothing
+                else
+                    Solver.solve { milliseconds = 2000, asksTwice = True } context question plan
+                        |> Asking.map
+                            (\outcome ->
+                                case outcome of
+                                    Valid ->
+                                        Nothing
 
-                                            else
-                                                let
-                                                    givenValue =
-                                                        Inputs.show { plan | arguments = [ shape ] } values
-                                                in
-                                                Just (parameter.name ++ " = " ++ givenValue)
+                                    Counterexample values _ ->
+                                        let
+                                            given parameter shape =
+                                                if parameter.name == "_" then
+                                                    Nothing
 
-                                        witness =
-                                            case List.map2 given named plan.arguments |> List.filterMap identity of
-                                                [] ->
-                                                    ""
+                                                else
+                                                    let
+                                                        givenValue =
+                                                            Inputs.show { plan | arguments = [ shape ] } values
+                                                    in
+                                                    Just (parameter.name ++ " = " ++ givenValue)
 
-                                                shown ->
-                                                    ", for example with " ++ String.join ", " shown
-                                    in
-                                    Just (PossibleFailure site mark witness)
+                                            witness =
+                                                case List.map2 given named plan.arguments |> List.filterMap identity of
+                                                    [] ->
+                                                        ""
 
-                                Doubtful _ _ _ reason ->
-                                    unknown (Wording.reasonText reason)
+                                                    shown ->
+                                                        ", for example with " ++ String.join ", " shown
+                                        in
+                                        Just (PossibleFailure site mark witness)
 
-                                Incomplete _ _ reason ->
-                                    case reason of
-                                        Model.FunctionModelUnconfirmed ->
-                                            unknown "the rule cannot be followed through this function"
+                                    Doubtful _ _ _ reason ->
+                                        unknown (Wording.reasonText reason)
 
-                                        _ ->
-                                            unknown (Wording.reasonText reason)
-                        )
+                                    Incomplete _ _ reason ->
+                                        case reason of
+                                            Model.FunctionModelUnconfirmed ->
+                                                unknown "the rule cannot be followed through this function"
 
-        Err reason ->
-            openedOr (unknown reason)
+                                            _ ->
+                                                unknown (Wording.reasonText reason)
+                            )
+
+            Err reason ->
+                openedOr (unknown reason)
 
 
 locals : Expr -> Set Int
@@ -1061,10 +1485,8 @@ push context frame marks ((Expr kind site form) as value) =
 
             Match subject tree branches ->
                 let
-                    branch selected (Branch _ body) =
-                        under
-                            (\check -> boolean site (Match subject tree (checkedBranches site selected check branches)))
-                            body
+                    branch selected ((Branch _ body) as chosen) =
+                        push context (inBranch site subject tree branches selected chosen next) marks body
                 in
                 List.indexedMap branch branches |> combine
 
@@ -1078,6 +1500,25 @@ push context frame marks ((Expr kind site form) as value) =
 
                     _ ->
                         output context next marks value
+
+
+inBranch : Int -> Expr -> Core.Tree -> List Branch -> Int -> Branch -> Frame -> Frame
+inBranch site subject tree branches selected (Branch parameters _) frame =
+    let
+        guard check =
+            boolean site (Match subject tree (checkedBranches site selected check branches))
+
+        places =
+            List.map2 (\{ local } place -> ( local, TakenOut subject place )) parameters (placesOf selected tree)
+    in
+    if frame.way == Near then
+        { frame | surround = frame.surround << guard }
+
+    else
+        { frame
+            | parameters = frame.parameters ++ parameters
+            , origins = Dict.union (Dict.fromList places) frame.origins
+        }
 
 
 withinLet : Int -> Group -> Frame -> Frame
@@ -1310,7 +1751,18 @@ output context frame marks ((Expr _ _ form) as value) =
                         called context frame relevant value (leaf relevant)
 
         canBeAsked mark =
-            keeping context value mark frame.next /= Nothing
+            frame.way == Near && keeping context value mark frame.next /= Nothing
+
+        isCall =
+            case flatten value [] of
+                ( Expr _ _ (Global _ _), _ ) ->
+                    frame.way /= Near
+
+                ( Expr _ _ (Lambda _ _), _ ) ->
+                    frame.way /= Near
+
+                _ ->
+                    False
 
         inPlace pending =
             let
@@ -1334,9 +1786,15 @@ output context frame marks ((Expr _ _ form) as value) =
         follow pending =
             case form of
                 Local local [] ->
-                    Dict.get local frame.bindings
-                        |> Maybe.map (push context frame pending)
-                        |> Maybe.withDefault (leaf pending)
+                    case ( Dict.get local frame.bindings, Dict.get local frame.origins ) of
+                        ( Just bound, _ ) ->
+                            push context frame pending bound
+
+                        ( Nothing, Just origin ) ->
+                            pending |> List.filter (not << isGiven frame local) |> fromOrigin context frame local origin
+
+                        _ ->
+                            leaf pending
 
                 Part target (Core.Label label) ->
                     ofTarget target (Field label) pending
@@ -1346,8 +1804,9 @@ output context frame marks ((Expr _ _ form) as value) =
 
                 Core.Update target fields ->
                     let
+                        -- A rule of the whole record is another one after the change.
                         ( here, hidden ) =
-                            List.partition canBeAsked pending
+                            List.partition (\mark -> List.isEmpty mark.path || canBeAsked mark) pending
 
                         isLeft { path } =
                             not (List.any (\( label, _ ) -> List.head path == Just (Field label)) fields)
@@ -1359,13 +1818,89 @@ output context frame marks ((Expr _ _ form) as value) =
                         ]
 
                 _ ->
-                    inPlace pending
+                    if isCall then
+                        called context frame pending value (leaf pending)
+
+                    else
+                        inPlace pending
     in
     promising context frame marks value follow
 
 
 type alias Follow =
     List Mark -> Result Problem (List Goal)
+
+
+{-| What a name has to keep is asked of what its value comes from.
+-}
+fromOrigin : Model.Context -> Frame -> Int -> Origin -> List Mark -> Result Problem (List Goal)
+fromOrigin context before local origin marks =
+    let
+        -- What a fold gives on can come from itself. It is not followed round and round.
+        frame =
+            { before | origins = Dict.remove local before.origins }
+    in
+    case origin of
+        TakenOut subject place ->
+            let
+                lifted =
+                    List.filterMap (atPlace context place) marks
+            in
+            if List.length lifted == List.length marks then
+                push context frame lifted subject
+
+            else
+                Err ( siteOf subject, "the proof cannot follow this rule through a case of the type" )
+
+        GivenBy handed parameter ->
+            marks |> List.map (givenAt parameter >> givenThrough context frame handed) |> combine
+
+
+atPlace : Model.Context -> Core.Place -> Mark -> Maybe Mark
+atPlace context place mark =
+    let
+        within step =
+            { mark | path = step :: mark.path }
+
+        ofVariable parameters ( variable, left ) =
+            parameters
+                |> List.indexedMap (\index { id } -> ( id, index ))
+                |> List.filter (Tuple.first >> (==) variable)
+                |> List.head
+                |> Maybe.map (\( _, index ) -> { left | path = Argument index :: left.path })
+    in
+    case place of
+        Core.SubjectPlace ->
+            Just mark
+
+        Core.PartPlace inner step _ ->
+            (case step of
+                Core.Label label ->
+                    Just (within (Field label))
+
+                Core.Item index ->
+                    Just (within (Item index))
+
+                Core.Head ->
+                    Just (within (Argument 0))
+
+                -- The rest has the items of the whole.
+                Core.Tail ->
+                    Just mark
+
+                Core.Argument { owner, index } field ->
+                    Dict.get (typeName owner) context.types
+                        |> Maybe.andThen
+                            (\kind ->
+                                kind.cases
+                                    |> List.drop index
+                                    |> List.head
+                                    |> Maybe.andThen (Tuple.second >> List.drop field >> List.head)
+                                    |> Maybe.andThen (\part -> pull kind.parameters part mark)
+                                    |> Maybe.andThen (ofVariable kind.parameters)
+                            )
+            )
+                |> Maybe.andThen (atPlace context inner)
 
 
 promising : Model.Context -> Frame -> List Mark -> Expr -> Follow -> Result Problem (List Goal)
@@ -1508,33 +2043,18 @@ global context frame marks site arguments types definition =
         assignments =
             List.filterMap (pull definition.quantified left) marks
 
-        requirements kind =
-            List.concatMap (spread kind) assignments
-
-        more kind argument =
-            CallbackInputs.needed context frame.known argument (requirements kind)
-                |> List.filterMap (pull definition.quantified kind)
-                |> List.filter isAskedHere
-
         -- What comes from elsewhere is not asked of an argument.
         isAskedHere assignment =
             spread left assignment |> List.all (\mark -> modBy 2 (timesReceived mark) == 0)
-
-        all =
-            assignments ++ List.concat (List.map2 more taken arguments)
 
         key =
             typeName definition.name
     in
     if List.length assignments == List.length marks && List.length taken == List.length arguments then
-        audit context site [ definition.body ] Set.empty 512
-            |> Result.andThen
-                (\_ ->
-                    taken
-                        |> List.map (\part -> List.concatMap (spread part) all)
-                        |> List.map2 (\argument relevant -> push context frame relevant argument) arguments
-                        |> combine
-                )
+        alsoNeeded context frame arguments definition assignments
+            |> List.filter isAskedHere
+            |> List.append assignments
+            |> alikeForAll context frame site arguments definition
 
     else
         case Dict.get key frame.active of
@@ -1560,6 +2080,104 @@ global context frame marks site arguments types definition =
                 in
                 apply site body arguments
                     |> push context { frame | next = next, active = Dict.insert key shown frame.active } marks
+
+
+{-| A function such as `List.map` works for every type, so it can only give on what it was given. Each argument is asked
+for the rules of the values with these types.
+-}
+alikeForAll :
+    Model.Context
+    -> Frame
+    -> Int
+    -> List Expr
+    -> Definition
+    -> List ( Int, Mark )
+    -> Result Problem (List Goal)
+alikeForAll context frame site arguments definition assignments =
+    audit context site [ definition.body ] Set.empty 512
+        |> Result.andThen
+            (\_ ->
+                splitAt (List.length arguments) (kindOf definition.body)
+                    |> Tuple.first
+                    |> List.map (\part -> List.concatMap (spread part) assignments)
+                    |> List.map2 (\argument relevant -> push context frame relevant argument) arguments
+                    |> combine
+            )
+
+
+{-| To give what these ask, a function among the arguments can need more of what it is given.
+-}
+alsoNeeded : Model.Context -> Frame -> List Expr -> Definition -> List ( Int, Mark ) -> List ( Int, Mark )
+alsoNeeded context frame arguments definition assignments =
+    let
+        more kind argument =
+            CallbackInputs.needed context frame.known argument (List.concatMap (spread kind) assignments)
+                |> List.filterMap (pull definition.quantified kind)
+    in
+    List.map2 more (splitAt (List.length arguments) (kindOf definition.body) |> Tuple.first) arguments |> List.concat
+
+
+{-| The places where a function that is `left` takes such a value itself, or something with a type of its own that hides
+such a function, as a codec does.
+-}
+fromElsewhere : Frame -> Type -> ( Int, Mark ) -> List Mark
+fromElsewhere frame left assignment =
+    spreadOf frame.known.taking left assignment |> List.filter (\mark -> modBy 2 (timesReceived mark) == 1)
+
+
+{-| What a function such as `List.map` gives to one of its arguments can only come from what it was given itself, and
+that is asked for the rule. What it is not given in this call comes from where the call goes to.
+-}
+givenThrough : Model.Context -> Frame -> HandedOver -> Mark -> Result Problem (List Goal)
+givenThrough context frame (HandedOver name arguments index goesTo) mark =
+    case Dict.get (typeName name) context.definitions of
+        Nothing ->
+            Err ( 0, "no definition of " ++ name.name )
+
+        Just definition ->
+            let
+                site =
+                    arguments |> List.head |> Maybe.map siteOf |> Maybe.withDefault 0
+
+                ( taken, left ) =
+                    splitAt (List.length arguments) (kindOf definition.body)
+
+                -- Without a call around it nobody says what comes from there.
+                isFollowed assignment =
+                    goesTo /= Nothing || List.isEmpty (fromElsewhere frame left assignment)
+
+                through (( _, { path } ) as assignment) =
+                    let
+                        all =
+                            alsoNeeded context frame arguments definition [ assignment ]
+                                |> List.filter isFollowed
+                                |> (::) assignment
+
+                        around next =
+                            List.concatMap (fromElsewhere frame left) all |> List.map (givenThrough context frame next)
+                    in
+                    if List.length taken /= List.length arguments then
+                        Err ( site, "this function gives a function" )
+
+                    else if Handed.isProgram left then
+                        Err ( site, "a program is given its flags from outside" )
+
+                    else if timesReceived { mark | path = path } /= 0 then
+                        Err ( site, "the function itself goes on from here" )
+
+                    else if isFollowed assignment then
+                        alikeForAll context frame site arguments definition all
+                            :: (goesTo |> Maybe.map around |> Maybe.withDefault [])
+                            |> combine
+
+                    else
+                        Err ( site, "not every argument is given here" )
+            in
+            List.drop index taken
+                |> List.head
+                |> Maybe.andThen (\kind -> pullOf frame.known.taking definition.quantified kind mark)
+                |> Maybe.map through
+                |> Maybe.withDefault (Err ( site, "the rule cannot be followed through this function" ))
 
 
 audit : Model.Context -> Int -> List Expr -> Set TypeName -> Int -> Result Problem ()
@@ -1601,15 +2219,19 @@ audit context site pending seen remaining =
                         next (Core.children form ++ rest) seen
 
 
+isGiven : Frame -> Int -> Mark -> Bool
+isGiven frame local mark =
+    frame.received
+        |> List.any (\( parameter, marks ) -> parameter.local == local && List.any (sameMark mark) marks)
+
+
 predicate : Model.Context -> Frame -> Expr -> Mark -> Result Problem (List Goal)
 predicate context frame ((Expr _ site form) as value) mark =
     let
         alreadyGiven =
             case form of
                 Local local [] ->
-                    List.any
-                        (\( parameter, marks ) -> parameter.local == local && List.any (sameMark mark) marks)
-                        frame.received
+                    isGiven frame local mark
 
                 _ ->
                     False
@@ -1637,10 +2259,34 @@ predicate context frame ((Expr _ site form) as value) mark =
                         Nothing ->
                             ( body, supply )
 
+                -- What a pattern took out can have the same rule: that is asked where it was made.
+                taken =
+                    if frame.way == FarWith then
+                        frame.parameters
+                            |> List.filter
+                                (\{ local, kind } ->
+                                    Set.member local needed
+                                        && Just kind
+                                        == atSteps mark.path (kindOf value)
+                                        && Dict.member local frame.origins
+                                )
+                            |> List.map (\parameter -> ( parameter, [ { mark | path = [], wanted = True } ] ))
+
+                    else
+                        []
+
+                made ( { local }, marks ) =
+                    Dict.get local frame.origins
+                        |> Maybe.map (\origin -> fromOrigin context frame local origin marks)
+                        |> Maybe.withDefault (Ok [])
+
                 guarded =
-                    List.foldl fact ( surrounded, next ) frame.received |> Tuple.first
+                    List.foldl fact ( surrounded, next ) (taken ++ frame.received) |> Tuple.first
             in
-            Ok [ Check { parameters = frame.parameters, site = site, check = guarded, mark = mark } ]
+            List.map made taken
+                |> combine
+                |> Result.map
+                    ((::) (Check { parameters = frame.parameters, site = site, check = guarded, mark = mark }))
     in
     if alreadyGiven then
         Ok []

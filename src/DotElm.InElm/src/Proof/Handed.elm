@@ -1,4 +1,4 @@
-module Proof.Handed exposing (Known, Owed, Use, inDefinition, isNamed, keeps, knownOf, needsOf)
+module Proof.Handed exposing (Known, Owed, Use, inDefinition, isNamed, isProgram, keeps, knownOf, needsOf)
 
 {-| Functions that are handed to a library inside a value that a proof can't look into, as `orderFrom` is in
 

@@ -50,6 +50,18 @@ ran out of time is not kept.
    `CallbackInputs` guesses what a callback has to be given: for `\payment -> Split 1 payment` that the payment keeps the
    rules inside. The guess is asked of the other arguments, so a wrong one refuses and never proves.
 
+A rule from a signature that `Contracts` left open is tried once more by `lookAgain` in `Kept`, for a result and for what
+a call asks. Then the rule is not asked of what `Json.read` gives, of which nothing is known, but followed to where the
+value is made (`Way`). A name from a pattern leads to the value that was matched, and an argument of
+`\line -> amount line` to what `List.map` is given (`Origin`). Tests on the way are left out, which can only lose a proof.
+The answer names the whole call, such as `lines |> List.map amount`, so every use of `amount` inside that place has to be
+proved. For a result, `Faultless` has to show without a solver that nothing it reaches can fault. The list of library
+functions there is trusted: read a function before it is added.
+
+`Tested` proves a condition that the code tests itself, before z3 is asked. It writes both in one form, without names
+and places, and compares them as text. What it says holds only for functions that give the same result each time, so
+one that is written in .NET and not reviewed is never compared.
+
 `Handed` finds functions that are given to a library inside a value that a proof can't look into, as `orderFrom` in
 `Decode.map2 orderFrom Decode.int lineFromJson`. A function that works for every type can't make a value of one, so the
 types say which arguments the `Line` for `orderFrom` can come from, and those owe its rule. A type can also take values:

@@ -51,7 +51,17 @@ let noteOf (note: string) : Condition =
 /// The tries about the same condition at one place come together. A condition can be tried in one way more than once,
 /// when more is known the second time: then the last one counts.
 let together (notes: Condition list) : Condition list =
+    /// Following a value has no condition of its own, so it goes with what is said of the same rule.
+    let withEnds (note: Condition) =
+        if note.Ends.IsEmpty then
+            notes
+            |> List.tryFind (fun other -> other.About = note.About && not other.Ends.IsEmpty)
+            |> Option.map (fun other -> { note with At = other.At; Ends = other.Ends })
+            |> Option.defaultValue note
+        else
+            note
     notes
+    |> List.map withEnds
     |> List.groupBy (fun note -> note.About, note.At, note.Ends)
     |> List.map (fun (_, same) ->
         let last = same |> List.collect _.Tries |> List.rev |> List.distinctBy _.How |> List.rev

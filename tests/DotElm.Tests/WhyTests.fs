@@ -40,7 +40,7 @@ callsHalf number =
 
 readText : String -> Result Decode.Error Line
 readText text =
-    Decode.decodeString lineFromJson text
+    Decode.decodeString (Decode.map (\line -> { line | count = max 1 (line.count * 2) }) lineFromJson) text
 
 
 first : ( Maybe Line, List Line ) -> { text : String, big : Bool } -> Line
@@ -126,6 +126,7 @@ let ``a rule that z3 was not asked about says why`` () =
     let text = told "readText"
     Assert.Contains("result is Ok item\n  Asked\n    `count >= 1` of item\n", text)
     Assert.Contains("not asked: foreign function Elm.Kernel.Json.", text)
+    Assert.Contains("following the value back to where it is made: it uses Basics.mul, which can fault", text)
 
 [<Fact>]
 let ``what is proved is told when nothing is open`` () =

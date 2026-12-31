@@ -143,6 +143,13 @@ let private isNotProved name (report: Checks.Report) =
         Err _ -> Err ""
         Ok count -> lineFrom "" count""",
              "readValue",
+             true)>]
+[<InlineData("readValueBroken : Decode.Value -> Result String Line",
+             """readValueBroken value =
+    case Decode.decodeValue Decode.int value of
+        Err _ -> Err ""
+        Ok count -> Ok { name = "", count = count }""",
+             "readValueBroken",
              false)>]
 [<InlineData("readBroken : String -> Result String Line",
              """readBroken text =
@@ -365,23 +372,24 @@ let ``a decoder that breaks a rule of a type inside is refused`` (body: string) 
     let refused = answersFor "wrong" report |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Refused)
     Assert.True(not (List.isEmpty refused), Checks.text report)
 
-/// What a decoder for a type with a rule is known to keep is not a fact about extracting its payload.
-/// The extractor's ordinary result proof does not yet use the payload promise.
-[<Fact>]
-let ``a decoder of a type with a rule is not proved to keep it`` () =
+/// Only a decoder of the right type gives the value, so the rule is asked of the decoder. That one may not fault.
+[<Theory>]
+[<InlineData("Decode.map (\\count -> { name = \"\", count = max 1 count }) Decode.int", true)>]
+[<InlineData("Decode.map (\\count -> { name = \"\", count = max 0 count }) Decode.int", false)>]
+[<InlineData("Decode.map (\\count -> { name = \"\", count = max 1 (count * 2) }) Decode.int", false)>]
+let ``what a decoder of a type with a rule gives keeps it`` (decoder: string) isKept =
     let report =
         reportOf
-            """lineDecoder : Decode.Decoder Line
+            $"""lineDecoder : Decode.Decoder Line
 lineDecoder =
-    Decode.map (\count -> { name = "", count = max 1 count }) Decode.int
+    {decoder}
 
 read : String -> Result Decode.Error Line
 read text =
     Decode.decodeString lineDecoder text
 """
     let answer = answersFor "read" report |> List.exactlyOne
-    Assert.True(answer.Verdict = Checks.Verdict.Unknown, Checks.text report)
-    Assert.Equal("Q004", answer.Diagnostic.Code)
+    Assert.True((isKept = (answer.Verdict = Checks.Verdict.Proved)), Checks.text report)
 
 /// elm/json writes `type Value = Value`. There is more than one such value all the same.
 [<Fact>]
@@ -748,6 +756,18 @@ let ``a type that contains itself keeps the rules inside`` () =
         let name = answer.Property.Name
         answer.Verdict <> Checks.Verdict.Proved && not (name.StartsWith "wrong" || name.StartsWith "broken/")
     Assert.Empty(report.Answers |> List.filter isOpen |> List.map (fun answer -> answer.Property.Name))
+
+/// Nothing is known of a text, but what the reader gives keeps the rule on its way through other functions.
+[<Fact>]
+let ``what comes out of a derived reader keeps its rule until it is changed`` () =
+    let _, right, wrong = judged [ "Received" ]
+    Assert.Equal((37, 61), (right, wrong))
+
+/// The code tests what the rule says, so nobody has to know what `String.trim` or `List.sort` does.
+[<Fact>]
+let ``a rule is proved by the same test on the way there`` () =
+    let _, right, wrong = judged [ "Tested" ]
+    Assert.Equal((9, 18), (right, wrong))
 
 /// Nothing is asked where a program is started, so its functions are asked about any flags.
 [<Fact>]

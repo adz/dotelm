@@ -207,7 +207,7 @@ fails if a primitive is added here without being compared.
 | Constants, calls, `let`, records, constructors, `case`, `if`, comparisons, `==` | proved |
 | `+`, `-`, `*`, `negate`, `//`, `modBy`, `remainderBy` | proved, with overflow as a fault |
 | `^` | run, and not proved |
-| Text and `Char` functions | mostly run, and not proved |
+| Text and `Char` functions | mostly run, and not proved, unless the code [makes the same test](#what-a-reader-gives) |
 
 - **Two unknown numbers multiplied or divided** are first tried with what is always true of the result: a remainder is
   less than its divisor, more divided by the same is never less, and such. That proves most rules of this kind. One that
@@ -234,7 +234,8 @@ A proof cannot look into a type of .NET, or one whose constructors are hidden fr
 - A top-level value, such as `Cmd.none`, is the same one everywhere.
 - **A decoder of elm/json** is such a value. What `Json.Decode.decodeString` gives is any value of the decoder's type:
   `Ok count -> if count >= 1 then …` is proved, and a rule that believes `count` is not. When the decoder holds a
-  function that can fault, such as `Decode.map (\number -> number * number)`, the rule stays open.
+  function that can fault, such as `Decode.map (\number -> number * number)`, the rule stays open. The invariant of a
+  type that the decoder gives [is known](#what-a-reader-gives).
 - **A function written in .NET** can give any value of its type, and another one each time. A rule that rests on that
   value is refused until the program tests it. When the solver finds a case, the refusal shows the rule's inputs and
   up to three calls with possible results. It marks parts it does not know, such as the rest of a list. When the
@@ -559,8 +560,6 @@ It is not asked of:
 
 - A definition without a signature, a signature inside a `let`, or a type that is written without the name, as `Int` or
   the fields of a record. As soon as its value goes to a place that says the name, it is asked there.
-- A value extracted from an opaque type. Checking where a payload is made says nothing about success,
-  termination, freedom from faults, or the value extracted by a later call.
 - What comes from unreviewed .NET code is not trusted. Read a plain record and check it before calling it an `Account`:
 
 ```elm
@@ -572,6 +571,35 @@ right given =
     else
         Nothing
 ```
+
+### What a reader gives
+
+Nothing is known of a text that a program reads. But only a `Decoder Line` gives the `Line`, and the rule was asked where
+that decoder was made:
+
+```elm
+total : String -> Int
+total text =
+    Json.read (Decode.list lineFromJson) text |> Result.withDefault [] |> List.map amount |> List.sum
+```
+
+`amount : Line -> Int` needs lines that keep their rule. The proof follows the value back: through `List.map`,
+`Result.withDefault` with its `[]`, `Json.read` and `Decode.list` to `lineFromJson`. It goes through functions that work
+for every type, patterns, `let`, `>>`, and your own functions. It ends at a value that is changed on the way: that one has
+to keep the rule by itself.
+
+- **A test in the code is enough** when it is the rule, also when the prover knows nothing of what is tested. After
+  `if String.trim name == name then`, a rule with `String.trim name == name` is proved for that `name`. Every derived
+  reader makes such a test. A small function that gives a `Bool`, such as `isName name`, is looked into.
+- **The rule of a result also says that the function never faults.** For a value that is followed back, that holds when
+  nothing it reaches can fault. A calculation with whole numbers can, also when a test before it says that it won't. A
+  function whose own rule is proved never does, and neither do these of the libraries:
+  - `List` without `sum`, `product` and `range`
+  - `String` without the functions that take a number, such as `repeat` and `left`
+  - `Maybe`, `Result`, `Tuple`, `Dict` and `Set`
+  - `Json.Decode`, and `Json.Encode` without `encode`
+- **Not followed** are a value that comes back out of a type of your own, such as `Two line other`, and the result of a
+  function that calls itself, when that result is needed to show the rule. Then the rule is tested.
 
 ## Review changes
 
