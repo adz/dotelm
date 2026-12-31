@@ -302,10 +302,14 @@ let ``a search that is stopped leaves no process behind`` () =
     numbered (fun _ folder ->
         let before = RuleRuns.started ()
         let sources = Project.checks folder |> Host.run |> Result.defaultWith (string >> failwith)
+        let surroundings = TestSurroundings.current ()
+        // The program as it is has one process, and the changed ones share as many as may work at once. A search that
+        // waited for more than that would never be stopped.
+        let enough = min 4 (1 + OwnThreads.perProcessor surroundings id)
         let mutable most = 0
         let go () =
             most <- max most (workersLeft ()).Length
-            RuleRuns.started () - before < 4
+            RuleRuns.started () - before < enough
         let found =
             Missing.look
                 (Proving.Known [])
@@ -314,7 +318,7 @@ let ``a search that is stopped leaves no process behind`` () =
                 Libraries.own
                 (typeof<DotElm.Core.Order>.Assembly :: DotElm.Cli.Libraries.officialCode)
                 sources
-                (TestSurroundings.current ())
+                surroundings
                 { Missing.defaults with Count = 40 }
                 Set.empty
             |> Host.run

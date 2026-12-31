@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - Duo
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T12:24:25Z'
+updated_date: '2026-12-31T12:40:58Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T12:24:25.914Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T12:24:25.914Z'
+  content: '2026-12-31T12:40:58.750Z'
 labels:
   - language
   - native
@@ -92,7 +92,7 @@ Reported to work: `dotnet`, `dotnet new`, `dotnet get`, `import dotnet … as`, 
 
 Left to do:
 
-1. A test about stopping a process failed once with `DOTELM_THREADS=2` and passed with the default. The cause is not known. Run it many times with two threads on the branch and on main before anything is published.
+1. Review the branch. The test about stopping a search, which failed with `DOTELM_THREADS=2`, was wrong on `main` too and is repaired there: it waited for four processes, and with two threads only three are started.
 2. A `dotnet` line that names a function of Axial. Its `Flow` becomes a `Task`, with stopping and typed failures kept. Its environment comes from a service of the host and is declared as needed, so that a test can replace it. Its error union becomes the Elm type with the same cases, without reflection at run time.
 3. The first use: a small library in `examples/` that reads a text file through the function of Axial, tested on a pretend disk with a file that is there, one that is missing and one that may not be read.
 4. A short example of it in `docs/foreign.md`.
