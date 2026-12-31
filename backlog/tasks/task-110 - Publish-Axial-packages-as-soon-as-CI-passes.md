@@ -1,15 +1,15 @@
 ---
 id: TASK-110
 title: Publish Axial packages as soon as CI passes
-status: In Progress
+status: Done
 assignee:
   - X13
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-31T08:38:30Z'
+updated_date: '2026-12-31T10:13:43Z'
 field_updated_at:
-  status: '2026-12-31T07:47:36.130Z'
+  status: '2026-12-31T10:13:43.153Z'
   assignee: '2026-12-31T07:59:43.176Z'
-  content: '2026-12-31T08:38:30.314Z'
+  content: '2026-12-31T10:13:43.153Z'
 labels:
   - axial
   - owner-decides
@@ -25,6 +25,10 @@ workflow_history:
   - at: '2026-12-31T07:47:36Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-31T10:13:43Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [2]}
 ---
 
 ## Description
@@ -36,7 +40,7 @@ Publish Axial packages as soon as CI has passed. The owner decides.
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The owner has agreed to the design
-- [ ] #2 Axial packages are published when CI passes
+- [x] #2 Axial packages are published when CI passes
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -46,6 +50,12 @@ The owner said yes on 31 December.
 
 Pushed on 31 Dec: the packages wait for the tests and no longer for the documents. Only a real release can show it, so this stays open until 0.23.0 is out.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Shown by the release of 0.23.0 on 31 Dec: the packages were on NuGet 21 minutes after the tag, and the whole release took 47. For 0.22.0 both took 65.
+<!-- SECTION:FINAL_SUMMARY:END -->
 
 ## Questions & answers
 
