@@ -5,9 +5,9 @@ status: To Do
 assignee:
   - X13
 created_date: '2026-12-31T09:58:36Z'
-updated_date: '2026-12-31T10:45:52Z'
+updated_date: '2026-12-31T11:02:06Z'
 field_updated_at:
-  content: '2026-12-31T10:45:52.617Z'
+  content: '2026-12-31T11:02:06.720Z'
 labels: []
 dependencies:
   - TASK-6
@@ -82,4 +82,11 @@ lineCodec =
 ```
 
 `Json.write lineCodec line` and `Json.read lineCodec text`. A message is another codec for the same type, `Wire.Codec Line`, and needs the layout of the bytes as well. Next: go through messages in small steps, one example at a time, beginning with one request of Modbus.
+
+The owner finds it off to write the fields in the file and again in Elm, and would rather have more made, under the name of a module. The idea now, not decided: each thing is written once. For JSON that is the Elm type. For messages it is the file, and the file is a module, as an Elm file is.
+
+- `src/Modbus.protocol` is the module `Modbus`, with the frame `Tcp`, `tcpCodec` and `Reason`.
+- Each exchange in it is a module below: `Modbus.ReadCoils` has `Request`, `requestCodec`, `Reply(..)` and `replyCodec`. The names are the same in each, so nothing is put in front, and two replies may both have `Refused`.
+- Nothing is written to the project. The editor and `dotelm docs` show what is there.
+- General: a library says in some way that it makes modules from files with an ending.
 <!-- SECTION:NOTES:END -->
