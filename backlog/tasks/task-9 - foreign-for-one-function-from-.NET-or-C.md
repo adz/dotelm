@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - X13
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T09:01:18Z'
+updated_date: '2026-12-31T09:24:53Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T07:59:43.696Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T09:01:18.612Z'
+  content: '2026-12-31T09:24:53.874Z'
 labels:
   - language
   - native
@@ -148,6 +148,10 @@ Asked 2026-12-31T08:54:27Z
 >
 > One line for each platform that the function supports. The compiler takes the line of the platform it builds for. A program that uses a function without such a line is refused, and the error names the function and the platform. Every foreign name comes from an import. .NET is built first, and C later.
 
+Answered 2026-12-31T09:24:53Z
+
+> Yes
+
 ### Q6
 
 Asked 2026-12-31T08:59:01Z
@@ -172,6 +176,10 @@ Asked 2026-12-31T08:59:01Z
 >
 > `dotnet` and `native` take the place of `foreign`, one line for each platform. They have a meaning only there, below the `=` in a library, and stay ordinary names elsewhere. How `native` names a header is decided when C is built.
 
+Answered 2026-12-31T09:24:38Z
+
+> Yes
+
 ### Q7
 
 Asked 2026-12-31T09:01:18Z
@@ -191,4 +199,8 @@ Asked 2026-12-31T09:01:18Z
 > ```
 >
 > A `native` name always comes from an import with its header, because a name in C does not say where it is from. The C compiler compares the type with the header. What has to be linked stands once in the `elm.json` of the library: `"native": { "libraries": ["sqlite3"], "sources": ["src/fast.c"] }`. First only numbers and Bool.
+
+Answered 2026-12-31T09:24:13Z
+
+> Yes
 <!-- SECTION:QUESTIONS:END -->
