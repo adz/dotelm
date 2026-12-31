@@ -86,8 +86,10 @@ type alias RuleWords =
     { key : String, subject : String, condition : String, outcome : String, isInside : Bool }
 
 
-add : World -> Modules -> List Answer -> Asking (List Answer)
-add world modules ordinary =
+{-| `opened` tells whether a rule can be proved by opening calls, which works for data of any size.
+-}
+add : World -> Modules -> (Definition -> Asking Bool) -> List Answer -> Asking (List Answer)
+add world modules opened ordinary =
     if Dict.values modules |> List.all (.signatures >> Dict.isEmpty) then
         Asking.answered ordinary
 
@@ -131,14 +133,15 @@ add world modules ordinary =
                 (\owner ->
                     owner.definitions
                         |> List.concatMap Tuple.second
-                        |> List.filterMap (checkDefinition context texts promises known arguments owner)
+                        |> List.filterMap (checkDefinition opened context texts promises known arguments owner)
                 )
             |> Asking.all
             |> Asking.map (List.concat >> List.append ordinary >> List.sortBy (.property >> typeName))
 
 
 checkDefinition :
-    Model.Context
+    (Definition -> Asking Bool)
+    -> Model.Context
     -> Dict TypeName String
     -> Promises
     -> Handed.Known
@@ -146,7 +149,7 @@ checkDefinition :
     -> Core.Module
     -> Definition
     -> Maybe (Asking (List Answer))
-checkDefinition context texts promises known arguments owner definition =
+checkDefinition opened context texts promises known arguments owner definition =
     let
         signature =
             Dict.get (typeName definition.name) owner.signatures |> Maybe.withDefault { takes = [], gives = [] }
@@ -155,7 +158,7 @@ checkDefinition context texts promises known arguments owner definition =
             startFrame context texts promises known signature definition
 
         report =
-            answer context texts owner definition
+            answer opened context texts owner definition
 
         owed =
             Handed.inDefinition known definition
@@ -743,14 +746,15 @@ outcomeAt context kind path =
 
 
 answer :
-    Model.Context
+    (Definition -> Asking Bool)
+    -> Model.Context
     -> Dict TypeName String
     -> Core.Module
     -> Definition
     -> RuleWords
     -> Result Finding (List Goal)
     -> Asking Reply
-answer context texts owner definition rule duties =
+answer opened context texts owner definition rule duties =
     let
         name =
             definition.name
@@ -798,7 +802,7 @@ answer context texts owner definition rule duties =
                 collect goal ( questions, uses ) =
                     case goal of
                         Check check ->
-                            ( solve context start check :: questions, uses )
+                            ( solve opened context start check :: questions, uses )
 
                         Asked use ->
                             ( questions, use :: uses )
@@ -899,11 +903,12 @@ refusal texts rule name say finding =
 
 
 solve :
-    Model.Context
+    (Definition -> Asking Bool)
+    -> Model.Context
     -> Definition
     -> { parameters : List Parameter, site : Int, check : Expr, mark : Mark }
     -> Asking (Maybe Finding)
-solve context definition { parameters, site, check, mark } =
+solve opened context definition { parameters, site, check, mark } =
     let
         used =
             locals check
@@ -916,11 +921,22 @@ solve context definition { parameters, site, check, mark } =
 
         unknown detail =
             Just (CouldNotCheck site detail)
+
+        openedOr finding =
+            opened question
+                |> Asking.map
+                    (\isProved ->
+                        if isProved then
+                            Nothing
+
+                        else
+                            finding
+                    )
     in
     case Inputs.make context.types (List.map .kind named) of
         Ok plan ->
             if plan.isBounded then
-                Asking.answered (Just (SmallInputs site))
+                openedOr (Just (SmallInputs site))
 
             else
                 Solver.solve { milliseconds = 2000, asksTwice = True } context question plan
@@ -966,7 +982,7 @@ solve context definition { parameters, site, check, mark } =
                         )
 
         Err reason ->
-            Asking.answered (unknown reason)
+            openedOr (unknown reason)
 
 
 locals : Expr -> Set Int

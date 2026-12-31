@@ -10,7 +10,7 @@ false.
 -}
 
 import Checked exposing (Rule(..), Type(..), typeName)
-import Core exposing (Binding(..), Definition, Expr(..), Form(..), Group(..), Parameter)
+import Core exposing (Branch(..), Definition, Expr(..), Form(..), Group(..), Parameter)
 import Dict
 import Proof.Handed as Handed
 import Proof.Model as Model
@@ -24,6 +24,7 @@ import Proof.RulePlaces
         , kindOf
         , marksAt
         , pull
+        , sameMark
         , splitAt
         , spread
         , timesReceived
@@ -51,8 +52,8 @@ needed context known value marks =
 fromCode : Model.Context -> Expr -> List Mark -> List Mark
 fromCode context value marks =
     case flatten value [] of
-        ( Expr _ _ (Constructor constructor _), [] ) ->
-            ofConstructor context constructor marks
+        ( Expr _ _ (Constructor constructor _), given ) ->
+            ofConstructor context constructor (List.length given) marks
 
         ( Expr _ _ (Lambda parameters body), given ) ->
             ofParameters context (List.drop (List.length given) parameters) body marks
@@ -69,8 +70,10 @@ fromCode context value marks =
             []
 
 
-ofConstructor : Model.Context -> Core.Case -> List Mark -> List Mark
-ofConstructor context constructor marks =
+{-| `given` is how many of its parts it has already.
+-}
+ofConstructor : Model.Context -> Core.Case -> Int -> List Mark -> List Mark
+ofConstructor context constructor given marks =
     let
         rules =
             Dict.get (typeName constructor.owner) context.types
@@ -80,14 +83,21 @@ ofConstructor context constructor marks =
         ofPart mark rule =
             case rule of
                 InItem index inner ->
-                    marksAt (Received :: List.repeat index Returned) inner
-                        |> List.map (\found -> { found | wanted = mark.wanted })
+                    if index < given then
+                        []
+
+                    else
+                        marksAt (Received :: List.repeat (index - given) Returned) inner
+                            |> List.map (\found -> { found | wanted = mark.wanted })
 
                 _ ->
                     []
 
+        whenComplete =
+            List.repeat (constructor.arity - given) Returned
+
         needs mark =
-            if mark.rule == Inside constructor.owner && mark.path == List.repeat constructor.arity Returned then
+            if mark.rule == Inside constructor.owner && mark.path == whenComplete then
                 List.concatMap (ofPart mark) rules
 
             else
@@ -141,8 +151,8 @@ ofParameters context parameters body marks =
     List.indexedMap ofParameter parameters |> List.concat
 
 
-{-| The names that go into a value as they are, with the rules that they have to keep there. What stands in a branch is
-left out, because the test before it can be what shows the rule.
+{-| The names that go into a value as they are, with the rules that they have to keep there. What stands behind an `if`
+is left out, because the test before it can be what shows the rule. A `case` only takes a value apart.
 -}
 reachedBy : Model.Context -> Expr -> List Mark -> List ( Int, Mark )
 reachedBy context value marks =
@@ -170,6 +180,19 @@ reachedBy context value marks =
             ( Expr _ _ (Let (Group False _) inner), [] ) ->
                 reachedBy context inner marks
 
+            ( Expr _ _ (Match subject tree branches), [] ) ->
+                let
+                    inBranch index (Branch parameters inner) =
+                        List.map2 (ofPart (reachedBy context inner marks)) parameters (placesOf index tree)
+                            |> List.concat
+
+                    ofPart reached parameter place =
+                        reached
+                            |> List.filter (Tuple.first >> (==) parameter.local)
+                            |> List.filterMap (Tuple.second >> ofWhole context place)
+                in
+                List.indexedMap inBranch branches |> List.concat |> reachedBy context subject
+
             ( Expr _ _ (Constructor constructor _), given ) ->
                 Dict.get (typeName constructor.owner) context.types
                     |> Maybe.andThen (\kind -> constructorFields kind constructor.index marks)
@@ -196,3 +219,95 @@ reachedBy context value marks =
 
             _ ->
                 []
+
+
+{-| Where the names of a branch come from in the value that is taken apart.
+-}
+placesOf : Int -> Core.Tree -> List Core.Place
+placesOf wanted tree =
+    case tree of
+        Core.Leaf index places ->
+            if index == wanted then
+                places
+
+            else
+                []
+
+        Core.Switch _ tests otherwise ->
+            (List.map Tuple.second tests ++ (Maybe.map List.singleton otherwise |> Maybe.withDefault []))
+                |> List.map (placesOf wanted)
+                |> List.filter (not << List.isEmpty)
+                |> List.head
+                |> Maybe.withDefault []
+
+        Core.Stuck _ ->
+            []
+
+
+{-| The rule that a value has to keep, so that this part of it keeps its own.
+-}
+ofWhole : Model.Context -> Core.Place -> Mark -> Maybe Mark
+ofWhole context place mark =
+    let
+        within step =
+            { mark | path = step :: mark.path }
+    in
+    case place of
+        Core.SubjectPlace ->
+            Just mark
+
+        Core.PartPlace inner step _ ->
+            (case step of
+                Core.Item index ->
+                    Just (within (Item index))
+
+                Core.Label label ->
+                    Just (within (Field label))
+
+                Core.Head ->
+                    Just (within (Argument 0))
+
+                Core.Tail ->
+                    Just mark
+
+                Core.Argument constructor index ->
+                    ofCase context constructor index mark
+            )
+                |> Maybe.andThen (ofWhole context inner)
+
+
+ofCase : Model.Context -> Core.Case -> Int -> Mark -> Maybe Mark
+ofCase context constructor index mark =
+    let
+        ofType { parameters, cases, partRules } =
+            let
+                field =
+                    cases |> List.drop constructor.index |> List.head |> Maybe.map (Tuple.second >> List.drop index)
+
+                rules =
+                    partRules |> List.drop constructor.index |> List.head |> Maybe.withDefault []
+
+                isAsked partRule =
+                    case partRule of
+                        InItem at inner ->
+                            at == index && List.any (sameMark mark) (marksAt [] inner)
+
+                        _ ->
+                            False
+            in
+            case field of
+                Just ((Variable id) :: _) ->
+                    parameters
+                        |> List.indexedMap Tuple.pair
+                        |> List.filter (Tuple.second >> .id >> (==) id)
+                        |> List.head
+                        |> Maybe.map (\( at, _ ) -> { mark | path = Argument at :: mark.path })
+
+                _ ->
+                    if List.any isAsked rules then
+                        Just { mark | path = [], rule = Inside constructor.owner, number = 1 }
+
+                    else
+                        Nothing
+    in
+    Dict.get (typeName constructor.owner) context.types |> Maybe.andThen ofType

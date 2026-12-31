@@ -110,6 +110,5 @@ is refused, and never one that is wrong.
 | --- | --- |
 | have effects, such as reading a file | the same type always gives the same code |
 | run without end | it has a limit of steps |
-| pass the check, with `Json`, for a type with a rule that holds one that both contains itself and has a rule inside | the prover knows too little of data of any depth |
 | write code for a type with variables, such as `Page item` | not built yet |
 | use `sin`, `logBase` and their like, or `List.map3` to `List.map5` | not built yet |

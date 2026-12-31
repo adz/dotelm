@@ -4,10 +4,10 @@ title: fuzzy on a rule that is tested and not proved yet
 status: To Do
 assignee: []
 created_date: '2026-12-31T05:28:01Z'
-updated_date: '2026-12-31T05:31:17Z'
+updated_date: '2026-12-31T07:26:30Z'
 field_updated_at:
-  content: '2026-12-31T05:31:17.084Z'
   labels: '2026-12-31T05:31:17.084Z'
+  content: '2026-12-31T07:26:30.507Z'
 labels:
   - prover
   - language
@@ -46,7 +46,7 @@ insert value tree =
 Risks:
 
 - Whoever writes the code, a person or a language model, can add to release-exceptions.json too. The documents say that a person reviews it, but nothing checks that. A check could name each entry that is new since the last commit.
-- A proof can run out of time on a slow computer (DRAFT-2). `fuzzy` would then be an error on one computer and needed on another.
+- What a proof may take is counted in steps of z3 since dfcad71, and is the same on every computer. Only a z3 that hangs, after 10 seconds, could make `fuzzy` an error on one computer and needed on another.
 - An entry can also be for a `requires` at a call, or for the rule of a type in a signature. Neither has an `ensures` for the word to stand before.
 <!-- SECTION:DESCRIPTION:END -->
 

@@ -726,6 +726,17 @@ let ``a Dict of a type with a rule is read and written`` () =
         answer.Verdict <> Checks.Verdict.Proved && not (answer.Property.Name.StartsWith "wrong")
     Assert.Empty(report.Answers |> List.filter isOpen |> List.map (fun answer -> answer.Property.Name))
 
+/// The rule is somewhere inside data of any depth: read, changed and written.
+[<Fact>]
+let ``a type that contains itself keeps the rules inside`` () =
+    let report, right, wrong = judged [ "Deep" ]
+    Assert.Equal((10, 13), (right, wrong))
+    // What is not wrong is proved, and so is all that is derived.
+    let isOpen (answer: Checks.Answer) =
+        let name = answer.Property.Name
+        answer.Verdict <> Checks.Verdict.Proved && not (name.StartsWith "wrong" || name.StartsWith "broken/")
+    Assert.Empty(report.Answers |> List.filter isOpen |> List.map (fun answer -> answer.Property.Name))
+
 /// Nothing is asked where a program is started, so its functions are asked about any flags.
 [<Fact>]
 let ``the flags of a program keep no rule`` () =

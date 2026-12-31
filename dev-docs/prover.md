@@ -46,6 +46,9 @@ ran out of time is not kept.
    result proof only after asking for the rules of the arguments; do not use a bounded proof. Where a value without
    arguments is used in itself, what is being shown of it holds there too: that part was finished before. In
    `\next -> next line` the function itself gives `next` its argument, so each call of `next` is asked about (`handingOn`).
+   A check about data of any size, such as a list or a type that contains itself, is answered by opening calls.
+   `CallbackInputs` guesses what a callback has to be given: for `\payment -> Split 1 payment` that the payment keeps the
+   rules inside. The guess is asked of the other arguments, so a wrong one refuses and never proves.
 
 `Handed` finds functions that are given to a library inside a value that a proof can't look into, as `orderFrom` in
 `Decode.map2 orderFrom Decode.int lineFromJson`. A function that works for every type can't make a value of one, so the

@@ -64,30 +64,36 @@ type alias Stopped =
 
 prove : World -> Modules -> Asking Report
 prove world modules =
-    ordinary world modules |> Asking.andThen (Kept.add world modules)
-
-
-ordinary : World -> Modules -> Asking Report
-ordinary world modules =
     if Contracts.hasContracts modules then
         let
             promises =
                 Contracts.prepare modules
 
-            opened =
+            opening =
                 openedIn world promises.modules
         in
-        withTypeRules world opened promises.forced promises.premises promises.modules
-            |> Asking.andThen
-                (\before ->
-                    Promises.finish world modules promises before
-                        |> Asking.andThen (restored world opened modules before)
-                )
-            |> Asking.map (Emptiness.check world.isCheck modules)
+        withContracts world modules promises opening
+            |> Asking.andThen (Kept.add world modules opening.holds)
 
     else
-        withTypeRules world (openedIn world modules) Set.empty Dict.empty modules
+        let
+            opening =
+                openedIn world modules
+        in
+        withTypeRules world opening.wanted Set.empty Dict.empty modules
             |> Asking.map (Emptiness.check world.isCheck modules)
+            |> Asking.andThen (Kept.add world modules opening.holds)
+
+
+withContracts : World -> Modules -> Contracts.Prepared -> Opening -> Asking Report
+withContracts world modules promises opening =
+    withTypeRules world opening.wanted promises.forced promises.premises promises.modules
+        |> Asking.andThen
+            (\before ->
+                Promises.finish world modules promises before
+                    |> Asking.andThen (restored world opening.wanted modules before)
+            )
+        |> Asking.map (Emptiness.check world.isCheck modules)
 
 
 withTypeRules :
@@ -832,7 +838,13 @@ lemmasOf task answers =
 -- OPENING CALLS
 
 
-openedIn : World -> Modules -> Bool -> List Wanted -> Asking (Dict TypeName String)
+{-| `wanted` answers for rules of the program, and `holds` for one that only stands here.
+-}
+type alias Opening =
+    { wanted : Bool -> List Wanted -> Asking (Dict TypeName String), holds : Definition -> Asking Bool }
+
+
+openedIn : World -> Modules -> Opening
 openedIn world modules =
     let
         inputs =
@@ -855,35 +867,61 @@ openedIn world modules =
         isKnown { name } =
             not (String.startsWith "$requiresInhabited/" name.name)
                 && (String.contains "/ensures" name.name || Dict.member (typeName name) inputs.definitions)
+
+        wantedOf isLast wanted =
+            let
+                known =
+                    List.filter isKnown wanted
+
+                -- What a call requires is a rule of its own. A promise is a condition of its function.
+                rootOf { name } =
+                    if Dict.member (typeName name) inputs.definitions then
+                        name
+
+                    else
+                        aboutOf name
+
+                library =
+                    libraryFor (List.map rootOf known)
+
+                isOurs { isBounded, reached } =
+                    isLast || isBounded || not (Set.isEmpty (Set.intersect library.recursive reached))
+            in
+            case List.filter isOurs known of
+                [] ->
+                    Asking.answered Dict.empty
+
+                ours ->
+                    ours
+                        |> List.filterMap (\{ name } -> Dict.get (typeName name) inputs.definitions)
+                        |> Opened.prove 2000000 2 library modules
+                        |> Asking.map provedIn
+
+        holds rule =
+            let
+                library =
+                    libraryFor (globalsIn rule.body)
+
+                withRule =
+                    { library | definitions = Dict.insert (typeName rule.name) rule library.definitions }
+            in
+            Opened.prove 2000000 2 withRule modules [ rule ]
+                |> Asking.map (provedIn >> Dict.member (typeName rule.name))
+
+        provedIn =
+            Dict.toList >> List.filterMap basisOf >> Dict.fromList
     in
-    \isLast wanted ->
-        let
-            known =
-                List.filter isKnown wanted
+    { wanted = wantedOf, holds = holds }
 
-            -- What a call requires is a rule of its own. A promise is a condition of its function.
-            rootOf { name } =
-                if Dict.member (typeName name) inputs.definitions then
-                    name
 
-                else
-                    aboutOf name
+globalsIn : Expr -> List GlobalName
+globalsIn (Expr _ _ form) =
+    case form of
+        Global name _ ->
+            [ name ]
 
-            library =
-                libraryFor (List.map rootOf known)
-
-            isOurs { isBounded, reached } =
-                isLast || isBounded || not (Set.isEmpty (Set.intersect library.recursive reached))
-        in
-        case List.filter isOurs known of
-            [] ->
-                Asking.answered Dict.empty
-
-            ours ->
-                ours
-                    |> List.filterMap (\{ name } -> Dict.get (typeName name) inputs.definitions)
-                    |> Opened.prove 2000000 2 library modules
-                    |> Asking.map (Dict.toList >> List.filterMap basisOf >> Dict.fromList)
+        _ ->
+            Core.children form |> List.concatMap globalsIn
 
 
 {-| `fill/ensures1` is about `fill`.
