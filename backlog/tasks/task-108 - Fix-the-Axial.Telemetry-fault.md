@@ -1,16 +1,16 @@
 ---
 id: TASK-108
 title: Fix the Axial.Telemetry fault
-status: In Progress
+status: Done
 assignee:
   - X13
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-31T07:59:42Z'
+updated_date: '2026-12-31T08:38:30Z'
 field_updated_at:
-  status: '2026-12-31T07:47:35.958Z'
-  labels: '2026-12-29T12:25:35.851Z'
-  content: '2026-12-31T03:26:03.105Z'
+  status: '2026-12-31T08:38:30.137Z'
   assignee: '2026-12-31T07:59:42.817Z'
+  labels: '2026-12-29T12:25:35.851Z'
+  content: '2026-12-31T08:38:30.137Z'
 labels:
   - axial
   - owner-decides
@@ -24,6 +24,10 @@ workflow_history:
   - at: '2026-12-31T07:47:35Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-31T08:38:30Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1]}
 ---
 
 ## Description
@@ -34,7 +38,7 @@ A fault in Axial.Telemetry leaves an ended activity current. Fix it in the Axial
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An ended activity is no longer left current
+- [x] #1 An ended activity is no longer left current
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -42,6 +46,12 @@ A fault in Axial.Telemetry leaves an ended activity current. Fix it in the Axial
 <!-- SECTION:NOTES:BEGIN -->
 The owner said yes on 31 December.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Pushed on 31 Dec, with a test that failed before. The activity that was current before a traced flow is current again after it. It comes with the next release, 0.23.0.
+<!-- SECTION:FINAL_SUMMARY:END -->
 
 ## Questions & answers
 

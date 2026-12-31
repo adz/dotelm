@@ -1,15 +1,15 @@
 ---
 id: TASK-107
 title: Axial guidance for guardrails merged
-status: In Progress
+status: Done
 assignee:
   - X13
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-31T07:59:42Z'
+updated_date: '2026-12-31T08:38:30Z'
 field_updated_at:
-  status: '2026-12-31T07:47:35.871Z'
-  content: '2026-12-31T03:26:03.027Z'
+  status: '2026-12-31T08:38:30.048Z'
   assignee: '2026-12-31T07:59:42.636Z'
+  content: '2026-12-31T08:38:30.048Z'
 labels:
   - axial
   - owner-decides
@@ -25,6 +25,10 @@ workflow_history:
   - at: '2026-12-31T07:47:35Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-31T08:38:30Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [2]}
 ---
 
 ## Description
@@ -36,7 +40,7 @@ In the Axial repository, the guidance for guardrails waits for the yes of the ow
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The owner has agreed to the design
-- [ ] #2 The guidance is merged
+- [x] #2 The guidance is merged
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -44,6 +48,12 @@ In the Axial repository, the guidance for guardrails waits for the yes of the ow
 <!-- SECTION:NOTES:BEGIN -->
 The owner said yes on 31 December.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged and pushed on 31 Dec. A finding about raw concurrency names the Axial function to use instead. It comes with the next release, 0.23.0.
+<!-- SECTION:FINAL_SUMMARY:END -->
 
 ## Questions & answers
 

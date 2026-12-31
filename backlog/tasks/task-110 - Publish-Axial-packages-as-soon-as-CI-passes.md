@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - X13
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-31T07:59:43Z'
+updated_date: '2026-12-31T08:38:30Z'
 field_updated_at:
   status: '2026-12-31T07:47:36.130Z'
-  content: '2026-12-31T03:26:03.265Z'
   assignee: '2026-12-31T07:59:43.176Z'
+  content: '2026-12-31T08:38:30.314Z'
 labels:
   - axial
   - owner-decides
@@ -43,6 +43,8 @@ Publish Axial packages as soon as CI has passed. The owner decides.
 
 <!-- SECTION:NOTES:BEGIN -->
 The owner said yes on 31 December.
+
+Pushed on 31 Dec: the packages wait for the tests and no longer for the documents. Only a real release can show it, so this stays open until 0.23.0 is out.
 <!-- SECTION:NOTES:END -->
 
 ## Questions & answers
