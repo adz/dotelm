@@ -5,9 +5,9 @@ status: To Do
 assignee:
   - X13
 created_date: '2026-12-31T09:58:36Z'
-updated_date: '2026-12-31T11:28:25Z'
+updated_date: '2026-12-31T11:49:25Z'
 field_updated_at:
-  content: '2026-12-31T11:28:25.276Z'
+  content: '2026-12-31T11:49:25.677Z'
 labels: []
 dependencies:
   - TASK-6
@@ -143,4 +143,8 @@ layout Reason
     | IllegalValue      03
     | Other             U8
 ```
+
+The owner on 31 Dec: requests are easier as layouts of their own (`layout ReadCoils`) than as cases of one `Request`. In a real choice the byte stands beside its case (`= Coils 01`), without `by function`. And the owner worries that cases are lost which the grammar handles today.
+
+They are, in what was shown. Without a form yet: numbers written as text (`digits`, `optional`, `then`), marks and escaping, `oneOf`, `untilEnd`, a choice made by a number that is not the first, several numbers for one case, the size of a body worked out backwards from its length when reading, and the reply that takes what it needs from the request. Before anything is decided, every grammar in the packages, documents and tests is written in the new form on paper. Nothing that works today may be lost.
 <!-- SECTION:NOTES:END -->
