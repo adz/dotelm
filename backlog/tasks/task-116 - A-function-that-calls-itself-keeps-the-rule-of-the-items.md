@@ -1,12 +1,13 @@
 ---
 id: TASK-116
 title: A function that calls itself keeps the rule of the items
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-29T14:12:43Z'
-updated_date: '2026-12-31T03:17:32Z'
+updated_date: '2026-12-31T05:33:33Z'
 field_updated_at:
   content: '2026-12-31T03:17:32.719Z'
+  status: '2026-12-31T05:33:33.436Z'
 labels: []
 milestone: m-3
 dependencies: []
@@ -15,6 +16,9 @@ ordinal: 116000
 workflow_history:
   - at: '2026-12-29T14:12:44Z'
     status: To Do
+  - at: '2026-12-31T05:33:33Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
