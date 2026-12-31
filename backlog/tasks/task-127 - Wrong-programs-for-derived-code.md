@@ -1,9 +1,12 @@
 ---
 id: TASK-127
 title: Wrong programs for derived code
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-31T05:04:06Z'
+updated_date: '2026-12-31T05:04:18Z'
+field_updated_at:
+  status: '2026-12-31T05:04:18.016Z'
 labels:
   - json
   - prover
@@ -17,6 +20,9 @@ ordinal: 126000
 workflow_history:
   - at: '2026-12-31T05:04:06Z'
     status: To Do
+  - at: '2026-12-31T05:04:18Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
