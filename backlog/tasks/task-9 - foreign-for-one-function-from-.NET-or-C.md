@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - X13
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T09:24:53Z'
+updated_date: '2026-12-31T09:26:07Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T07:59:43.696Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T09:24:53.874Z'
+  content: '2026-12-31T09:26:07.193Z'
 labels:
   - language
   - native
@@ -33,7 +33,37 @@ workflow_history:
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Add foreign for one function from .NET or C. The compiler compares the declared type with the type .NET itself has. The first use is reading files through Axial. The owner decides the design before anything is built.
+A function of .NET or C is called from a single Elm function, and the compiler compares the declared type with the real one. The first use is reading files through Axial.
+
+### The agreed form
+
+```elm
+import dotnet System.IO.File as File
+import native "math.h" as Math
+
+
+squareRoot : Float -> Float
+squareRoot =
+    pure
+    dotnet System.Math.Sqrt
+    native Math.sqrt
+
+
+exists : String -> Task DotnetError Bool
+exists =
+    dotnet File.Exists
+```
+
+| Part | Meaning |
+| --- | --- |
+| `dotnet`, `native` | One line for each platform. A program that uses a function without a line for its platform is refused |
+| `pure` | Has to stand there when the function gives no `Task` |
+| `import dotnet … as` | Only a short name. The full name works without it |
+| `import native "…" as` | Always needed, as it names the header. The C compiler compares the type with it |
+| `"native"` in `elm.json` | The libraries to link, and own C files |
+
+- Only a library may have these lines. The words have a meaning only there, and are ordinary names elsewhere.
+- .NET is built first. C comes later, at first with numbers and `Bool` only.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -53,6 +83,8 @@ Agreed on 31 Dec: a foreign function must give a `Task`. The only way out is the
 Agreed on 31 Dec: the form of question 6 for .NET. `dotnet` and `native` stand in the function, `pure` below the `=`, and only a library may have them. Questions 2 to 5 are replaced by it. How `native` names a header is question 7.
 
 Tried on 31 Dec with gcc and the real `math.h`: a `_Generic` check in the made C passes for `sqrt` as `Float -> Float`, and stops with our own message for `Int -> Int` and for a name the header does not have.
+
+The owner confirmed on 31 Dec that the form in the description is the one that counts, headers included. Questions 2 to 5 were steps on the way.
 <!-- SECTION:NOTES:END -->
 
 ## Questions & answers
@@ -84,6 +116,10 @@ Asked 2026-12-31T08:44:18Z
 >
 > The line below names the .NET function, and the compiler reads its type there. Without a Task the declaration must say pure. As now, only a library may have such lines, and a program cannot.
 
+Answered 2026-12-31T09:26:06Z by X13
+
+> Replaced. The agreed form is in the description.
+
 ### Q3
 
 Asked 2026-12-31T08:51:38Z
@@ -103,6 +139,10 @@ Asked 2026-12-31T08:51:38Z
 > ```
 >
 > It is an ordinary signature and definition. `pure` stands right below the `=`, where `needs` and `requires` stand too. The meaning is as in question 2: the type is compared with the one .NET has, without a Task it must say pure, and only a library may have it.
+
+Answered 2026-12-31T09:26:06Z by X13
+
+> Replaced. The agreed form is in the description.
 
 ### Q4
 
@@ -128,6 +168,10 @@ Asked 2026-12-31T08:53:00Z
 >
 > An import names one class or module, with `as`, as in Elm. The full name works without an import too.
 
+Answered 2026-12-31T09:26:06Z by X13
+
+> Replaced. The agreed form is in the description.
+
 ### Q5
 
 Asked 2026-12-31T08:54:27Z
@@ -151,6 +195,10 @@ Asked 2026-12-31T08:54:27Z
 Answered 2026-12-31T09:24:53Z
 
 > Yes
+
+Answered 2026-12-31T09:26:07Z by X13
+
+> Replaced. The agreed form is in the description.
 
 ### Q6
 
