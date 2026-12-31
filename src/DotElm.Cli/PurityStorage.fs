@@ -1,0 +1,174 @@
+/// Metadata proofs for static storage. None of these checks reads a foreign field's value.
+module internal DotElm.Cli.PurityStorage
+
+open System
+open System.Reflection
+open System.Reflection.Emit
+open System.Runtime.CompilerServices
+open Microsoft.FSharp.Core
+open DotElm.Cli.Instructions
+
+let private declared = BindingFlags.Public ||| BindingFlags.NonPublic ||| BindingFlags.DeclaredOnly
+let private instance = declared ||| BindingFlags.Instance
+let private all = instance ||| BindingFlags.Static
+let private fsharp = typeof<int list>.Assembly
+
+let private definition (kind: Type) = if kind.IsGenericType then kind.GetGenericTypeDefinition() else kind
+
+let private shape (kind: Type) =
+    kind.GetCustomAttributesData()
+    |> Seq.tryPick (fun attribute ->
+        if attribute.AttributeType = typeof<CompilationMappingAttribute> then
+            Some(enum<SourceConstructFlags>(unbox<int> attribute.ConstructorArguments[0].Value)
+                 &&& SourceConstructFlags.KindMask)
+        else None)
+
+let private collection (kind: Type) =
+    let root = definition kind
+    root = typedefof<_ list> || root = typedefof<Map<_, _>> || root = typedefof<Set<_>>
+
+let rec private immutable exactType seen (kind: Type) =
+    if kind.IsPrimitive || kind.IsEnum || kind = typeof<string> then true
+    elif kind.IsInterface || kind.IsArray || kind.IsByRef || kind.IsPointer || kind.IsGenericParameter then false
+    elif Set.contains kind.AssemblyQualifiedName seen then
+        kind.IsSealed || kind.IsValueType || shape kind = Some SourceConstructFlags.SumType
+    elif Set.count seen >= 32 then false
+    else
+        let seen = Set.add kind.AssemblyQualifiedName seen
+        if collection kind || definition kind = typedefof<DotElm.ElmList<_>> then
+            kind.GetGenericArguments() |> Array.forall (immutable false seen)
+        elif shape kind = Some SourceConstructFlags.SumType then
+            let flags = BindingFlags.Public ||| BindingFlags.NonPublic
+            Microsoft.FSharp.Reflection.FSharpType.GetUnionCases(kind, flags)
+            |> Array.forall (fun case ->
+                case.GetFields() |> Array.forall (fun field -> immutable false seen field.PropertyType))
+        else
+            let rec fields (owner: Type) =
+                if isNull owner then true
+                else
+                    let generatedRecord = shape owner = Some SourceConstructFlags.RecordType
+                    let slots = owner.GetFields instance |> Array.forall (fun field ->
+                        (field.IsInitOnly || generatedRecord || owner = typeof<DotElm.ElmPart> && field.Name = "Shared")
+                        && immutable false seen field.FieldType)
+                    let setters =
+                        generatedRecord && (owner.GetProperties instance |> Array.exists _.CanWrite)
+                    slots && not setters && fields owner.BaseType
+            (exactType || kind.IsSealed || kind.IsValueType) && fields kind
+
+let private instructions (method: MethodBase) =
+    let body = method.GetMethodBody()
+    if isNull body then [] else decode (body.GetILAsByteArray())
+
+let private fieldKey (field: FieldInfo) = field.Module.ModuleVersionId, field.MetadataToken
+
+type private Stored = NewObject of Type | NewDelegate of MethodBase | NullReference | Zero | Other
+
+type StableValue = KnownType of Type | KnownDelegate of MethodBase | AlwaysNull | AlwaysFalse
+
+let private allocation initializer (code: Instruction array) straightLine position =
+    let previous = code[position - 1]
+    let kind = (methodAt initializer previous.Token).DeclaringType
+    // A delegate built from a static method and a null target cannot carry a capture or change its target.
+    if straightLine && position >= 3 && typeof<Delegate>.IsAssignableFrom kind
+       && code[position - 3].Code = OpCodes.Ldnull && code[position - 2].Code = OpCodes.Ldftn then
+        let target = methodAt initializer code[position - 2].Token
+        if target.IsStatic then NewDelegate target else Other
+    else NewObject kind
+
+let private stores (field: FieldInfo) =
+    let initializer = field.DeclaringType.TypeInitializer
+    if isNull initializer then []
+    else
+        let body = initializer.GetMethodBody()
+        if isNull body then [ Other ]
+        else
+            let code = instructions initializer |> List.toArray
+            let destinations =
+                [ for instruction in code do yield! instruction.Destinations
+                  for clause in body.ExceptionHandlingClauses do
+                      yield clause.HandlerOffset
+                      if clause.Flags = ExceptionHandlingClauseOptions.Filter then yield clause.FilterOffset ]
+                |> Set.ofList
+            let writesByAddress = code |> Array.exists (fun instruction ->
+                instruction.Code = OpCodes.Ldsflda && fieldAt initializer instruction.Token = field)
+            if writesByAddress then [ Other ]
+            else
+                let straightLine = destinations.IsEmpty
+                [ for position in 1 .. code.Length - 1 do
+                    let store, previous = code[position], code[position - 1]
+                    if store.Code = OpCodes.Stsfld && fieldAt initializer store.Token = field then
+                        if destinations.Contains store.Offset then yield Other
+                        elif previous.Code = OpCodes.Newobj then yield allocation initializer code straightLine position
+                        elif previous.Code = OpCodes.Ldnull then yield NullReference
+                        elif previous.Code = OpCodes.Ldc_I4_0 then yield Zero
+                        else yield Other ]
+
+let rec private outermost (kind: Type) = if kind.IsNested then outermost kind.DeclaringType else kind
+
+let private methods (kind: Type) = seq {
+    yield! kind.GetConstructors all |> Seq.cast<MethodBase>
+    yield! kind.GetMethods all |> Seq.cast<MethodBase> }
+
+// Taking the address can also write the field. Ignore only initialization of this very instantiation.
+let private outsideInitializer method =
+    instructions method |> Seq.choose (fun instruction ->
+        if instruction.Code <> OpCodes.Stsfld && instruction.Code <> OpCodes.Ldsflda then None
+        else
+            let field = fieldAt method instruction.Token
+            if method.Name = ConstructorInfo.TypeConstructorName && field.DeclaringType = method.DeclaringType then None
+            else Some(fieldKey field))
+
+let private assemblyWrites = ConditionalWeakTable<Assembly, StrongBox<Set<Guid * int>>>()
+
+let private neverReassigned (field: FieldInfo) =
+    let owner = field.DeclaringType
+    let assembly = owner.Assembly
+    let friend = assembly.GetCustomAttributesData() |> Seq.exists (fun attr ->
+        attr.AttributeType = typeof<InternalsVisibleToAttribute>)
+    let family = field.IsFamily || field.IsFamilyOrAssembly
+    let key = fieldKey field
+    if not field.IsPrivate && ((definition owner).IsVisible && (field.IsPublic || family) || friend) then false
+    elif moduleInitializer field.Module <> Ok None then false
+    elif field.IsPrivate then
+        let rec nest (kind: Type) = seq { yield kind; for child in kind.GetNestedTypes declared do yield! nest child }
+        outermost owner |> nest |> Seq.collect methods |> Seq.collect outsideInitializer |> Seq.contains key |> not
+    else
+        let read (part: Assembly) =
+            part.GetTypes() |> Seq.collect methods |> Seq.collect outsideInitializer |> Set.ofSeq |> StrongBox
+        not (assemblyWrites.GetValue(assembly, read).Value.Contains key)
+
+let private cache =
+    ConditionalWeakTable<Type, System.Collections.Concurrent.ConcurrentDictionary<int, StableValue option>>()
+
+let stableValue (field: FieldInfo) =
+    let find _ =
+        let declaredType = field.FieldType
+        if declaredType.IsInterface || declaredType.IsArray then None
+        else
+            let assigned = lazy (stores field |> List.distinct)
+            let actual =
+                if declaredType.IsSealed || declaredType.IsValueType then Some declaredType
+                else
+                    match assigned.Value with
+                    | [ NewObject kind ] -> Some kind
+                    | _ -> None
+            let trustedEmpty =
+                // The persistent collections' own singleton has no elements, whatever the element types are.
+                (declaredType.Assembly = fsharp && collection declaredType && field.DeclaringType = declaredType
+                 && (field.Name = "empty" || field.Name = "_unique_Empty"))
+                || definition declaredType = typedefof<DotElm.ElmList<_>> && field.DeclaringType = declaredType
+                   && field.Name = "Empty"
+            let stable = field.IsInitOnly || neverReassigned field
+            if not stable then None
+            elif not declaredType.IsValueType && (assigned.Value |> List.forall ((=) NullReference)) then
+                Some AlwaysNull
+            elif declaredType = typeof<bool> && (assigned.Value |> List.forall ((=) Zero)) then Some AlwaysFalse
+            else
+                match assigned.Value with
+                | [ NewDelegate method ] -> Some(KnownDelegate method)
+                | _ ->
+                    actual
+                    |> Option.filter (fun kind -> trustedEmpty || immutable true Set.empty kind)
+                    |> Option.map KnownType
+    let fields = cache.GetValue(field.DeclaringType, fun _ -> System.Collections.Concurrent.ConcurrentDictionary())
+    fields.GetOrAdd(field.MetadataToken, Func<int, StableValue option> find)

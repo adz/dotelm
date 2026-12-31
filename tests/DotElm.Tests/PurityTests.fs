@@ -9,6 +9,9 @@ open Xunit
 let private fixture = """
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -44,6 +47,80 @@ public static class Catalog
     static readonly long Stamp = DateTime.UtcNow.Ticks;
     public static long Read() => Stamp;
 }
+public class ImmutableBase
+{
+    public readonly int Number;
+    protected ImmutableBase(int number) => Number = number;
+    public virtual int Read() => Number;
+}
+public sealed class Immutable : ImmutableBase
+{
+    public Immutable(int number) : base(number) { }
+    public override int Read() => Number + 1;
+}
+public sealed class MutableChild : ImmutableBase
+{
+    public int Mutable;
+    public MutableChild() : base(0) { }
+    public override int Read() => Mutable;
+}
+public sealed class MutableContents
+{
+    public readonly StringBuilder Text = new();
+}
+public static class Singleton
+{
+    static ImmutableBase Value;
+    static Singleton() { Value = new Immutable(42); }
+    public static int Read() => Value.Read();
+}
+public static class StaticTraps
+{
+    static readonly int[] Array = new[] { 42 };
+    static readonly List<int> List = new();
+    static readonly Dictionary<int, int> Dictionary = new();
+    static readonly IPrice Interface = new Quoted();
+    static readonly MutableContents Wrapped = new();
+    static readonly ImmutableBase Child = new MutableChild();
+    static readonly Lazy<string> Lazy = new(() => File.ReadAllText("data"));
+    static int Number = 42;
+    static int ThroughAddress = 42;
+    static readonly ImmutableBase UnknownClass = Create();
+    static ImmutableBase Create() => new MutableChild();
+    public static int ReadArray() => Array[0];
+    public static int ReadList() => List.Count;
+    public static int ReadDictionary() => Dictionary.Count;
+    public static IPrice ReadInterface() => Interface;
+    public static int ReadWrapped() => Wrapped.Text.Length;
+    public static int ReadChild() => Child.Read();
+    public static string ReadLazy() => Lazy.Value;
+    public static int ReadNumber() => Number;
+    public static void SetNumber(int value) => Number = value;
+    public static int ReadThroughAddress() => ThroughAddress;
+    public static void SetThroughAddress() => Prices.WriteReference(ref ThroughAddress);
+    public static int ReadUnknownClass() => UnknownClass.Read();
+}
+public static class StaticCallbacks
+{
+    static readonly Func<int> Read = new Func<int>(Number);
+    static readonly Func<int> ReadClock = new Func<int>(Clock);
+    static int Number() => 42;
+    static int Clock() => DateTime.UtcNow.Year;
+    public static int Call() => Read();
+    public static int CallClock() => ReadClock();
+}
+public static class DisabledBranch
+{
+    static readonly bool Flag = false;
+    static readonly Dated Missing = null;
+    public static int Read() => Flag ? DateTime.UtcNow.Year : 42;
+    public static int Call() => Missing.Read();
+}
+public static class ClockAndValue
+{
+    static long Stamp = DateTime.UtcNow.Ticks;
+    public static long Read() => Stamp;
+}
 public static class Prices
 {
     static int Cache;
@@ -60,6 +137,26 @@ public static class Prices
     public static long Initializer() => Catalog.Read();
     public static int Start(Thread thread) { thread.Start(); return 1; }
     public static int ThreadLocal() => ThreadState.Read();
+    public static int OwnSingleton() => Singleton.Read();
+    public static int SharedDelegate() => StaticCallbacks.Call();
+    public static int SharedDelegateEffect() => StaticCallbacks.CallClock();
+    public static int NoFlag() => DisabledBranch.Read();
+    public static int NoReceiver() => DisabledBranch.Call();
+    public static long ChangingInitializer() => ClockAndValue.Read();
+    public static string InvariantFormat(int value) => value.ToString(CultureInfo.InvariantCulture);
+    public static string Decode(byte[] bytes) => Encoding.UTF8.GetString(bytes);
+    public static string Combine(string left, string right) => Path.Combine(left, right);
+    public static string Extension(string path) => Path.GetExtension(path);
+    public static int ExceptionText(int count) { ArgumentOutOfRangeException.ThrowIfNegative(count); return count; }
+    public static object NullValue() => DBNull.Value;
+    public static decimal Divide(decimal left, decimal right) => left / right;
+    public static bool Ordinal(string left, string right) => left == right;
+    public static int AfterNullCall()
+    {
+        Box value = null;
+        value.Read();
+        return DateTime.UtcNow.Year;
+    }
     public static int Save(int value) => Cache = value;
     public static int SaveThroughReference() => WriteReference(ref Cache);
     public static int Cached() => Cache;
@@ -109,6 +206,11 @@ public static class Prices
         Box value = new Box();
         if (flag) value = external;
         return ChangeHelper(value);
+    }
+    public static int InUnwitnessedCatch(int value)
+    {
+        try { return value + 1; }
+        catch (IOException) { Console.WriteLine("unexpected"); return 0; }
     }
     public static int InFinally(Box external)
     {
@@ -161,6 +263,7 @@ let private check name = prices.Value[name]
 [<InlineData("Initializer", "Prices.Initializer → Catalog.Read → Catalog..cctor → DateTime.get_UtcNow", "clock")>]
 [<InlineData("Start", "Prices.Start → Thread.Start", "threads")>]
 [<InlineData("ThreadLocal", "Prices.ThreadLocal → ThreadState.Read", "reads thread-local static field")>]
+[<InlineData("ChangingInitializer", "Prices.ChangingInitializer → ClockAndValue.Read → ClockAndValue..cctor", "clock")>]
 [<InlineData("Save", "Prices.Save", "writes static field Prices.Cache")>]
 [<InlineData(
     "SaveThroughReference", "Prices.SaveThroughReference → Prices.WriteReference", "static field Prices.Cache"
@@ -174,6 +277,8 @@ let private check name = prices.Value[name]
 [<InlineData("AsyncClock", "Prices.AsyncClock → <AsyncClock>d__", "reads the clock")>]
 [<InlineData("getpid", "Prices.getpid", "calls native code")>]
 [<InlineData("LocalEffect", "Prices.LocalEffect → Prices.StartTime → DateTime.get_UtcNow", "clock")>]
+[<InlineData("SharedDelegateEffect", "Prices.SharedDelegateEffect → StaticCallbacks.CallClock → StaticCallbacks.Clock",
+              "clock")>]
 [<InlineData("VirtualEffect", "Prices.VirtualEffect → Dated.Read → DateTime.get_UtcNow", "clock")>]
 [<InlineData("InterfaceEffect", "Prices.InterfaceEffect → Dated.Read → DateTime.get_UtcNow", "clock")>]
 [<InlineData("VirtualDelegateEffect", "Prices.VirtualDelegateEffect → Dated.Read → DateTime.get_UtcNow", "clock")>]
@@ -197,6 +302,7 @@ let ``known effects include the path to them`` name path reason =
 [<InlineData("Call", "Prices.Call → Func`1.Invoke", "unknown origin")>]
 [<InlineData("UnreadBody", "Prices.UnreadBody", "no .NET code")>]
 [<InlineData("AsyncValue", "Prices.AsyncValue", "async state machine")>]
+[<InlineData("InUnwitnessedCatch", "Prices.InUnwitnessedCatch → Console.WriteLine", "exception path")>]
 let ``unread behavior is not evidence of purity`` name path reason =
     match check name with
     | Purity.Answer.NotKnown(found, why) ->
@@ -213,7 +319,30 @@ let ``unread behavior is not evidence of purity`` name path reason =
 [<InlineData("OwnReference")>]
 [<InlineData("Generic")>]
 [<InlineData("Throws")>]
+[<InlineData("OwnSingleton")>]
+[<InlineData("SharedDelegate")>]
+[<InlineData("InvariantFormat")>]
+[<InlineData("Decode")>]
+[<InlineData("Combine")>]
+[<InlineData("Extension")>]
+[<InlineData("ExceptionText")>]
+[<InlineData("NullValue")>]
+[<InlineData("Divide")>]
+[<InlineData("Ordinal")>]
+[<InlineData("AfterNullCall")>]
+[<InlineData("NoFlag")>]
+[<InlineData("NoReceiver")>]
 let ``only local changes and known calls can be pure`` name = Assert.Equal(Purity.Answer.Pure, check name)
+
+[<Fact>]
+let ``static values with mutable or unknown contents are not proved pure`` () =
+    withAssembly fixture (fun assembly ->
+        let traps = assembly.GetType("StaticTraps").GetMethods(BindingFlags.Public ||| BindingFlags.Static)
+        for method in traps do
+            if method.Name.StartsWith "Read" then
+                match Purity.inspect method with
+                | Purity.Answer.NotKnown(_, why) -> Assert.Contains("reads static field StaticTraps.", why)
+                | other -> failwithf "%s: expected an unknown but found %A" method.Name other)
 
 [<Fact>]
 let ``a finally block is not skipped when the try returns`` () =
