@@ -8,9 +8,29 @@ import Core exposing (Binding(..), Branch(..), Definition, Expr(..), Form(..), G
 import Dict exposing (Dict)
 import Inlining
 import Proof.Asking as Asking exposing (Asking)
+import Proof.CallbackInputs as CallbackInputs
+import Proof.Handed as Handed
 import Proof.Inputs as Inputs
 import Proof.Model as Model exposing (Answer, Modules, Outcome(..), Verdict(..))
 import Proof.Reaching as Reaching exposing (World)
+import Proof.RulePlaces
+    exposing
+        ( Mark
+        , Step(..)
+        , below
+        , constructorFields
+        , flatten
+        , kindOf
+        , marksAt
+        , marksOf
+        , payload
+        , pieces
+        , pull
+        , sameMark
+        , splitAt
+        , spread
+        , timesReceived
+        )
 import Proof.Solver as Solver
 import Proof.Wording as Wording
 import RecordRules
@@ -19,32 +39,26 @@ import Syntax exposing (ConditionKind(..))
 import Types
 
 
-type Step
-    = Argument Int
-    | Field String
-    | Item Int
-    | Received
-    | Returned
-
-
-type alias Mark =
-    { path : List Step, rule : Rule, number : Int, wanted : Bool }
-
-
+{-| `active` are the definitions that are written out here, with what is being shown of each. Where one is used in
+itself, that may be taken as shown: what it gives there was finished before.
+-}
 type alias Frame =
     { parameters : List Parameter
     , bindings : Dict Int Expr
     , surround : Expr -> Expr
-    , active : Set TypeName
+    , active : Dict TypeName (List Mark)
     , received : List ( Parameter, List Mark )
     , promises : Promises
+    , known : Handed.Known
     , next : Int
     , remaining : Int
     }
 
 
+{-| The rules of what the function gives that are proved, by the names that `RecordRules` gives them.
+-}
 type alias Promises =
-    Dict TypeName ( Signature, Bool )
+    Dict TypeName ( Signature, Set String )
 
 
 type Goal
@@ -106,6 +120,9 @@ add world modules ordinary =
 
             arguments =
                 argumentRequests context texts promises
+
+            known =
+                Handed.knownOf modules
         in
         modules
             |> Dict.values
@@ -113,7 +130,7 @@ add world modules ordinary =
                 (\owner ->
                     owner.definitions
                         |> List.concatMap Tuple.second
-                        |> List.filterMap (checkDefinition context texts promises arguments owner)
+                        |> List.filterMap (checkDefinition context texts promises known arguments owner)
                 )
             |> Asking.all
             |> Asking.map (List.concat >> List.append ordinary >> List.sortBy (.property >> typeName))
@@ -123,27 +140,34 @@ checkDefinition :
     Model.Context
     -> Dict TypeName String
     -> Promises
+    -> Handed.Known
     -> ArgumentRequests
     -> Core.Module
     -> Definition
     -> Maybe (Asking (List Answer))
-checkDefinition context texts promises arguments owner definition =
+checkDefinition context texts promises known arguments owner definition =
     let
         signature =
             Dict.get (typeName definition.name) owner.signatures |> Maybe.withDefault { takes = [], gives = [] }
 
         frame =
-            startFrame promises definition
+            startFrame context texts promises known signature definition
 
         report =
             answer context texts owner definition
 
+        owed =
+            Handed.inDefinition known definition
+
         calls =
-            if Dict.isEmpty arguments then
+            if Dict.isEmpty arguments && List.isEmpty owed then
                 []
 
             else
-                callsIn context report arguments signature.takes frame definition.body
+                callsIn { context = context, texts = texts, report = report, requests = arguments, owed = owed }
+                    signature.takes
+                    frame
+                    definition.body
     in
     case dutiesFor context texts report signature definition frame ++ calls of
         [] ->
@@ -171,13 +195,22 @@ promisesOf proved owner =
                     in
                     Set.member key proved
 
-                outputs =
-                    List.filter (\condition -> condition.kind == Ensures && condition.isFromName) conditions
+                -- Two places can have one name, as in a `Result Line Line`.
+                ( kept, open ) =
+                    conditions
+                        |> List.filter (\condition -> condition.kind == Ensures && condition.isFromName)
+                        |> List.partition settled
+                        |> Tuple.mapBoth names names
+
+                names =
+                    List.map .text >> Set.fromList
             in
             ( signature
-            , not (List.any (\condition -> condition.kind == Requires && not condition.isFromName) conditions)
-                && not (List.isEmpty outputs)
-                && List.all settled outputs
+            , if List.any (\condition -> condition.kind == Requires && not condition.isFromName) conditions then
+                Set.empty
+
+              else
+                Set.diff kept open
             )
     in
     Dict.map forSignature owner.signatures
@@ -192,21 +225,54 @@ together replies =
         -- Following a result can check an application that the source only passes on as a function.
         checked =
             List.concatMap .asked replies |> Set.fromList
+
+        -- One mistake can break a rule on several ways to it, and is told once.
+        isTold found =
+            List.any
+                (\other -> found.verdict == Refused && other.place == found.place && other.found == found.found)
+
+        once found kept =
+            if isTold found kept then
+                kept
+
+            else
+                found :: kept
     in
     replies
         |> List.filter (\reply -> not hasRefusal || reply.answer.verdict /= Proved)
         |> List.filter (\reply -> Maybe.map (\key -> not (Set.member key checked)) reply.escape /= Just False)
         |> List.map .answer
+        |> List.foldl once []
+        |> List.reverse
 
 
-startFrame : Promises -> Definition -> Frame
-startFrame promises definition =
+startFrame :
+    Model.Context
+    -> Dict TypeName String
+    -> Promises
+    -> Handed.Known
+    -> Signature
+    -> Definition
+    -> Frame
+startFrame context texts promises known signature definition =
+    let
+        shown =
+            if List.isEmpty signature.takes then
+                requestsOf context texts "result" (kindOf definition.body) signature.gives
+                    |> List.map Tuple.first
+                    |> List.filter follows
+                    |> List.map .mark
+
+            else
+                []
+    in
     { parameters = []
     , bindings = Dict.empty
     , surround = identity
     , received = []
     , promises = promises
-    , active = Set.singleton (typeName definition.name)
+    , known = known
+    , active = Dict.singleton (typeName definition.name) shown
     , next = Inlining.highest definition.body 0 + 1
     , remaining = 64
     }
@@ -284,18 +350,23 @@ type alias Reporter =
     RuleWords -> Result Finding (List Goal) -> Asking Reply
 
 
-callsIn :
-    Model.Context
-    -> Reporter
-    -> ArgumentRequests
-    -> List (List Rule)
-    -> Frame
-    -> Expr
-    -> List (Asking Reply)
-callsIn context report requests taking frame ((Expr _ site form) as value) =
+{-| `requests` are asked at each call of a function. `owed` is asked at one call only, for a function that is handed on
+there.
+-}
+type alias Calls =
+    { context : Model.Context
+    , texts : Dict TypeName String
+    , report : Reporter
+    , requests : ArgumentRequests
+    , owed : List Handed.Owed
+    }
+
+
+callsIn : Calls -> List (List Rule) -> Frame -> Expr -> List (Asking Reply)
+callsIn calls taking frame ((Expr _ site form) as value) =
     let
         walk =
-            callsIn context report requests
+            callsIn calls
 
         under guard =
             walk taking { frame | surround = frame.surround << guard }
@@ -336,10 +407,14 @@ callsIn context report requests taking frame ((Expr _ site form) as value) =
                         key =
                             typeName name
                     in
-                    (Dict.get key requests
+                    (Dict.get key calls.requests
                         |> Maybe.withDefault []
-                        |> List.map (askArgument context report frame arguments ( key, place ))
+                        |> List.map (askArgument calls.context calls.report frame arguments ( key, place ))
                     )
+                        ++ (calls.owed
+                                |> List.filter (.call >> (==) place)
+                                |> List.filterMap (askOwed calls frame arguments)
+                           )
                         ++ List.concatMap (walk [] frame) arguments
 
                 _ ->
@@ -367,6 +442,34 @@ askArgument context report frame arguments use ( index, ( found, phrasing ) ) =
 
                 else
                     Err (blocked (siteOf argument) found)
+
+
+{-| Whether what a handed function will be given keeps its rule. That it only gets this is true when the functions that
+it goes through treat all types alike.
+-}
+askOwed : Calls -> Frame -> List Expr -> Handed.Owed -> Maybe (Asking Reply)
+askOwed { context, texts, report } frame arguments { use, call, argument, mark, through } =
+    let
+        ( ( _, handed ), _ ) =
+            use
+
+        bodies =
+            through |> List.filterMap (\name -> Dict.get name context.definitions |> Maybe.map .body)
+
+        ask given =
+            let
+                label =
+                    RecordRules.meant ("what " ++ handed ++ " is given") mark.rule
+
+                key =
+                    label.name mark.number ++ " of " ++ label.place
+            in
+            audit context call bodies Set.empty 512
+                |> Result.andThen (\_ -> push context frame [ mark ] given)
+                |> Result.mapError (\( place, detail ) -> CouldNotCheck place detail)
+                |> report (words context texts (kindOf given) key mark)
+    in
+    List.drop argument arguments |> List.head |> Maybe.map ask
 
 
 requestsOf : Model.Context -> Dict TypeName String -> String -> Type -> List Rule -> List ( Missing, RuleWords )
@@ -530,45 +633,6 @@ route steps =
             )
         |> List.map ((++) ", ")
         |> String.concat
-
-
-payload : List Step -> Rule -> Int -> Mark
-payload reversed rule number =
-    case rule of
-        InArgument index inner ->
-            payload (Argument index :: reversed) inner number
-
-        InField label inner ->
-            payload (Field label :: reversed) inner number
-
-        InItem index inner ->
-            payload (Item index :: reversed) inner number
-
-        InInput inner ->
-            payload (Received :: reversed) inner number
-
-        InOutput inner ->
-            payload (Returned :: reversed) inner number
-
-        _ ->
-            { path = List.reverse reversed, rule = rule, number = number, wanted = True }
-
-
-sameMark : Mark -> Mark -> Bool
-sameMark first second =
-    first.path == second.path && first.rule == second.rule && first.number == second.number
-
-
-marksOf : List (List Rule) -> List Mark
-marksOf takes =
-    takes
-        |> List.indexedMap (\index -> List.concatMap (marksAt (Received :: List.repeat index Returned)))
-        |> List.concat
-
-
-marksAt : List Step -> Rule -> List Mark
-marksAt path rule =
-    List.range 1 (RecordRules.meant "" rule).count |> List.map (payload path rule)
 
 
 words : Model.Context -> Dict TypeName String -> Type -> String -> Mark -> RuleWords
@@ -1065,8 +1129,16 @@ promising context frame marks value follow =
 
         using name ( signature, proved ) =
             let
+                isProved mark rule =
+                    let
+                        label =
+                            RecordRules.meant "result" rule
+                    in
+                    sameMark mark (payload [] rule mark.number)
+                        && Set.member (label.name mark.number ++ " of " ++ label.place) proved
+
                 covers mark =
-                    List.any (\rule -> sameMark mark (payload [] rule mark.number)) signature.gives
+                    List.any (isProved mark) signature.gives
                         && keeping context value mark frame.next
                         /= Nothing
 
@@ -1077,11 +1149,7 @@ promising context frame marks value follow =
                 let
                     -- A rule proved of the result is not a fact about a value used to make it.
                     pending =
-                        if proved then
-                            List.filter (not << covers) marks
-
-                        else
-                            marks
+                        List.filter (not << covers) marks
                 in
                 combine (List.map2 asked arguments signature.takes)
                     |> Result.andThen
@@ -1176,39 +1244,6 @@ openCase value mark =
             False
 
 
-constructorFields : Core.TypeDefinition -> Int -> List Mark -> Maybe (List (List Mark))
-constructorFields kind index marks =
-    let
-        variables =
-            List.map (.id >> Variable) kind.parameters
-
-        ( inside, generic ) =
-            List.partition (\mark -> mark.rule == Inside kind.name && List.isEmpty mark.path) marks
-
-        assignments =
-            List.filterMap (pull kind.parameters (Named kind.name variables)) generic
-
-        own =
-            kind.partRules |> List.drop index |> List.head |> Maybe.withDefault [] |> List.concatMap (marksAt [])
-
-        fields position part =
-            let
-                fromCase mark =
-                    below (Item position) own
-                        |> List.map (\found -> { found | wanted = mark.wanted })
-            in
-            List.concatMap fromCase inside ++ List.concatMap (spread part) assignments
-    in
-    if List.length assignments /= List.length generic then
-        Nothing
-
-    else
-        kind.cases
-            |> List.filter (Tuple.first >> .index >> (==) index)
-            |> List.head
-            |> Maybe.map (Tuple.second >> List.indexedMap fields)
-
-
 global :
     Model.Context
     -> Frame
@@ -1230,8 +1265,14 @@ global context frame marks site arguments types definition =
             List.concatMap (spread kind) assignments
 
         more kind argument =
-            callbackInputs context argument (requirements kind)
+            CallbackInputs.needed context frame.known argument (requirements kind)
                 |> List.filterMap (pull definition.quantified kind)
+                |> List.filter isAskedHere
+
+        -- What comes from elsewhere, or through a function that a function is given, is not asked of an argument.
+        isAskedHere assignment =
+            List.all (\part -> spread part assignment |> List.all (\mark -> timesReceived mark <= 1)) taken
+                && (spread left assignment |> List.all (\mark -> modBy 2 (timesReceived mark) == 0))
 
         all =
             assignments ++ List.concat (List.map2 more taken arguments)
@@ -1249,77 +1290,30 @@ global context frame marks site arguments types definition =
                         |> combine
                 )
 
-    else if Set.member key frame.active then
-        Err ( site, "the proof cannot follow the recursive call to " ++ definition.name.name )
-
     else
-        let
-            ( body, next ) =
-                Inlining.writtenOut site definition types frame.next
-        in
-        push context { frame | next = next, active = Set.insert key frame.active } marks (apply site body arguments)
+        case Dict.get key frame.active of
+            Just shown ->
+                if marks |> List.all (\mark -> List.any (sameMark mark) shown) then
+                    Ok []
 
+                else
+                    Err ( site, "the proof cannot follow the recursive call to " ++ definition.name.name )
 
-{-| A callback may get the rule it needs from another argument of the call, but that argument must be checked too.
--}
-callbackInputs : Model.Context -> Expr -> List Mark -> List Mark
-callbackInputs context (Expr _ _ form) marks =
-    case form of
-        Constructor constructor _ ->
-            let
-                needs mark =
-                    if mark.rule == Inside constructor.owner && mark.path == List.repeat constructor.arity Returned then
-                        Dict.get (typeName constructor.owner) context.types
-                            |> Maybe.andThen (.partRules >> List.drop constructor.index >> List.head)
-                            |> Maybe.withDefault []
-                            |> List.concatMap
-                                (\rule ->
-                                    case rule of
-                                        InItem index inner ->
-                                            marksAt (Received :: List.repeat index Returned) inner
-                                                |> List.map (\found -> { found | wanted = mark.wanted })
+            Nothing ->
+                let
+                    ( body, next ) =
+                        Inlining.writtenOut site definition types frame.next
 
-                                        _ ->
-                                            []
-                                )
+                    -- With other arguments it could give something else.
+                    shown =
+                        if List.isEmpty arguments then
+                            List.filter (timesReceived >> (==) 0) marks
 
-                    else
-                        []
-            in
-            List.concatMap needs marks
-
-        Global name _ ->
-            case Dict.get (typeName name) context.definitions of
-                Just definition ->
-                    case kindOf definition.body of
-                        Function ((Variable _) as input) result ->
-                            below Returned marks
-                                |> List.filterMap (pull definition.quantified result)
-                                |> List.concatMap (spread input)
-                                |> List.map (\mark -> { mark | path = Received :: mark.path })
-
-                        _ ->
+                        else
                             []
-
-                Nothing ->
-                    []
-
-        _ ->
-            []
-
-
-splitAt : Int -> Type -> ( List Type, Type )
-splitAt count kind =
-    case kind of
-        Function input outputKind ->
-            if count <= 0 then
-                ( [], kind )
-
-            else
-                splitAt (count - 1) outputKind |> Tuple.mapFirst ((::) input)
-
-        _ ->
-            ( [], kind )
+                in
+                apply site body arguments
+                    |> push context { frame | next = next, active = Dict.insert key shown frame.active } marks
 
 
 audit : Model.Context -> Int -> List Expr -> Set TypeName -> Int -> Result Problem ()
@@ -1359,86 +1353,6 @@ audit context site pending seen remaining =
 
                     _ ->
                         next (Core.children form ++ rest) seen
-
-
-pull : List VariableInfo -> Type -> Mark -> Maybe ( Int, Mark )
-pull variables kind mark =
-    case kind of
-        Variable id ->
-            let
-                isFree info =
-                    info.id == id && info.constraint == Checked.Unconstrained && not info.recordOnly
-            in
-            if List.any isFree variables then
-                Just ( id, mark )
-
-            else
-                Nothing
-
-        _ ->
-            case mark.path of
-                first :: rest ->
-                    pieces kind
-                        |> List.filter (Tuple.first >> (==) first)
-                        |> List.head
-                        |> Maybe.andThen (\( _, part ) -> pull variables part { mark | path = rest })
-
-                [] ->
-                    Nothing
-
-
-spread : Type -> ( Int, Mark ) -> List Mark
-spread kind (( id, mark ) as assignment) =
-    case kind of
-        Variable found ->
-            if found == id then
-                [ mark ]
-
-            else
-                []
-
-        _ ->
-            pieces kind
-                |> List.concatMap
-                    (\( step, part ) -> spread part assignment |> List.map (\sub -> { sub | path = step :: sub.path }))
-
-
-pieces : Type -> List ( Step, Type )
-pieces kind =
-    case kind of
-        Named _ parts ->
-            List.indexedMap (\index part -> ( Argument index, part )) parts
-
-        Checked.Tuple parts ->
-            List.indexedMap (\index part -> ( Item index, part )) parts
-
-        Checked.Record fields _ ->
-            -- The extra fields are unknown, but the declared fields can still carry the variable.
-            Dict.toList fields |> List.map (Tuple.mapFirst Field)
-
-        Function input outputKind ->
-            [ ( Received, input ), ( Returned, outputKind ) ]
-
-        _ ->
-            []
-
-
-below : Step -> List Mark -> List Mark
-below step marks =
-    marks
-        |> List.filterMap
-            (\mark ->
-                case mark.path of
-                    first :: rest ->
-                        if first == step then
-                            Just { mark | path = rest }
-
-                        else
-                            Nothing
-
-                    [] ->
-                        Nothing
-            )
 
 
 predicate : Model.Context -> Frame -> Expr -> Mark -> Result Problem (List Goal)
@@ -1536,16 +1450,6 @@ combine =
     List.foldr (Result.map2 (++)) (Ok [])
 
 
-flatten : Expr -> List Expr -> ( Expr, List Expr )
-flatten ((Expr _ _ form) as value) arguments =
-    case form of
-        Apply head given ->
-            flatten head (given ++ arguments)
-
-        _ ->
-            ( value, arguments )
-
-
 apply : Int -> Expr -> List Expr -> Expr
 apply site value arguments =
     if List.isEmpty arguments then
@@ -1567,11 +1471,6 @@ lambda site parameters body =
 siteOf : Expr -> Int
 siteOf (Expr _ site _) =
     site
-
-
-kindOf : Expr -> Type
-kindOf (Expr kind _ _) =
-    kind
 
 
 boolean : Int -> Form -> Expr

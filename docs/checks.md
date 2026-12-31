@@ -74,7 +74,9 @@ Put `requires CONDITION` and `ensures CONDITION` before the body of a top-level 
 
 - **A rule with `requires`** is proved and tried only for the arguments that meet it.
 - **Conditions that contradict each other** prove nothing, and the answer says so.
-- **A function that is passed on,** or given only some of its arguments, is checked for all arguments that are left.
+- **A function that is passed on,** or given only some of its arguments, is checked for all arguments that are left. When
+  it goes into a value that a proof can't look into, as in `Decode.map2 orderFrom Decode.int lineFromJson`, its named
+  rules are checked for what the other arguments give.
 - **A value** without arguments can have `ensures`.
 - **Names for the rules** go above them. `returns` names the result or its parts, and `let` anything else. The body can't
   use them:

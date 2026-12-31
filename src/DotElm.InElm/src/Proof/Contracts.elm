@@ -20,6 +20,7 @@ import Core
         )
 import Dict exposing (Dict)
 import Inlining
+import Proof.Handed as Handed
 import Proof.Model as Model exposing (Contract, Modules)
 import Set exposing (Set)
 import Syntax exposing (ConditionKind(..), Range(..))
@@ -39,9 +40,12 @@ type alias Prepared =
     }
 
 
+{-| `handed` are the functions that the inspected definition hands on, about which `Kept` asks.
+-}
 type alias State =
     { prepared : Prepared
     , nextLocal : Int
+    , handed : Set Handed.Use
     }
 
 
@@ -969,7 +973,11 @@ targetUse byFunction site head arguments state =
         Global name given ->
             case Dict.get (typeName name) byFunction of
                 Just contracts ->
-                    requiredCalls state site contracts given arguments
+                    if Set.member ( typeName name, siteOf head ) state.handed then
+                        ( [], state )
+
+                    else
+                        requiredCalls state site contracts given arguments
 
                 Nothing ->
                     ( [], state )
@@ -1644,33 +1652,48 @@ findCalls byFunction original prepared state =
 
         definitions =
             inspected |> Dict.values |> List.concatMap (.definitions >> flattenDefinitions)
+
+        known =
+            Handed.knownOf original
+
+        handed =
+            known.definitions |> Dict.map (\_ -> Handed.inDefinition known >> List.map .use >> Set.fromList)
     in
-    inspectAll byFunction owners declarations definitions state
+    inspectAll { byFunction = byFunction, owners = owners, declarations = declarations, handed = handed }
+        definitions
+        state
 
 
-inspectAll :
-    Dict TypeName (List Contract)
-    -> Dict TypeName ( Contract, Bool )
-    -> Set TypeName
-    -> List Definition
-    -> State
-    -> ( List CallObligation, State )
-inspectAll byFunction owners declarations definitions state =
+type alias Inspecting =
+    { byFunction : Dict TypeName (List Contract)
+    , owners : Dict TypeName ( Contract, Bool )
+    , declarations : Set TypeName
+    , handed : Dict TypeName (Set Handed.Use)
+    }
+
+
+inspectAll : Inspecting -> List Definition -> State -> ( List CallObligation, State )
+inspectAll inspecting definitions state =
     case definitions of
         [] ->
             ( [], state )
 
         definition :: rest ->
-            if Set.member (typeName definition.name) declarations then
-                inspectAll byFunction owners declarations rest state
+            let
+                key =
+                    typeName definition.name
+            in
+            if Set.member key inspecting.declarations then
+                inspectAll inspecting rest state
 
             else
                 let
                     ( found, afterFound ) =
-                        inspectDefinition byFunction owners definition state
+                        { state | handed = Dict.get key inspecting.handed |> Maybe.withDefault Set.empty }
+                            |> inspectDefinition inspecting.byFunction inspecting.owners definition
 
                     ( more, final ) =
-                        inspectAll byFunction owners declarations rest afterFound
+                        inspectAll inspecting rest afterFound
                 in
                 ( found ++ more, final )
 
@@ -1911,6 +1934,7 @@ initialState modules =
         , locations = Dict.empty
         }
     , nextLocal = 2000000
+    , handed = Set.empty
     }
 
 
