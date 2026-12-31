@@ -1,12 +1,13 @@
 ---
 id: TASK-122
 title: Speed checks in CI that do not depend on the computer
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-30T22:59:31Z'
-updated_date: '2026-12-31T03:26:02Z'
+updated_date: '2026-12-31T06:22:14Z'
 field_updated_at:
-  content: '2026-12-31T03:26:02.871Z'
+  content: '2026-12-31T06:22:14.569Z'
+  status: '2026-12-31T06:22:14.569Z'
 labels:
   - tests
   - speed
@@ -17,6 +18,10 @@ ordinal: 1000
 workflow_history:
   - at: '2026-12-30T22:59:31Z'
     status: To Do
+  - at: '2026-12-31T06:22:14Z'
+    from: To Do
+    status: In Progress
+    checked: {ac: [2]}
 ---
 
 ## Description
@@ -37,7 +42,7 @@ They take about a minute together and run beside the tests of a release. Millise
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 The four checks run in CI in about a minute and tell the numbers on the page of the run
-- [ ] #2 Each was seen failing with a deliberate slowdown
+- [x] #2 Each was seen failing with a deliberate slowdown
 - [ ] #3 Ten runs on unchanged code all pass
 <!-- AC:END -->
 
@@ -45,4 +50,6 @@ They take about a minute together and run beside the tests of a release. Millise
 
 <!-- SECTION:NOTES:BEGIN -->
 Depends on nothing. The step that downloads language data for letters in release.yml may be needless since 0053ebe; to be proved here.
+
+Made: `DotElm.Speed steady`, about 52 seconds, and a job `speed` in the release workflow. Each check was seen failing with a deliberate slowdown. Ten unchanged runs passed on one computer; whether the limits hold on GitHub's is still to be seen.
 <!-- SECTION:NOTES:END -->

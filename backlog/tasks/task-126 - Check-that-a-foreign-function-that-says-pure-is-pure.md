@@ -1,12 +1,13 @@
 ---
 id: TASK-126
 title: Check that a foreign function that says pure is pure
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-31T03:10:55Z'
-updated_date: '2026-12-31T03:26:02Z'
+updated_date: '2026-12-31T06:22:14Z'
 field_updated_at:
   content: '2026-12-31T03:26:02.945Z'
+  status: '2026-12-31T06:22:14.487Z'
 labels:
   - language
   - net
@@ -19,6 +20,9 @@ ordinal: 2000
 workflow_history:
   - at: '2026-12-31T03:10:55Z'
     status: To Do
+  - at: '2026-12-31T06:22:14Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
