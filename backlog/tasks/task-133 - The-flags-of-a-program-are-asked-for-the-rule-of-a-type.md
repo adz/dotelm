@@ -1,9 +1,12 @@
 ---
 id: TASK-133
 title: The flags of a program are asked for the rule of a type
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-31T06:19:50Z'
+updated_date: '2026-12-31T06:42:57Z'
+field_updated_at:
+  status: '2026-12-31T06:42:57.070Z'
 labels:
   - prover
 milestone: m-3
@@ -16,6 +19,9 @@ ordinal: 127500
 workflow_history:
   - at: '2026-12-31T06:19:50Z'
     status: To Do
+  - at: '2026-12-31T06:42:57Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
