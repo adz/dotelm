@@ -1,14 +1,16 @@
 ---
 id: TASK-118
-title: Connections with a name, assigned outside the app
+title: 'Platform 3: connections with a name, assigned outside the app'
 status: To Do
 assignee: []
 created_date: '2026-12-29T22:01:28Z'
-updated_date: '2026-12-31T03:17:32Z'
+updated_date: '2026-12-31T07:58:20Z'
 field_updated_at:
-  content: '2026-12-31T03:17:32.925Z'
-labels: []
-milestone: m-11
+  content: '2026-12-31T07:58:20.244Z'
+  labels: '2026-12-31T07:58:20.244Z'
+labels:
+  - platform
+milestone: m-16
 dependencies:
   - TASK-117
 priority: medium

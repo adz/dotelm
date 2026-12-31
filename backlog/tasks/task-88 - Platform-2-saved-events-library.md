@@ -1,17 +1,19 @@
 ---
 id: TASK-88
-title: Saved events library
+title: 'Platform 2: saved events library'
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:32Z'
-updated_date: '2026-12-29T12:25:34Z'
+updated_date: '2026-12-31T07:58:20Z'
 field_updated_at:
-  content: '2026-12-29T12:25:34.360Z'
+  content: '2026-12-31T07:58:20.141Z'
+  labels: '2026-12-31T07:58:20.141Z'
 labels:
   - native
   - simulation
   - owner-decides
-milestone: m-11
+  - platform
+milestone: m-16
 dependencies: []
 priority: high
 ordinal: 11000

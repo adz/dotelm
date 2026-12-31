@@ -1,17 +1,19 @@
 ---
 id: TASK-54
-title: Several things at once in native programs through Axial
+title: 'Platform, runtime: several things at once in native programs through Axial'
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:28Z'
-updated_date: '2026-12-31T03:17:33Z'
+updated_date: '2026-12-31T07:58:20Z'
 field_updated_at:
-  content: '2026-12-31T03:17:33.840Z'
+  content: '2026-12-31T07:58:20.484Z'
+  labels: '2026-12-31T07:58:20.484Z'
 labels:
   - native
   - axial
   - owner-decides
-milestone: m-7
+  - platform
+milestone: m-16
 dependencies: []
 references:
   - TASK-121

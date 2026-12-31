@@ -1,15 +1,19 @@
 ---
 id: TASK-121
-title: Endless recursion in one request makes every other request wait
+title: >-
+  Platform, runtime: endless recursion in one request makes every other request
+  wait
 status: To Do
 assignee: []
 created_date: '2026-12-30T22:42:00Z'
-updated_date: '2026-12-31T03:17:33Z'
+updated_date: '2026-12-31T07:58:20Z'
 field_updated_at:
-  content: '2026-12-31T03:17:33.949Z'
+  content: '2026-12-31T07:58:20.606Z'
+  labels: '2026-12-31T07:58:20.605Z'
 labels:
   - runtime
-milestone: m-7
+  - platform
+milestone: m-16
 dependencies: []
 references:
   - TASK-54
