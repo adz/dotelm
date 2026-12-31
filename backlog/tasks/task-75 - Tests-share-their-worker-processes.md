@@ -1,13 +1,14 @@
 ---
 id: TASK-75
 title: Tests share their worker processes
-status: To Do
+status: In Progress
 assignee:
   - Duo
 created_date: '2026-12-29T12:04:30Z'
-updated_date: '2026-12-31T07:59:47Z'
+updated_date: '2026-12-31T11:33:26Z'
 field_updated_at:
   assignee: '2026-12-31T07:59:47.497Z'
+  status: '2026-12-31T11:33:26.422Z'
 labels:
   - tests
 milestone: m-9
@@ -17,6 +18,9 @@ ordinal: 75000
 workflow_history:
   - at: '2026-12-29T12:04:30Z'
     status: To Do
+  - at: '2026-12-31T11:33:26Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
