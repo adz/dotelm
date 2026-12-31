@@ -4,10 +4,10 @@ title: foreign for one function from .NET or C
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-29T12:41:37Z'
+updated_date: '2026-12-31T03:10:55Z'
 field_updated_at:
-  content: '2026-12-29T12:41:37.725Z'
   labels: '2026-12-29T12:41:37.725Z'
+  content: '2026-12-31T03:10:55.244Z'
 labels:
   - language
   - native
@@ -33,7 +33,15 @@ Add foreign for one function from .NET or C. The compiler compares the declared 
 - [x] #1 The owner has agreed to the design
 - [ ] #2 One .NET function is called through foreign
 - [ ] #3 The compiler checks the declared type against the type .NET has
+- [ ] #4 A foreign function that gives no Task is an error, unless its declaration says pure
+- [ ] #5 dotelm effects lists every function that says pure
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Agreed on 31 Dec: a foreign function must give a `Task`. The only way out is the word `pure` in its declaration, so that every such claim can be seen. It holds for libraries written by hand too, where nothing asks for the claim now. How far the claim itself can be checked is a task of its own.
+<!-- SECTION:NOTES:END -->
 
 ## Questions & answers
 
