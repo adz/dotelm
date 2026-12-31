@@ -1,9 +1,12 @@
 ---
 id: TASK-129
 title: Json deriving for a type with a rule that holds a recursive one with rules
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-31T05:04:06Z'
+updated_date: '2026-12-31T07:18:31Z'
+field_updated_at:
+  status: '2026-12-31T07:18:31.845Z'
 labels:
   - json
   - prover
@@ -16,6 +19,9 @@ ordinal: 128000
 workflow_history:
   - at: '2026-12-31T05:04:06Z'
     status: To Do
+  - at: '2026-12-31T07:18:31Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
