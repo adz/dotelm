@@ -5,9 +5,9 @@ status: To Do
 assignee:
   - X13
 created_date: '2026-12-31T09:58:36Z'
-updated_date: '2026-12-31T11:02:06Z'
+updated_date: '2026-12-31T11:28:25Z'
 field_updated_at:
-  content: '2026-12-31T11:02:06.720Z'
+  content: '2026-12-31T11:28:25.276Z'
 labels: []
 dependencies:
   - TASK-6
@@ -89,4 +89,58 @@ The owner finds it off to write the fields in the file and again in Elm, and wou
 - Each exchange in it is a module below: `Modbus.ReadCoils` has `Request`, `requestCodec`, `Reply(..)` and `replyCodec`. The names are the same in each, so nothing is put in front, and two replies may both have `Refused`.
 - Nothing is written to the project. The editor and `dotelm docs` show what is there.
 - General: a library says in some way that it makes modules from files with an ending.
+
+The idea after more talk on 31 Dec, still not decided. The file is a module, `src/Modbus.layout`, and gives a type and a codec for each layout: `Modbus.Request` and `Modbus.request`. Real bytes are fixed and not in the type, `=` is worked out, everything else is in the type as plain Int, List or Bool. Sizes such as U16 are only in the layout, never in Elm. Forms with braces, `<< >>` and signs were found ugly.
+
+```text
+-- What Modbus sends over TCP. The high byte of a number comes first.
+
+big endian
+
+
+layout Tcp body
+    transaction   U16
+    protocol      00 00
+    length        U16 = 1 + size body
+    unit          U8
+    body
+
+
+layout Request
+    = ReadCoils
+        function    01
+        address     U16
+        count       U16, 1 to 2000
+    | ReadRegisters
+        function    03
+        address     U16
+        count       U16, 1 to 125
+
+
+layout CoilsReply count
+    = Coils
+        function    01
+        length      U8 = size coils
+        coils       count Bits
+    | CoilsRefused
+        function    81
+        reason      Reason
+
+
+layout RegistersReply count
+    = Registers
+        function    03
+        length      U8 = size registers
+        registers   count U16
+    | RegistersRefused
+        function    83
+        reason      Reason
+
+
+layout Reason
+    = IllegalFunction   01
+    | IllegalAddress    02
+    | IllegalValue      03
+    | Other             U8
+```
 <!-- SECTION:NOTES:END -->
