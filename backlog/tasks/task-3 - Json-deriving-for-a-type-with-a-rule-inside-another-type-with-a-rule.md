@@ -1,13 +1,13 @@
 ---
 id: TASK-3
 title: Json deriving for a type with a rule inside another type with a rule
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T03:26:04Z'
+updated_date: '2026-12-31T04:18:49Z'
 field_updated_at:
-  content: '2026-12-31T03:26:04.565Z'
-  status: '2026-12-31T03:26:04.565Z'
+  status: '2026-12-31T04:18:49.379Z'
+  content: '2026-12-31T04:18:49.379Z'
 labels:
   - json
   - prover
@@ -26,6 +26,10 @@ workflow_history:
   - at: '2026-12-31T03:26:04Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-31T04:18:49Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [3]}
 ---
 
 ## Description
@@ -38,13 +42,15 @@ Deriving is refused for a type that has a rule inside another type that has a ru
 <!-- AC:BEGIN -->
 - [x] #1 A type with a rule inside another type with a rule derives
 - [x] #2 Its rules are checked when the JSON is read
-- [ ] #3 dotelm check accepts the code that deriving wrote for such a type
+- [x] #3 dotelm check accepts the code that deriving wrote for such a type
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Tried on 31 Dec at 0053ebe: an `Order` with a rule, holding a `Line` with a rule, derives, runs, and refuses bad JSON of both with its place. `dotelm check` still refuses the written reader (Q002): it takes the `Line` it is given as any value, so `count = 0`. Probably close to TASK-1.
+A function that needs a rule, handed to a decoder or a task, is asked about what the other arguments of the call give (Proof/Handed.elm).
 
-Another agent has taken this one. TASK-1 is left alone meanwhile, because both change src/DotElm.InElm/src/Proof/.
+Still refused, and not part of this: `Json` for a `Dict` of a type with a rule, where the writer is refused too, and for a type with a rule that holds one that both contains itself and has a rule inside. docs/deriving.md says so.
+
+TASK-1 can go on: nothing else is open in src/DotElm.InElm/src/Proof/.
 <!-- SECTION:NOTES:END -->
