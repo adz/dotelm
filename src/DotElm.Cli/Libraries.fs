@@ -176,6 +176,8 @@ let assembly (folder: string) : Flow<Host, string, string option> = flow {
             let! started = Clock.now
             do! givePlatform project |> Flow.mapError failed
             let! target = build project folder
+            for warning in ForeignPurity.check target do
+                Say.asideLine $"{project}: {warning}"
             do! FileSystem.createDirectory (Path.GetDirectoryName note) |> Flow.mapError failed
             do! FileSystem.writeAllLines note [ AppContext.BaseDirectory; target ] |> Flow.mapError failed
             do! FileSystem.setFileLastWriteTimeUtc note started.UtcDateTime |> Flow.mapError failed

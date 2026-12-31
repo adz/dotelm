@@ -20,8 +20,10 @@ let private request () =
     match Bind.read (File.ReadAllText list) with
     | Ok request -> request
     | Error problem -> failwith problem
+let private bindFiles = Bind.bind [ typeof<Example.Files.DecimalInteger>.Assembly ]
+
 let private elmOf request =
-    Bind.elmModule "files.bind.json" request (Bind.bind [] request) |> Host.run |> Result.defaultWith failwith
+    Bind.elmModule "files.bind.json" request (bindFiles request) |> Host.run |> Result.defaultWith failwith
 let private only (functions: (string * string) list) = {
     request () with
         Functions =
@@ -30,6 +32,7 @@ let private only (functions: (string * string) list) = {
                 Elm = elm
                 Method = method
                 Pure = false
+                PureBecause = None
                 Total = false
                 NeverNull = false
                 Effect = None
@@ -78,9 +81,39 @@ let ``a method that is said never to throw is looked into`` () =
     Assert.Contains("System.OverflowException", doubt)
 
 [<Fact>]
+let ``bind rejects a pure claim that depends on the current culture`` () =
+    let folder = Directory.CreateTempSubdirectory "dotelm-purity"
+    try
+        let path = Path.Combine(folder.FullName, "parse.bind.json")
+        File.WriteAllText(path, """{
+          "package": "demo/parse@1.0.0", "module": "Parse",
+          "functions": [{"elm": "parse", "method": "System.Int32.Parse(System.String)",
+                         "pure": true, "pureBecause": "only decimal digits"}]
+        }""")
+        Assert.Equal(1, Bind.run [ path; "--library"; folder.FullName ])
+        Assert.False(File.Exists(Path.Combine(folder.FullName, "Parse.Bound.cs")))
+    finally
+        folder.Delete true
+
+[<Fact>]
+let ``the example parses with fixed signs even when the current culture has other signs`` () =
+    let before = Globalization.CultureInfo.CurrentCulture
+    let changed = Globalization.CultureInfo.InvariantCulture.Clone() :?> Globalization.CultureInfo
+    changed.NumberFormat.NegativeSign <- "~"
+    try
+        Globalization.CultureInfo.CurrentCulture <- changed
+        Assert.Equal(-42, Int32.Parse("~42"))
+        Assert.Equal(Int32.MinValue, Example.Files.DecimalInteger.Parse(" -2147483648 "))
+        Assert.Throws<FormatException>(fun () -> Example.Files.DecimalInteger.Parse("~42") |> ignore) |> ignore
+        let method = typeof<Example.Files.DecimalInteger>.GetMethod "Parse"
+        Assert.Equal(Purity.Answer.Pure, Purity.inspect method)
+    finally
+        Globalization.CultureInfo.CurrentCulture <- before
+
+[<Fact>]
 let ``the example's files are what its list makes`` () =
     let request = request ()
-    let bound = Bind.bind [] request
+    let bound = bindFiles request
     let elm, code = Bind.files library request
     Assert.Equal(elmOf request, File.ReadAllText elm)
     Assert.Equal(Bind.csharpFile "files.bind.json" request bound, File.ReadAllText code)
@@ -146,7 +179,7 @@ let ``Elm types follow what .NET says of its nulls`` () =
             "files : String -> Task Failure (List String)"
             "join : Maybe String -> List (Maybe String) -> Result Failure String"
             "attributes : String -> Task Failure String"
-            "same : Maybe String -> Maybe String -> String -> Result Failure Bool"
+            "same : Maybe String -> Maybe String -> String -> Task Failure Bool"
             "distinct : List (Maybe String) -> Result Failure (List String)"
             "merged : List ( String, Int ) -> Result Failure (List ( String, Int ))"
             "lookUp : List ( String, Int ) -> String -> Result Failure Int"
@@ -190,6 +223,7 @@ let ``a pure method may not be async or stoppable or give nothing`` () =
         Elm = elm
         Method = method
         Pure = true
+        PureBecause = None
         Total = false
         NeverNull = false
         Effect = None
@@ -243,9 +277,11 @@ missing path =
     Files.readText path |> Task.map (\_ -> "") |> Task.onError (Files.failureName >> Task.succeed)
 
 
-same : String -> Result String Bool
+same : String -> Task x (Result String Bool)
 same comparison =
-    named (Files.same (Just "A") (Just "a") comparison)
+    Files.same (Just "A") (Just "a") comparison
+        |> Task.map Ok
+        |> Task.onError (Files.failureName >> Err >> Task.succeed)
 
 
 pairs : List ( String, Int )
@@ -282,10 +318,12 @@ main =
                 |> Task.andThen (\_ -> Files.attributes path |> failed)
                 |> Task.map (\found -> List.member found [ "Normal", "Archive" ])
                 |> Task.andThen (expect "attributes" True)
-                |> Task.andThen (\_ -> expect "enum" (Ok True) (same "OrdinalIgnoreCase"))
-                |> Task.andThen (\_ -> expect "another" (Ok False) (same "Ordinal"))
-                |> Task.andThen (\_ -> expect "no such name" (Err "System.ArgumentException") (same "ordinal"))
-                |> Task.andThen (\_ -> expect "a number" (Err "System.ArgumentException") (same "4"))
+                |> Task.andThen (\_ -> same "OrdinalIgnoreCase" |> Task.andThen (expect "enum" (Ok True)))
+                |> Task.andThen (\_ -> same "Ordinal" |> Task.andThen (expect "another" (Ok False)))
+                |> Task.andThen
+                    (\_ -> same "ordinal" |> Task.andThen (expect "no such name" (Err "System.ArgumentException")))
+                |> Task.andThen
+                    (\_ -> same "4" |> Task.andThen (expect "a number" (Err "System.ArgumentException")))
                 |> Task.andThen
                     (\_ -> expect "distinct" (Ok [ "b" ]) (named (Files.distinct [ Just "b", Just "b" ])))
                 |> Task.andThen (\_ -> expect "pairs" (Ok pairs) (named (Files.merged pairs)))

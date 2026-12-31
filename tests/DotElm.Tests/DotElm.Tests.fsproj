@@ -116,6 +116,7 @@
     <Compile Include="InstallTests.fs" />
     <Compile Include="HandleTests.fs" />
     <Compile Include="BindTests.fs" />
+    <Compile Include="PurityTests.fs" />
     <Compile Include="PackageTests.fs" />
     <Compile Include="../DotElm.Speed/Editor.fs" />
     <Compile Include="EditorTests.fs" />

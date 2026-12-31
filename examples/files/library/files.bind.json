@@ -6,7 +6,7 @@
   "functions": [
     { "elm": "combine", "method": "System.IO.Path.Combine(System.String, System.String)", "pure": true },
     { "elm": "extension", "method": "System.IO.Path.GetExtension(System.String)", "pure": true },
-    { "elm": "toInt", "method": "System.Int32.Parse(System.String)", "pure": true },
+    { "elm": "toInt", "method": "Example.Files.DecimalInteger.Parse(System.String)", "pure": true },
     { "elm": "larger", "method": "System.Math.Max(System.Int64, System.Int64)", "total": true },
     { "elm": "readText", "effect": "files", "method": "System.IO.File.ReadAllTextAsync(System.String, System.Threading.CancellationToken)" },
     {
@@ -21,7 +21,7 @@
       "pure": true
     },
     { "elm": "attributes", "effect": "files", "method": "System.IO.File.GetAttributes(System.String)" },
-    { "elm": "same", "method": "System.String.Equals(System.String, System.String, System.StringComparison)", "pure": true },
+    { "elm": "same", "method": "System.String.Equals(System.String, System.String, System.StringComparison)" },
     {
       "elm": "distinct",
       "method": "System.Linq.Enumerable.Distinct<System.String>(System.Collections.Generic.IEnumerable<System.String>)",
@@ -44,6 +44,6 @@
     { "elm": "reader", "method": "System.IO.StringReader..ctor(System.String)" },
     { "elm": "readLine", "method": "System.IO.StringReader.ReadLine" },
     { "elm": "closeReader", "method": "System.IO.StringReader.Dispose()" },
-    { "elm": "tryParse", "method": "System.Int32.TryParse(System.String, System.Int32&)", "pure": true }
+    { "elm": "tryParse", "method": "System.Int32.TryParse(System.String, System.Int32&)" }
   ]
 }

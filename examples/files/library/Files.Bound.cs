@@ -10,6 +10,7 @@ using DotElm.Core;
 
 namespace Example.Files;
 
+[global::System.CodeDom.Compiler.GeneratedCode("dotelm bind", "1")]
 public static class FilesBindings
 {
     [Elm("Files.failureName")]
@@ -30,8 +31,8 @@ public static class FilesBindings
         Bound.Pure(() => Bound.MaybeOf(global::System.IO.Path.GetExtension(Bound.OrNull(path))));
 
     [Elm("Files.toInt")]
-    public static Result<Failure, long> ToInt(string s) =>
-        Bound.Pure(() => (long)(int.Parse(s)));
+    public static Result<Failure, long> ToInt(string text) =>
+        Bound.Pure(() => (long)(global::Example.Files.DecimalInteger.Parse(text)));
 
     [Elm("Files.larger")]
     public static long Larger(long val1, long val2) =>
@@ -73,9 +74,9 @@ public static class FilesBindings
     public static Task<Failure, string> Attributes(string path) =>
         Bound.Blocking(stop => Bound.NameOf(global::System.IO.File.GetAttributes(path)));
 
-    [Elm("Files.same")]
-    public static Result<Failure, bool> Same(Maybe<string> a, Maybe<string> b, string comparisonType) =>
-        Bound.Pure(() =>
+    [Elm("Files.same"), Effect("System.String")]
+    public static Task<Failure, bool> Same(Maybe<string> a, Maybe<string> b, string comparisonType) =>
+        Bound.Blocking(stop =>
             string.Equals(
                 Bound.OrNull(a),
                 Bound.OrNull(b),

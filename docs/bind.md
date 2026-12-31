@@ -66,13 +66,16 @@ This is how a method or class is written:
 | Option | Write it when | Without it |
 | --- | --- | --- |
 | `"pure": true` | the same arguments always give the same answer, and nothing else happens | the function is a `Task` |
+| `"pureBecause": "…"` | you can explain a claim the code cannot show | an unknown claim gives a warning |
 | `"total": true`, beside `pure` | it can never throw | the answer is a `Result Failure` |
 | `"neverNull": true` | the answer is never null, though the library does not say so | such an answer is a `Maybe` |
 | `"effect": "files"` | `dotelm effects` should show a better word than the .NET class | it shows the class |
 | `"borrowed": true` | the library closes the object that this gives | the caller owns it, and it is closed for them |
 
-- **When you doubt whether a method is pure,** leave the word out. A method wrongly called pure can make a proof false.
-  One wrongly left a `Task` costs only convenience.
+- **Purity is checked in the compiled .NET code.** If a method can use an effect, `bind` reports the call path (B002)
+  and writes nothing. If it cannot tell, it warns (B003). A nonempty `pureBecause` silences only the warning.
+- **When in doubt, leave `pure` out.** A wrong claim can make a proof false. For example, `Int32.Parse(string)`
+  uses the current culture. Use fixed rules for parsing, as the example's `DecimalInteger.Parse` does.
 - **These cannot be pure:** an async method, one that can be stopped, and one that gives nothing.
 - **When you doubt whether it is total,** leave that out as well. `dotelm bind` looks into the compiled code of each
   `total` method and of all that it calls. When it finds a way to throw, or can't rule one out, it says so and goes on:

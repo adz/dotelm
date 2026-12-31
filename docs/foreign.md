@@ -166,6 +166,10 @@ type Clocks =
 When a program is made, every foreign function it can reach is compared with its method. A missing method, or one with
 another type, is an error that shows both types.
 
+When `dotelm` builds a library's .NET project, it reads the compiled code of hand-written methods that do not return
+`Task`, `Cmd` or `Sub`. It warns with the call path if it finds an effect (B002) or cannot tell (B003).
+It skips the check when it reuses an unchanged library. Throwing alone is not an effect for this check.
+
 | Elm | .NET |
 | --- | --- |
 | `Int`, `Float`, `Bool`, `String`, `Char` | `long`, `double`, `bool`, `string`, `Rune` |

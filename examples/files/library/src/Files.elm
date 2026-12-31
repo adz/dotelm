@@ -72,7 +72,7 @@ combine : String -> String -> Result Failure String
 extension : Maybe String -> Result Failure (Maybe String)
 
 
-{-| System.Int32.Parse(System.String)
+{-| Example.Files.DecimalInteger.Parse(System.String)
 -}
 toInt : String -> Result Failure Int
 
@@ -126,7 +126,7 @@ CurrentCulture, CurrentCultureIgnoreCase, InvariantCulture, InvariantCultureIgno
 OrdinalIgnoreCase
 
 -}
-same : Maybe String -> Maybe String -> String -> Result Failure Bool
+same : Maybe String -> Maybe String -> String -> Task Failure Bool
 
 
 {-| System.Linq.Enumerable.Distinct<System.String>(System.Collections.Generic.IEnumerable<System.String>)
