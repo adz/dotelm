@@ -324,11 +324,11 @@ holdsEquality library kind seen =
                 Set.insert key seen
         in
         case kind of
-            Named name [] ->
-                if primitiveOf name == Just "Float" then
+            Named name arguments ->
+                if primitiveOf name == Just "Float" || Set.member (typeName name) library.listed then
                     ( False, nextSeen )
 
-                else if isPrimitive name then
+                else if isPrimitive name && List.isEmpty arguments then
                     ( True, nextSeen )
 
                 else

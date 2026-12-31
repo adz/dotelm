@@ -33,11 +33,11 @@ does not depend on these is found once for the program: the proof of each rule a
 -}
 library :
     Set String
-    -> Set TypeName
+    -> { opaque : Set TypeName, listed : Set TypeName }
     -> Dict TypeName TypeDefinition
     -> Modules
     -> (List GlobalName -> Library)
-library trusted opaque types modules =
+library trusted { opaque, listed } types modules =
     let
         all =
             modules
@@ -127,6 +127,7 @@ library trusted opaque types modules =
         { definitions = definitions
         , types = types
         , opaque = opaque
+        , listed = listed
         , trusted = trusted
         , requires = requires
         , walks = walks

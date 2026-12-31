@@ -86,6 +86,7 @@ world =
     , reviewed = Set.empty
     , foreign = Set.empty
     , outside = Set.empty
+    , listed = Set.empty
     , runsAll = False
     , make = \_ _ -> ""
     }

@@ -96,6 +96,7 @@ type alias Library =
     { definitions : Dict TypeName Definition
     , types : Dict TypeName TypeDefinition
     , opaque : Set TypeName
+    , listed : Set TypeName
     , trusted : Set String
     , requires : Dict TypeName (List Expr)
     , walks : Dict TypeName Int

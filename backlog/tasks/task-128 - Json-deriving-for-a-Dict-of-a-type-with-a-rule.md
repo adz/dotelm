@@ -1,12 +1,13 @@
 ---
 id: TASK-128
 title: Json deriving for a Dict of a type with a rule
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-31T05:04:06Z'
-updated_date: '2026-12-31T06:02:57Z'
+updated_date: '2026-12-31T06:39:54Z'
 field_updated_at:
-  status: '2026-12-31T06:02:57.866Z'
+  status: '2026-12-31T06:39:54.641Z'
+  content: '2026-12-31T06:39:54.641Z'
 labels:
   - json
   - prover
@@ -23,6 +24,10 @@ workflow_history:
   - at: '2026-12-31T06:02:57Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-31T06:39:54Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -33,8 +38,20 @@ Json derives code for a type that holds a Dict of a type with a rule, and dotelm
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 dotelm check accepts the derived reader of a type that holds a Dict of a type with a rule
-- [ ] #2 dotelm check accepts the derived writer of such a type
-- [ ] #3 A reader that puts a value which breaks the rule into the Dict is refused
-- [ ] #4 docs/deriving.md no longer names this as refused
+- [x] #1 dotelm check accepts the derived reader of a type that holds a Dict of a type with a rule
+- [x] #2 dotelm check accepts the derived writer of such a type
+- [x] #3 A reader that puts a value which breaks the rule into the Dict is refused
+- [x] #4 docs/deriving.md no longer names this as refused
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Json for a type that holds a `Dict` of a type with a rule is proved in both directions, with any number of values. That goes for a type with a rule of its own around the `Dict` too, a `Dict` in a `Dict`, and lists or `Maybe` in it.
+
+- The proof that opens calls now goes into `Dict` and `Set`, as they are written in Elm. Their `==` is left out, because two that are equal can be built differently.
+- `Dict.map`, `Dict.foldr` and their like ask the function only about the values in the `Dict`, as was so for a list.
+- No promise was needed for `keyValuePairs`: its type already says it.
+
+29 wrong programs in `Keyed.elm` stay refused. Code by hand is still tested and not proved with `Dict.get` and `Dict.insert`, and when `Dict.map` makes the values right itself.
+<!-- SECTION:FINAL_SUMMARY:END -->

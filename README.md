@@ -61,8 +61,9 @@ code, and never change what a program does.
 
 ## Limits
 
-- **Proofs cover a part of the language.** `Int`, `Bool`, records, lists and custom types are supported. `Float`,
-  `Dict`, `Set`, `Array` and most functions on text are tested on samples, and reported as that.
+- **Proofs cover a part of the language.** `Int`, `Bool`, records, lists and custom types are supported, and
+  rules about all items of a `Dict` or `Set`. `Float`, `Array`, `Dict.get` and its like, and most functions on text are
+  tested on samples, and reported as that.
 - **A proof is relative to its contract,** and relies on the compiler and Z3 being right. `dotelm mutate` changes the
   code and lists the changes that no contract or test notices.
 - **It is new.** It runs on Linux and Windows, and nothing uses it in production.

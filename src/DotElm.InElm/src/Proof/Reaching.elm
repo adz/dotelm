@@ -29,6 +29,10 @@ type alias World =
     -- Types that are written in .NET, but not by us.
     , foreign : Set TypeName
 
+    -- Dict and its like: written in Elm, tried with lists of items, and equal when their items are. They are among the
+    -- foreign ones too.
+    , listed : Set TypeName
+
     -- Those that .NET has a class for.
     , outside : Set TypeName
 

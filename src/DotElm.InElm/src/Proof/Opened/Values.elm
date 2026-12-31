@@ -1019,7 +1019,7 @@ describeClosure closure state =
                         _ ->
                             Nothing
             in
-            case Proof.Opened.Placed.inPlace scope.given parameters body of
+            case Proof.Opened.Placed.inPlace state.library.definitions scope.given parameters body of
                 Just { key, taken } ->
                     let
                         values =

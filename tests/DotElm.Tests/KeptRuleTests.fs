@@ -716,6 +716,16 @@ let ``a function that calls itself keeps the rule of the items`` () =
     let _, right, wrong = judged [ "Together" ]
     Assert.Equal((5, 13), (right, wrong))
 
+/// What comes out of a Dict was put in: read, changed and written, with any number of values.
+[<Fact>]
+let ``a Dict of a type with a rule is read and written`` () =
+    let report, right, wrong = judged [ "Keyed" ]
+    Assert.Equal((9, 29), (right, wrong))
+    // What is not wrong is proved, and so is all that is derived.
+    let isOpen (answer: Checks.Answer) =
+        answer.Verdict <> Checks.Verdict.Proved && not (answer.Property.Name.StartsWith "wrong")
+    Assert.Empty(report.Answers |> List.filter isOpen |> List.map (fun answer -> answer.Property.Name))
+
 let private moreAppCases =
     """
 wrongLoad : Cmd Msg

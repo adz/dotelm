@@ -174,7 +174,8 @@ fails if a primitive is added here without being compared.
 | `Int`, `Bool`, `()`, tuples, closed records, `Maybe`, `Result`, custom types that do not contain themselves | proved |
 | `String` | proved when the rule only passes it on or compares it as a whole |
 | Lists, and types that contain themselves | proved [in these ways](#lists-and-recursive-data) |
-| `Float`, `Char`, `Dict`, `Set`, `Array` | run with values of these, and not proved |
+| `Dict` and `Set` | proved when the rule is about all items, and the function goes through them, as `Dict.map` and `Dict.values` do; otherwise run |
+| `Float`, `Char`, `Array` | run with values of these, and not proved |
 
 | A rule uses | |
 | --- | --- |

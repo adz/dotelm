@@ -1255,7 +1255,7 @@ general value state =
                 FunctionShape (LambdaClosure scope parameters body) ->
                     let
                         taken =
-                            Proof.Opened.Placed.inPlace scope.given parameters body
+                            Proof.Opened.Placed.inPlace state.library.definitions scope.given parameters body
                                 |> Maybe.map .taken
                                 |> Maybe.withDefault []
 

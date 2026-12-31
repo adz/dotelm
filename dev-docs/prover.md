@@ -52,7 +52,8 @@ ran out of time is not kept.
 types say which arguments the `Line` for `orderFrom` can come from, and those owe its rule. A type can also take values:
 with `type Codec item = Codec (Decoder item) (item -> Value)`, whoever writes with a codec that holds `lineToJson` owes
 the rule too (`Taking` in `RulePlaces`). `Contracts` leaves out exactly the uses that `Handed` can follow to the end, and
-`Kept` asks what is owed for them. Anything else stays with `Contracts`, which asks for every value.
+`Kept` asks what is owed for them. Anything else stays with `Contracts`. It asks for every value, or for the items when
+the function that is called gives nothing but the items of a list, or the keys and values of a `Dict` (`eachItem`).
 
 A counterexample is only told after the compiled program failed with those very values. When it does not fail, the
 answer is unknown and says that the prover is wrong. A rule that relies on what untested .NET code returns is refused
@@ -64,7 +65,8 @@ outside the chosen path. It shows up to three calls and leaves unknown parts mar
 - Z3 gets the program's types as datatypes, and whole numbers with a limit instead of 64 bits.
 - A call of a function that calls itself becomes an uninterpreted function of its arguments. A function given as an
   argument becomes a part of the name, with the values it holds as further arguments. One that is written in place, such
-  as `\item -> item.count >= least`, is named by what it is made of (`Placed`). Such a function is opened only when it
+  as `\item -> item.count >= least`, is named by what it is made of (`Placed`). What a function requires is named by what
+  it says, so that it is the same as the rule of the type. Such a function is opened only when it
   calls itself on a part of one argument, because an equation such as `f x = 1 + f x` proves anything. Others are written
   out in place, which gives an answer only when it ends on every path.
 - For each such function a second one, `_ends`, says whether the call ends without a fault. Every number that a term can
@@ -73,6 +75,9 @@ outside the chosen path. It shows up to three calls and leaves unknown parts mar
 - All questions of a round go to z3 in a few scripts, with a check after each step. Promises come first, in rounds, and
   a promise is used only after an earlier round has proved it. Then come the rules, and by induction those still open.
   What a call requires is a rule too, and so is that a `requires` never faults.
+- `Dict`, `Set` and `Array` are the trees that elm/core has for them (`World.listed`). So what comes out of
+  `Dict.values` is known by the rule that was asked of `Dict.values`. Their `==` is left out: it compares the items, and
+  two trees with the same items can differ.
 - It only proves. The other steps find what is wrong.
 
 `ChecksOpenedTests` holds rules that are false on purpose. A change to the translation needs more of them.

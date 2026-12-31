@@ -6,13 +6,14 @@ from around it become arguments. So a function that is written at two places, as
 one function.
 -}
 
-import Checked exposing (Type)
+import Checked exposing (Type, TypeName, typeName)
 import Core
     exposing
         ( Binding(..)
         , Branch(..)
         , Case
         , Constant(..)
+        , Definition
         , Expr(..)
         , Form(..)
         , Group(..)
@@ -34,17 +35,21 @@ type alias Placed =
     { key : String, taken : List Int }
 
 
-{-| `own` are the names that are bound inside, by the numbers that the key has for them.
+{-| `own` are the names that are bound inside, by what the key says for them, and `count` is how many there were.
 -}
 type alias Names =
-    { own : Dict Int Int, taken : List Int }
+    { own : Dict Int String, count : Int, taken : List Int }
+
+
+type alias Definitions =
+    Dict TypeName Definition
 
 
 {-| `Nothing` when a function in it calls itself.
 -}
-inPlace : Given -> List Parameter -> Expr -> Maybe Placed
-inPlace given parameters body =
-    lambda given parameters body { own = Dict.empty, taken = [] }
+inPlace : Definitions -> Given -> List Parameter -> Expr -> Maybe Placed
+inPlace definitions given parameters body =
+    lambda definitions given parameters body { own = Dict.empty, count = 0, taken = [] }
         |> Maybe.map (\( key, names ) -> { key = key, taken = List.reverse names.taken })
 
 
@@ -53,8 +58,8 @@ type alias Writing =
 
 
 plain : String -> Writing
-plain written names =
-    Just ( written, names )
+plain text names =
+    Just ( text, names )
 
 
 inOrder : String -> List Writing -> Writing
@@ -62,19 +67,23 @@ inOrder word parts names =
     let
         step part =
             Maybe.andThen
-                (\( written, before ) ->
-                    part before |> Maybe.map (\( one, after ) -> ( one :: written, after ))
+                (\( done, before ) ->
+                    part before |> Maybe.map (\( one, after ) -> ( one :: done, after ))
                 )
     in
     List.foldl step (Just ( [], names )) parts
         |> Maybe.map
-            (\( written, after ) -> ( word ++ "(" ++ String.join "," (List.reverse written) ++ ")", after ))
+            (\( done, after ) -> ( word ++ "(" ++ String.join "," (List.reverse done) ++ ")", after ))
 
 
 typeOf : Given -> Type -> String
 typeOf given kind =
-    Types.substitute (\id -> Dict.get id given |> Maybe.withDefault (Checked.Variable id)) kind
-        |> Proof.Model.typeKey
+    substituted given kind |> Proof.Model.typeKey
+
+
+substituted : Given -> Type -> Type
+substituted given =
+    Types.substitute (\id -> Dict.get id given |> Maybe.withDefault (Checked.Variable id))
 
 
 typesOf : Given -> List Type -> String
@@ -91,14 +100,21 @@ quoted text =
 
 bind : List Int -> Names -> Names
 bind locals names =
-    { names | own = List.foldl (\local own -> Dict.insert local (Dict.size own) own) names.own locals }
+    let
+        step local before =
+            { before
+                | own = Dict.insert local ("own" ++ String.fromInt before.count) before.own
+                , count = before.count + 1
+            }
+    in
+    List.foldl step names locals
 
 
 name : Int -> Writing
 name local names =
     case Dict.get local names.own of
-        Just number ->
-            Just ( "own" ++ String.fromInt number, names )
+        Just known ->
+            Just ( known, names )
 
         Nothing ->
             let
@@ -119,17 +135,17 @@ name local names =
                         )
 
 
-lambda : Given -> List Parameter -> Expr -> Writing
-lambda given parameters body names =
+lambda : Definitions -> Given -> List Parameter -> Expr -> Writing
+lambda definitions given parameters body names =
     bind (List.map .local parameters) names
-        |> inOrder ("\\" ++ typesOf given (List.map .kind parameters)) [ expression given body ]
+        |> inOrder ("\\" ++ typesOf given (List.map .kind parameters)) [ expression definitions given body ]
 
 
-expression : Given -> Expr -> Writing
-expression given (Expr kind _ form) =
+expression : Definitions -> Given -> Expr -> Writing
+expression definitions given (Expr kind _ form) =
     let
         each =
-            List.map (expression given)
+            List.map (expression definitions given)
 
         kindHere =
             typeOf given kind
@@ -169,13 +185,17 @@ expression given (Expr kind _ form) =
             inOrder ("part " ++ stepOf step) (each [ target ])
 
         Lambda parameters body ->
-            lambda given parameters body
+            lambda definitions given parameters body
 
         Apply head items ->
-            inOrder "call" (each (head :: items))
+            inBody definitions given head items
+                |> Maybe.withDefault (inOrder "call" (each (head :: items)))
 
         Negate item ->
             inOrder "negate" (each [ item ])
+
+        If test (Expr _ _ (Constant (Bool True))) (Expr _ _ (Constant (Bool False))) ->
+            expression definitions given test
 
         If test yes no ->
             inOrder "if" (each [ test, yes, no ])
@@ -186,10 +206,10 @@ expression given (Expr kind _ form) =
         Let (Group False bindings) body ->
             let
                 bound (Binding local _ quantified value) names =
-                    expression given value names
+                    expression definitions given value names
                         |> Maybe.map
-                            (\( written, after ) ->
-                                ( String.join " " (List.map (.id >> String.fromInt) quantified) ++ "=" ++ written
+                            (\( text, after ) ->
+                                ( String.join " " (List.map (.id >> String.fromInt) quantified) ++ "=" ++ text
                                 , bind [ local ] after
                                 )
                             )
@@ -199,12 +219,82 @@ expression given (Expr kind _ form) =
         Match subject tree branches ->
             let
                 branch (Branch parameters body) =
-                    lambda given parameters body
+                    lambda definitions given parameters body
             in
             inOrder ("match " ++ treeOf given tree) (each [ subject ] ++ List.map branch branches)
 
         Impossible fault ->
             plain ("impossible " ++ quoted fault)
+
+
+{-| What a function requires has a name of its own for each function. Two that require the same are one here, so this
+writes what it says. A function that is called where it is written is its body too. Only names are given to it, because
+anything else could fault where it is not used.
+-}
+inBody : Definitions -> Given -> Expr -> List Expr -> Maybe Writing
+inBody definitions given head items =
+    let
+        locals =
+            List.filterMap localOf items
+
+        bodyOf ofBody parameters body =
+            if List.length locals == List.length items && List.length items == List.length parameters then
+                Just (written (List.map .local parameters) locals (expression definitions ofBody body))
+
+            else
+                Nothing
+    in
+    case head of
+        Expr _ _ (Lambda parameters body) ->
+            bodyOf given parameters body
+
+        Expr _ _ (Global called types) ->
+            case Dict.get (typeName called) definitions |> Maybe.map (\found -> ( found.quantified, found.body )) of
+                Just ( quantified, Expr _ _ (Lambda parameters body) ) ->
+                    let
+                        kinds =
+                            List.map2 (\{ id } kind -> ( id, substituted given kind )) quantified types
+                                |> Dict.fromList
+                    in
+                    if String.startsWith "$requires/" called.name then
+                        bodyOf kinds parameters body
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+localOf : Expr -> Maybe Int
+localOf (Expr _ _ form) =
+    case form of
+        Local local [] ->
+            Just local
+
+        _ ->
+            Nothing
+
+
+{-| The body of a function, with the names that it is given for its own.
+-}
+written : List Int -> List Int -> Writing -> Writing
+written parameters locals body names =
+    let
+        step ( parameter, local ) ( own, before ) =
+            name local before
+                |> Maybe.map (\( known, after ) -> ( Dict.insert parameter known own, after ))
+                |> Maybe.withDefault ( own, before )
+
+        ( ownOfBody, afterNames ) =
+            List.map2 Tuple.pair parameters locals
+                |> List.foldl step ( Dict.empty, names )
+    in
+    body { afterNames | own = Dict.union ownOfBody afterNames.own }
+        |> Maybe.map (Tuple.mapSecond (\after -> { after | own = names.own }))
 
 
 fieldsOf : Form -> List ( String, Expr )

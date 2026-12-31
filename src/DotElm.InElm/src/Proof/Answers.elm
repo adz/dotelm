@@ -839,7 +839,17 @@ openedIn world modules =
             Reaching.inputsOf world modules Dict.empty
 
         libraryFor =
-            Opened.library world.trusted world.foreign inputs.types modules
+            Opened.library world.trusted
+                { opaque = Set.diff world.foreign world.listed, listed = world.listed }
+                (Dict.union inputs.types listedTypes)
+                modules
+
+        listedTypes =
+            Dict.values modules
+                |> List.concatMap .types
+                |> List.map (\definition -> ( typeName definition.name, definition ))
+                |> List.filter (\( name, _ ) -> Set.member name world.listed)
+                |> Dict.fromList
 
         -- Whether anything meets a condition is found by trying, and hardly ever a proof.
         isKnown { name } =

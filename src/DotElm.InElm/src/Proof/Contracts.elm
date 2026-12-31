@@ -1172,28 +1172,53 @@ collectHandedUses byFunction given item state =
             collectUses byFunction item state
 
 
+{-| `given` are the lists that the first arguments of the function come from.
+-}
 type alias Walk =
-    { home : ModuleId, function : Expr, others : List Expr, list : Expr }
+    { function : Expr, others : List Expr, list : Expr, given : List Expr }
 
 
-{-| A call that gives nothing but the items of a list to a function first. The type of the called function shows it: it
-has a variable for the items, and values of that type only come from the list. Only elm's own packages count, because a
-.NET function could make a value of any type out of nothing.
+{-| A call that gives nothing but the items of a list to a function first, or the keys and values of a Dict. The type
+of the called function shows it: it has a variable for the items, and values of that type only come from the list. Only
+elm's own packages count, because a .NET function could make a value of any type out of nothing.
 -}
 eachItem : State -> Expr -> List Expr -> Maybe Walk
 eachItem state head arguments =
     case ( formOf head, arguments, List.reverse arguments ) of
         ( Global { home, name } _, function :: rest, list :: _ ) ->
             if String.startsWith "elm/" home.package && not (List.isEmpty rest) then
+                let
+                    walk given =
+                        { function = function
+                        , others = List.take (List.length rest - 1) rest
+                        , list = list
+                        , given = given
+                        }
+
+                    itemsBy listed kinds kind =
+                        call (siteOf list)
+                            (expression (siteOf list)
+                                (Checked.arrows [ typeOf list ] (Checked.Named listType [ kind ]))
+                                (Global listed kinds)
+                            )
+                            [ list ]
+                in
                 case ( definitionOf state home name |> Maybe.map givesItems, typeOf list ) of
-                    ( Just count, Checked.Named listName _ ) ->
+                    ( Just ( count, 1 ), _ ) ->
+                        if count == List.length arguments then
+                            Just (walk [ list ])
+
+                        else
+                            Nothing
+
+                    ( Just ( count, 2 ), Checked.Named dict [ key, value ] ) ->
                         if count == List.length arguments then
                             Just
-                                { home = listName.home
-                                , function = function
-                                , others = List.take (List.length rest - 1) rest
-                                , list = list
-                                }
+                                (walk
+                                    [ itemsBy { dict | name = "keys" } [ key, value ] key
+                                    , itemsBy { dict | name = "values" } [ key, value ] value
+                                    ]
+                                )
 
                         else
                             Nothing
@@ -1208,6 +1233,11 @@ eachItem state head arguments =
             Nothing
 
 
+listType : GlobalName
+listType =
+    coreName "List" "List"
+
+
 definitionOf : State -> ModuleId -> String -> Maybe Definition
 definitionOf { prepared } home name =
     Dict.get ( home.package, home.name ) prepared.modules
@@ -1219,9 +1249,10 @@ definitionOf { prepared } home name =
             )
 
 
-{-| How many arguments a function has that gives the items of its last one to its first one, and 0 for any other.
+{-| How many arguments a function has that gives the items of its last one to its first one, and how many it gives at
+once: the item of a list, or the key and the value of a Dict. It is 0 for any other.
 -}
-givesItems : Definition -> Int
+givesItems : Definition -> ( Int, Int )
 givesItems { quantified, body } =
     let
         ( parameters, _ ) =
@@ -1233,31 +1264,49 @@ givesItems { quantified, body } =
                 |> List.map .constraint
                 |> List.any (\constraint -> constraint == Checked.Unconstrained || constraint == Checked.Comparable)
 
-        mentions id kind =
+        mentions kind id =
             Set.member id (Types.mentioned kind Set.empty)
-    in
-    case ( parameters, List.reverse parameters ) of
-        ( (Checked.Function (Checked.Variable id) made) :: rest, last :: _ ) ->
-            let
-                between =
-                    List.take (List.length rest - 1) rest
 
-                isListOfThose =
-                    case last of
-                        Checked.Named list [ Checked.Variable item ] ->
-                            list.name == "List" && list.home.name == [ "List" ] && item == id
+        between =
+            List.drop 1 parameters |> List.reverse |> List.drop 1
 
-                        _ ->
-                            False
-            in
-            if isListOfThose && isFree id && not (List.any (mentions id) (made :: between)) then
-                List.length parameters
+        gives ids others =
+            if
+                List.all isFree ids
+                    && not (List.any (\kind -> List.any (mentions kind) ids) (others ++ between))
+                    && Set.size (Set.fromList ids)
+                    == List.length ids
+            then
+                ( List.length parameters, List.length ids )
 
             else
-                0
+                ( 0, 0 )
+
+        isFrom name kind =
+            kind.name == name && kind.home == (coreName name name).home
+    in
+    case ( parameters, List.reverse parameters ) of
+        ( (Checked.Function (Checked.Variable first) made) :: _ :: _, last :: _ ) ->
+            case ( last, made ) of
+                ( Checked.Named list [ Checked.Variable item ], _ ) ->
+                    if isFrom "List" list && item == first then
+                        gives [ item ] [ made ]
+
+                    else
+                        ( 0, 0 )
+
+                ( Checked.Named dict [ key, value ], Checked.Function (Checked.Variable second) rest ) ->
+                    if isFrom "Dict" dict && key == Checked.Variable first && value == Checked.Variable second then
+                        gives [ first, second ] [ rest ]
+
+                    else
+                        ( 0, 0 )
+
+                _ ->
+                    ( 0, 0 )
 
         _ ->
-            0
+            ( 0, 0 )
 
 
 {-| What the function needs is asked for the items of the list, and not for every value.
@@ -1268,39 +1317,114 @@ collectItemUses :
     -> Walk
     -> State
     -> ( List CallUse, State )
-collectItemUses byFunction site { home, function, others, list } state =
+collectItemUses byFunction site { function, others, list, given } state =
     let
-        ( ( item, body ), afterItem ) =
+        count =
+            List.length given
+
+        ( ( items, body ), afterItems ) =
             case formOf function of
-                Lambda (first :: rest) inner ->
-                    ( ( [ first ], lambda site rest inner ), state )
+                Lambda parameters inner ->
+                    if List.length parameters >= count then
+                        ( ( List.take count parameters, lambda site (List.drop count parameters) inner ), state )
+
+                    else
+                        applied
 
                 _ ->
-                    parametersFor "item" (argumentsOf (typeOf function) |> List.take 1) state
-                        |> Tuple.mapFirst (\own -> ( own, call site function (argumentsFor site own) ))
+                    applied
+
+        applied =
+            parametersFor "item" (argumentsOf (typeOf function) |> List.take count) state
+                |> Tuple.mapFirst (\own -> ( own, call site function (argumentsFor site own) ))
 
         ( ofFunction, afterFunction ) =
-            collectUses byFunction body afterItem
+            collectUses byFunction body afterItems
 
         ( ofOthers, final ) =
             mapState (collectUses byFunction) (others ++ [ list ]) afterFunction
 
-        forAll check =
-            let
-                kinds =
-                    List.map .kind item
-            in
+        -- It is asked for each value and any key, or for each key when that is all that it is about.
+        asked use =
+            case
+                List.map2 Tuple.pair items given
+                    |> List.reverse
+                    |> List.partition (\( item, _ ) -> mentionsLocal item.local use.check)
+            of
+                ( ( item, from ) :: alsoAbout, _ ) ->
+                    { use
+                        | parameters = List.map Tuple.first alsoAbout ++ use.parameters
+                        , check = forAll item from use.check
+                    }
+
+                ( [], ( item, from ) :: _ ) ->
+                    { use | check = forAll item from use.check }
+
+                ( [], [] ) ->
+                    use
+
+        -- The rule of a type says each part for all items, and so does this.
+        forAll item from =
+            conditionsIn final >> List.map (forEach item from) >> conjunction site
+
+        forEach item from check =
             expression site
                 boolType
                 (Apply
                     (expression site
-                        (Checked.arrows [ Checked.arrows kinds boolType, typeOf list ] boolType)
-                        (Global { home = home, name = "all" } kinds)
+                        (Checked.arrows [ Checked.arrows [ item.kind ] boolType, typeOf from ] boolType)
+                        (Global { home = listType.home, name = "all" } [ item.kind ])
                     )
-                    [ lambda site item check, list ]
+                    [ lambda site [ item ] check, from ]
                 )
     in
-    ( transformUses forAll ofFunction ++ List.concat ofOthers, final )
+    ( List.map asked ofFunction ++ List.concat ofOthers, final )
+
+
+{-| The conditions that a check is made of. All of them hold just when it does, and each is only looked at when those
+before it hold.
+-}
+conditionsIn : State -> Expr -> List Expr
+conditionsIn state ((Expr _ site form) as check) =
+    let
+        inBody parameters items body =
+            case conditionsIn state body of
+                [ _ ] ->
+                    [ check ]
+
+                several ->
+                    several |> List.map (\one -> expression site boolType (Apply (lambda site parameters one) items))
+    in
+    case form of
+        If test yes (Expr _ _ (Constant (Bool False))) ->
+            conditionsIn state test ++ conditionsIn state yes
+
+        Constant (Bool True) ->
+            []
+
+        Apply (Expr _ _ (Lambda parameters body)) items ->
+            inBody parameters items body
+
+        Apply (Expr _ _ (Global { home, name } [])) items ->
+            case ( String.startsWith "$requires/" name, definitionOf state home name |> Maybe.map (.body >> formOf) ) of
+                ( True, Just (Lambda parameters body) ) ->
+                    inBody parameters items body
+
+                _ ->
+                    [ check ]
+
+        _ ->
+            [ check ]
+
+
+mentionsLocal : Int -> Expr -> Bool
+mentionsLocal wanted (Expr _ _ form) =
+    case form of
+        Local local _ ->
+            local == wanted
+
+        _ ->
+            Core.children form |> List.any (mentionsLocal wanted)
 
 
 collectLambdaUses :

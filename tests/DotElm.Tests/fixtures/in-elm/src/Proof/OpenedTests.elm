@@ -202,9 +202,14 @@ modulesOf definitions conditions =
     Dict.singleton ( "app", [ "M" ] ) (moduleOf definitions conditions)
 
 
+noForeign : { opaque : Set a, listed : Set a }
+noForeign =
+    { opaque = Set.empty, listed = Set.empty }
+
+
 libraryOf : List Definition -> Set String -> Library
 libraryOf definitions trusted =
-    library trusted Set.empty Dict.empty (modulesOf definitions []) (List.map .name definitions)
+    library trusted noForeign Dict.empty (modulesOf definitions []) (List.map .name definitions)
 
 
 conditionOf : GlobalName -> ConditionKind -> Int -> Expr -> Condition
@@ -382,7 +387,7 @@ all =
       , let
             kept =
                 library Set.empty
-                    Set.empty
+                    noForeign
                     Dict.empty
                     (modulesOf [ trueRule, unusedDefinition ] [])
                     [ trueRule.name ]
@@ -415,7 +420,7 @@ all =
 
             kept =
                 library Set.empty
-                    Set.empty
+                    noForeign
                     Dict.empty
                     (modulesOf [ { name = function, quantified = [], body = Expr boolType 0 (Constant (Core.Bool True)) } ] conditions)
                     [ function ]
@@ -453,7 +458,7 @@ all =
 
             libraryHere =
                 library Set.empty
-                    Set.empty
+                    noForeign
                     Dict.empty
                     (modulesOf [ definition ] [ ensures ])
                     [ function ]
@@ -496,7 +501,7 @@ all =
 
             libraryHere =
                 library Set.empty
-                    Set.empty
+                    noForeign
                     Dict.empty
                     (modulesOf [ definition ] [ ensures ])
                     [ function ]
