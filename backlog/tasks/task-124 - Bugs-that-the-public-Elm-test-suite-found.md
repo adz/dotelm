@@ -1,9 +1,13 @@
 ---
 id: TASK-124
 title: Bugs that the public Elm test suite found
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-31T00:22:34Z'
+updated_date: '2026-12-31T01:22:42Z'
+field_updated_at:
+  status: '2026-12-31T01:22:42.015Z'
+  content: '2026-12-31T01:22:42.015Z'
 labels:
   - compiler
   - elm
@@ -13,6 +17,9 @@ ordinal: 124000
 workflow_history:
   - at: '2026-12-31T00:22:34Z'
     status: To Do
+  - at: '2026-12-31T01:22:42Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -38,3 +45,9 @@ The [Elm test suite](https://github.com/eco-lang/elm-test-suite) has 1,547 progr
 <!-- AC:BEGIN -->
 - [ ] #1 Each row is fixed with a test that failed first, or is described in the documentation as a deliberate difference
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Fixed on 31 Dec: the pattern `{}`, invalid UTF-8 in `Bytes.Decode.string` on .NET and in C, and a port and a value with one name. Seen beside it and not changed: text of files and web answers in `elm/file` and `elm/http`, the output of other programs and terminal input also let invalid UTF-8 through.
+<!-- SECTION:NOTES:END -->
