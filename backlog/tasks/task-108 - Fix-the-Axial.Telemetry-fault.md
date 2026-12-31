@@ -1,13 +1,14 @@
 ---
 id: TASK-108
 title: Fix the Axial.Telemetry fault
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-31T03:26:03Z'
+updated_date: '2026-12-31T07:47:35Z'
 field_updated_at:
   labels: '2026-12-29T12:25:35.851Z'
   content: '2026-12-31T03:26:03.105Z'
+  status: '2026-12-31T07:47:35.958Z'
 labels:
   - axial
   - owner-decides
@@ -18,6 +19,9 @@ ordinal: 4000
 workflow_history:
   - at: '2026-12-29T12:04:34Z'
     status: To Do
+  - at: '2026-12-31T07:47:35Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
