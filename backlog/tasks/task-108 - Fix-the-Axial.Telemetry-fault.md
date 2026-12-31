@@ -4,10 +4,10 @@ title: Fix the Axial.Telemetry fault
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-29T12:25:35Z'
+updated_date: '2026-12-31T00:08:16Z'
 field_updated_at:
-  content: '2026-12-29T12:25:34.805Z'
   labels: '2026-12-29T12:25:35.851Z'
+  content: '2026-12-31T00:08:16.040Z'
 labels:
   - axial
   - owner-decides
@@ -39,4 +39,8 @@ A fault in Axial.Telemetry leaves an ended activity current. Fix it in the Axial
 Asked 2026-12-29T12:25:34Z
 
 > May this be fixed and pushed in Axial? Recommended: yes, it is a plain fault: later work is recorded under an activity that has ended.
+
+Answered 2026-12-31T00:08:16Z
+
+> Yes
 <!-- SECTION:QUESTIONS:END -->

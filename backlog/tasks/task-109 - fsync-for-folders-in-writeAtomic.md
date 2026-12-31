@@ -4,9 +4,9 @@ title: fsync for folders in writeAtomic
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-29T12:25:35Z'
+updated_date: '2026-12-31T00:08:00Z'
 field_updated_at:
-  content: '2026-12-29T12:25:35.048Z'
+  content: '2026-12-31T00:08:00.491Z'
 labels:
   - axial
   - owner-decides
@@ -39,4 +39,8 @@ In Axial, fsync for folders in writeAtomic. The owner decides.
 Asked 2026-12-29T12:25:35Z
 
 > May writeAtomic also flush the folder? Without it a power cut can lose the new name of a file, and with it each write takes longer. Recommended: yes, as the function promises to be safe.
+
+Answered 2026-12-31T00:08:00Z
+
+> Yes
 <!-- SECTION:QUESTIONS:END -->

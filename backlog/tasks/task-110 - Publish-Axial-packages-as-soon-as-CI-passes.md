@@ -4,9 +4,9 @@ title: Publish Axial packages as soon as CI passes
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-29T12:25:35Z'
+updated_date: '2026-12-31T00:07:25Z'
 field_updated_at:
-  content: '2026-12-29T12:25:35.287Z'
+  content: '2026-12-31T00:07:25.983Z'
 labels:
   - axial
   - owner-decides
@@ -39,4 +39,8 @@ Publish Axial packages as soon as CI has passed. The owner decides.
 Asked 2026-12-29T12:25:35Z
 
 > May Axial's packages be published as soon as its tests pass, with the documents built beside that? Recommended: yes, a release is then out sooner.
+
+Answered 2026-12-31T00:07:25Z
+
+> Yes
 <!-- SECTION:QUESTIONS:END -->
