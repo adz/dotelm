@@ -359,6 +359,35 @@ let ``a program gets its messages in order, and ends when nothing more can happe
         Assert.Equal<string list>(expected, List.ofSeq notes.Lines)
 
 [<Fact>]
+let TimeEveryDuplicateIntervalTest () =
+    let text =
+        header
+        + """
+import Platform
+
+main : Program () Int String
+main =
+    Platform.worker
+        { init = \_ -> ( 0, Cmd.none )
+        , update = update
+        , subscriptions = subscriptions
+        }
+
+update message count =
+    if message == "done" then
+        ( count, Cmd.none )
+    else
+        ( count + 1, Task.perform (always "done") (Things.note message) )
+
+subscriptions count =
+    if count == 0 then
+        Sub.batch [ Time.every 10 (always "first"), Time.every 10 (always "second") ]
+    else
+        Sub.none
+"""
+    Assert.Equal<string list>([ "first"; "second" ], notes text)
+
+[<Fact>]
 let ``a program of another shape runs through the same host`` () =
     Assert.Equal<string list>(
         [ "20.5"; "61"; "121.5" ],

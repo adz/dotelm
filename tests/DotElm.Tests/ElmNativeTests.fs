@@ -168,6 +168,52 @@ let ``a program in C says what it says on NET`` () =
         Assert.Equal(InElm.call "Sampled" "said" [ box 7L ] :?> string, run program []))
 
 [<Fact>]
+let ``every character and every text of one changes case in C as in JavaScript`` () =
+    let source =
+        """module Sample exposing (change)
+
+change : Int -> Int -> Int
+change way code =
+    case way of
+        0 ->
+            Char.toCode (Char.toUpper (Char.fromCode code))
+
+        1 ->
+            Char.toCode (Char.toLower (Char.fromCode code))
+
+        2 ->
+            numbered (String.toUpper (String.fromChar (Char.fromCode code)))
+
+        _ ->
+            numbered (String.toLower (String.fromChar (Char.fromCode code)))
+
+numbered : String -> Int
+numbered text =
+    text |> String.foldl (\letter number -> modBy 16777213 (number * 31 + Char.toCode letter)) 7
+"""
+    let nativeText = File.ReadAllText(Path.Combine(root, library))
+    let ok, text = answered "Sample.change" [ "Sample.elm", source; library, nativeText ]
+    Assert.True(ok, text)
+    let main =
+        """
+int main(void) {
+  start();
+  for (int way = 0; way < 4; way++) {
+    uint32_t hash = 2166136261u;
+    for (int code = 0; code <= 0x10FFFF; code++) {
+      if (code >= 0xD800 && code <= 0xDFFF) continue;
+      hash = (hash ^ (uint32_t)MAIN(way, code)) * 16777619u;
+    }
+    printf("%u\n", hash);
+  }
+  return 0;
+}
+"""
+    inFolder (fun place ->
+        let program = built place text main
+        Assert.Equal("2368646186\n2500559573\n137831421\n673837841\n", run program []))
+
+[<Fact>]
 let ``bytes decode only complete UTF-8 characters in C`` () =
     let source =
         """module Sample exposing (said)

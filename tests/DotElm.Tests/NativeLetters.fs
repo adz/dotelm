@@ -51,8 +51,8 @@ let private longer = [
             $"{{ 0x%x{rune.Value}, {units} }}"
 ]
 
-let private rows (items: string list) =
-    items |> List.chunkBySize 4 |> List.map (fun row -> "  " + String.concat ", " row + ",\n") |> String.concat ""
+let private rows width (items: string list) =
+    items |> List.chunkBySize width |> List.map (fun row -> "  " + String.concat ", " row + ",\n") |> String.concat ""
 
 let private isCased rune =
     match Rune.GetUnicodeCategory rune with
@@ -73,25 +73,25 @@ let private isIgnored rune =
 
 let private written =
     lazy
-        $"""// Capital and small letters beyond ASCII, as .NET has them. NativeLetters.fs writes this file.
+        $"""// Capital and small letters beyond ASCII, as DotElm.Core has them. NativeLetters.fs writes this file.
 typedef struct {{ int32_t first, last, step, by; }} Shift;
 
 static const Shift capitals[] = {{
-{rows (shifts Rune.ToUpperInvariant)}}};
+{rows 3 (shifts (fun (rune: Rune) -> DotElm.Core.Strings.ToUpper rune))}}};
 
 static const Shift smalls[] = {{
-{rows (shifts Rune.ToLowerInvariant)}}};
+{rows 3 (shifts (fun (rune: Rune) -> DotElm.Core.Strings.ToLower rune))}}};
 
 // Letters whose capital is several.
 static const uint16_t longer[][4] = {{
-{rows longer}}};
+{rows 4 longer}}};
 
 static const int32_t cased[][2] = {{
-{rows (ranges isCased)}}};
+{rows 4 (ranges isCased)}}};
 
 // What a word goes on after.
 static const int32_t ignored[][2] = {{
-{rows (ranges isIgnored)}}};
+{rows 4 (ranges isIgnored)}}};
 """
 
 [<Fact>]

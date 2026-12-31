@@ -67,7 +67,8 @@ itself as it does in Elm.
 `{ r | x : Int } -> Int` is a method generic in a whole record type `W : Has_x<long, W>`. Elm 0.19 cannot add or remove a field,
 so a function never needs to build one from the other, and a bare `r` is simply another type parameter. Nothing is boxed and no
 field is looked up by name. Record classes and label interfaces belong to the linked image, not to a module, so equal records
-from different modules are one class.
+from different modules are one class. A record with at least 32 fields has one copy method shared by all its setters.
+Each setter writes only to the new record, so the generated field loads grow with the number of fields, not its square.
 
 **Names of records.** For .NET code, each record alias that a module exposes is also a class inside the module's class, with
 the alias's parameters. Its fields are `required` properties that only a new object can set, so C# and F# name all of them, and it converts to the
@@ -112,12 +113,12 @@ which zero-extends to `long`. Do not turn all Elm arithmetic into 32-bit arithme
 
 String length, indexes, slicing and ordering count UTF-16 units; traversal and reversal consume scalar values. A slice can
 split a surrogate pair: retain its units in the String and use U+FFFD when subsequently traversing an isolated surrogate as
-a Char. Invalid `Char.fromCode` inputs also become U+FFFD. Char casing uses invariant Unicode simple scalar mappings;
-String casing uses full invariant mappings. Locale-named variants use the same invariant policy: ambient culture cannot
-change a pure result. This deliberately keeps the specified scalar Char invariant where JavaScript's full casing can
-produce multiple characters. Freeze Unicode/casing and number-format fixtures against the pinned runtime, not the machine
-locale. Number formatting follows ECMAScript's shortest-roundtrip conventions, including exponent thresholds and negative
-zero; .NET's default `ToString` is not an implementation specification.
+a Char. Invalid `Char.fromCode` inputs also become U+FFFD. Char casing uses the full Unicode 17 default mapping if it
+produces one scalar, and otherwise keeps the input. String casing uses the same table, and the full mappings where one
+scalar becomes several. Neither asks .NET, whose answers depend on the computer's language data. Locale-named variants
+use the same invariant policy: ambient culture cannot change a pure result. Number formatting follows ECMAScript's
+shortest-roundtrip conventions, including exponent thresholds and negative zero; .NET's default `ToString` is not an
+implementation specification.
 
 ## Recursion, equality and diagnostics
 

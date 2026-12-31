@@ -317,10 +317,10 @@ public static class Strings
     public static string ToLower(string text) => Casing.Lower(text);
 
     [Elm("Elm.Kernel.Char.toUpper"), Elm("Elm.Kernel.Char.toLocaleUpper")]
-    public static Rune ToUpper(Rune rune) => rune.Value == 0x131 ? new Rune('I') : Rune.ToUpperInvariant(rune);
+    public static Rune ToUpper(Rune rune) => CharacterCasing.Upper(rune);
 
     [Elm("Elm.Kernel.Char.toLower"), Elm("Elm.Kernel.Char.toLocaleLower")]
-    public static Rune ToLower(Rune rune) => rune.Value == 0x130 ? new Rune('i') : Rune.ToLowerInvariant(rune);
+    public static Rune ToLower(Rune rune) => CharacterCasing.Lower(rune);
 
     [Elm("Elm.Kernel.Char.toCode")]
     public static long ToCode(Rune rune) => rune.Value;

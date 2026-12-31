@@ -23,6 +23,62 @@ let private answers (imports, cases: (string * string) list) =
     ]
     Assert.True(wrong.IsEmpty, String.Join("\n", wrong))
 
+[<Fact>]
+let ``JSON escapes either half of a pair of surrogates`` () =
+    let running =
+        program
+            """
+import Json.Encode as Encode
+
+it =
+    [ String.slice 0 1 "😀", String.slice 1 2 "😀", "😀" ]
+        |> List.map (Encode.string >> Encode.encode 0)
+"""
+    let value, _ = running.Value("M", "it")
+    let found = (value :?> DotElm.ElmList<string>).ToArray()
+    Assert.Equal<string list>([ "\"\\ud83d\""; "\"\\ude00\""; "\"😀\"" ], List.ofArray found)
+
+[<Fact>]
+let ``a character changes case only into one other`` () =
+    answers (
+        "import Char",
+        [
+            "Char.toUpper 'ſ'", "'S'"
+            "Char.toUpper 'ı'", "'I'"
+            "Char.toUpper 'ß'", "'ß'"
+            "Char.toUpper 'ᾀ'", "'ᾀ'"
+            "Char.toLower 'İ'", "'İ'"
+            "Char.toLower 'Σ'", "'σ'"
+            "Char.toLower '𐐀'", "'𐐨'"
+        ]
+    )
+
+[<Fact>]
+let ``every character changes case as in JavaScript`` () =
+    let checksum (change: Text.Rune -> Text.Rune) =
+        let mutable hash = 2166136261u
+        for code in 0..0x10FFFF do
+            if Text.Rune.IsValid code then hash <- (hash ^^^ uint32 (change (Text.Rune code)).Value) * 16777619u
+        hash
+    // Unicode 17 JavaScript casing of every scalar, keeping inputs whose results have several scalars.
+    Assert.Equal(2368646186u, checksum DotElm.Core.Strings.ToUpper)
+    Assert.Equal(2500559573u, checksum DotElm.Core.Strings.ToLower)
+
+[<Fact>]
+let ``a text of any one character changes case as in JavaScript`` () =
+    let checksum (change: string -> string) =
+        let mutable hash = 2166136261u
+        for code in 0..0x10FFFF do
+            if Text.Rune.IsValid code then
+                let mutable number = 7
+                for rune in (change ((Text.Rune code).ToString())).EnumerateRunes() do
+                    number <- (number * 31 + rune.Value) % 16777213
+                hash <- (hash ^^^ uint32 number) * 16777619u
+        hash
+    // Unicode 17, where a text can become longer.
+    Assert.Equal(137831421u, checksum DotElm.Core.Strings.ToUpper)
+    Assert.Equal(673837841u, checksum DotElm.Core.Strings.ToLower)
+
 let private wholeNumbers =
     "import Bitwise",
     [

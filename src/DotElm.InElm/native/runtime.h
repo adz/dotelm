@@ -476,6 +476,7 @@ static V char_from(V code) {
 }
 
 static V shifted(const Shift* all, V count, V c) {
+  if (c > all[count - 1].last) return c;
   V low = 0;
   while (low < count) {
     V middle = (low + count) / 2;
@@ -500,14 +501,12 @@ static V in_ranges(const int32_t (*all)[2], V count, V c) {
 
 static V to_capital(V c) {
   if (c < 128) return c >= 'a' && c <= 'z' ? c - 32 : c;
-  if (c == 0x131) return 'I';
-  return c > capitals[COUNT(capitals) - 1].last ? c : shifted(capitals, COUNT(capitals), c);
+  return shifted(capitals, COUNT(capitals), c);
 }
 
 static V to_small(V c) {
   if (c < 128) return c >= 'A' && c <= 'Z' ? c + 32 : c;
-  if (c == 0x130) return 'i';
-  return c > smalls[COUNT(smalls) - 1].last ? c : shifted(smalls, COUNT(smalls), c);
+  return shifted(smalls, COUNT(smalls), c);
 }
 
 static V is_pair(const S* s, V i) {

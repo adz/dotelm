@@ -93,7 +93,16 @@ abstract class Manager<State, Self>(
         State state
     );
 
-    protected static ElmList<A> Typed<A>(List<object> items) => ElmList<A>.Of(items.Cast<A>().ToArray());
+    protected static ElmList<A> Commands<A>(List<object> items) => ElmList<A>.Of(items.Cast<A>().ToArray());
+
+    protected static ElmList<A> Subscriptions<A>(List<object> items)
+    {
+        // Elm prepends each subscription as it walks the bag.
+        var subscriptions = ElmList<A>.Empty;
+        foreach (var item in items)
+            subscriptions = new ElmList<A>((A)item, subscriptions);
+        return subscriptions;
+    }
 }
 
 sealed class OneKind<Shared, State, Self>(
@@ -109,7 +118,12 @@ sealed class OneKind<Shared, State, Self>(
         List<object> commands,
         List<object> subscriptions,
         State state
-    ) => Apply.Call3(onEffects, router, Typed<Shared>(isCommand ? commands : subscriptions), state);
+    ) => Apply.Call3(
+        onEffects,
+        router,
+        isCommand ? Commands<Shared>(commands) : Subscriptions<Shared>(subscriptions),
+        state
+    );
 }
 
 sealed class BothKinds<Command, Subscription, State, Self>(
@@ -124,7 +138,13 @@ sealed class BothKinds<Command, Subscription, State, Self>(
         List<object> commands,
         List<object> subscriptions,
         State state
-    ) => Apply.Call4(onEffects, router, Typed<Command>(commands), Typed<Subscription>(subscriptions), state);
+    ) => Apply.Call4(
+        onEffects,
+        router,
+        Commands<Command>(commands),
+        Subscriptions<Subscription>(subscriptions),
+        state
+    );
 }
 
 /// <summary>Elm's <c>Platform.Router</c>: how a manager sends messages to the program and to itself.</summary>

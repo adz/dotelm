@@ -60,6 +60,18 @@ These parts are different or missing:
 | JavaScript kernel code, elm/browser | not supported |
 | Ports | are checked, but a program that uses one is not made |
 | Foreign modules | an addition, for libraries only |
+| `Process.spawn` | on .NET the child may run before its parent waits or ends |
+| `Char.fromCode` | gives `�` for half of a surrogate pair, because that is no character |
+
+In Elm on JavaScript the child cannot run until the parent waits or ends. Here `Process.kill` immediately after
+`Process.spawn` can stop work that is still pending, but cannot undo work the child has already done.
+
+### Character casing
+
+A `Char` holds one Unicode code point. `Char.toUpper` and `Char.toLower` use Unicode 17 default mappings, regardless of
+locale. If a mapping would give several characters, the input stays as it is. For example,
+`Char.toUpper 'ß'` is `'ß'`, but `String.toUpper "ß"` is `"SS"`. Elm on JavaScript can return several characters in a
+`Char`. The locale-named `Char` functions use the same mappings as `Char.toUpper` and `Char.toLower`.
 
 ### Two imports of one type
 

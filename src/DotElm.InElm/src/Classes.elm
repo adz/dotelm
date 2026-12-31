@@ -306,11 +306,8 @@ record names =
         contract ( name, kind ) =
             "Has_" ++ name ++ "<" ++ kind ++ "," ++ self ++ ">"
 
-        read ( name, _ ) =
-            [ "ldarg 0", "ldfld " ++ self ++ "::" ++ name ]
-
         shared ( name, kind ) =
-            read ( name, kind ) ++ [ "call DotElm.Marks::Shared<" ++ kind ++ ">", "pop" ]
+            readRecordField self name ++ [ "call DotElm.Marks::Shared<" ++ kind ++ ">", "pop" ]
 
         shown index ( name, kind ) =
             [ "ldarg 1"
@@ -321,26 +318,8 @@ record names =
                 "ldc.i4 0"
             , "ldstr " ++ name
             ]
-                ++ read ( name, kind )
+                ++ readRecordField self name
                 ++ [ "call DotElm.Display::Field<" ++ kind ++ ">" ]
-
-        having ( name, kind ) =
-            let
-                part called takes returns code =
-                    method
-                        { attributes = 486, compiled = 0, count = 0, name = called, takes = takes, returns = returns }
-                        (".locals " :: code)
-                        ++ [ ".overrides " ++ contract ( name, kind ) ++ "::" ++ called ]
-
-                copied ( other, otherKind ) =
-                    if other == name then
-                        [ "ldarg 1" ]
-
-                    else
-                        read ( other, otherKind )
-            in
-            part ("get_" ++ name) [] kind (read ( name, kind ) ++ [ "ret" ])
-                ++ part ("with_" ++ name) [ kind ] self (List.concatMap copied fields ++ [ "newobj " ++ self, "ret" ])
     in
     [ class 1048833 (List.length names) (recordName names), ".extends DotElm.ElmPart" ]
         ++ List.map (\one -> ".implements " ++ contract one) fields
@@ -360,7 +339,63 @@ record names =
              else
                 (List.indexedMap shown fields |> List.concat) ++ shownText " }"
             )
-        ++ List.concatMap having fields
+        ++ recordProperties self contract fields
+
+
+readRecordField : String -> String -> List String
+readRecordField self name =
+    [ "ldarg 0", "ldfld " ++ self ++ "::" ++ name ]
+
+
+recordProperties : String -> (( String, String ) -> String) -> List ( String, String ) -> List String
+recordProperties self contract fields =
+    let
+        -- Wide records would repeat the same field loads in every setter. Keep small setters direct.
+        sharesCopy =
+            List.length fields >= 32
+
+        copy =
+            if sharesCopy then
+                method
+                    { attributes = 129, compiled = 0, count = 0, name = "Copy", takes = [], returns = self }
+                    (".locals "
+                        :: List.concatMap (Tuple.first >> readRecordField self) fields
+                        ++ [ "newobj " ++ self, "ret" ]
+                    )
+
+            else
+                []
+
+        having (( name, kind ) as entry) =
+            let
+                part called takes returns code =
+                    method
+                        { attributes = 486, compiled = 0, count = 0, name = called, takes = takes, returns = returns }
+                        (".locals " :: code)
+                        ++ [ ".overrides " ++ contract entry ++ "::" ++ called ]
+            in
+            part ("get_" ++ name) [] kind (readRecordField self name ++ [ "ret" ])
+                ++ part ("with_" ++ name) [ kind ] self (recordUpdate sharesCopy self name fields)
+    in
+    copy ++ List.concatMap having fields
+
+
+recordUpdate : Bool -> String -> String -> List ( String, String ) -> List String
+recordUpdate sharesCopy self name fields =
+    if sharesCopy then
+        [ "ldarg 0", "call " ++ self ++ "::Copy", "dup", "ldarg 1", "stfld " ++ self ++ "::" ++ name, "ret" ]
+
+    else
+        fields
+            |> List.concatMap
+                (\( other, _ ) ->
+                    if other == name then
+                        [ "ldarg 1" ]
+
+                    else
+                        readRecordField self other
+                )
+            |> (\loads -> loads ++ [ "newobj " ++ self, "ret" ])
 
 
 {-| A type alias as .NET code sees it: a class whose properties are set by their names. It becomes the record where one

@@ -23,7 +23,9 @@ It needs a build step before the library can be written at all, and several publ
 Elm's effect modules run unchanged. Their managers handle messages of any program, which Elm's types cannot say, so
 `library-signatures/profile.txt` describes how a command or subscription is made: the library method gets the module's
 own functions at a type that stands for any message. One turns a program's effect into that.
-No function name of a manager is in the compiler.
+No function name of a manager is in the compiler. Managers receive subscriptions in reverse batch order, as in Elm.
+`Time.every` then prepends each tagger to its interval's list, so equal intervals send messages in batch order.
+Commands are handed to managers in batch order.
 
 What JavaScript imports from Elm uses the same binding mechanism. A signature can list module functions that its method
 gets first:

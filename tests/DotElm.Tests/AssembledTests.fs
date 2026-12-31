@@ -50,6 +50,65 @@ let ``a list of thousands of rows is no problem`` (text: string) (row: string) =
     finally
         folder.Delete true
 
+let private emittedWideRecord count decoder =
+    let labels = [ for number in 1..count -> $"field{number}" ]
+    let fields = labels |> List.map (fun name -> name + " = " + (if decoder then name else "1"))
+    let row = "{ " + String.concat "\n        , " fields + "\n        }"
+    let text =
+        if decoder then
+            let arguments = String.concat " " labels
+            let reads = labels |> List.map (fun label -> $"        |> andField \"{label}\"")
+            let chain = String.concat "\n" reads
+            "module Wide exposing (value)\nimport Json.Decode as Decode\n\n"
+            + $"value =\n    Decode.succeed (\\{arguments} ->\n        {row}\n    )\n{chain}\n\n"
+            + "andField name = Decode.map2 (|>) (Decode.field name Decode.int)\n"
+        else
+            $"module Wide exposing (value)\n\nvalue =\n    {row}\n"
+    let folder = Directory.CreateTempSubdirectory "dotelm-wide"
+    try
+        let path = Path.Combine(folder.FullName, "src", "Wide.elm")
+        Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+        File.WriteAllText(path, text)
+        let noQuestions _ _ = failwith "Emitting an assembly needs no answers."
+        Native.talk folder.FullName Libraries.own Project.Part.Program [] "dotnet" noQuestions
+        |> Host.run
+        |> Result.defaultWith failwith
+    finally
+        folder.Delete true
+
+let private checkWideRecordSize count decoder =
+    let text = emittedWideRecord count decoder
+    let loads = text.Split('\n') |> Array.filter (_.StartsWith("ldfld Record_", StringComparison.Ordinal))
+    Assert.InRange(loads.Length, count, 8 * count)
+
+[<Fact>]
+let WideRecord600Test () =
+    checkWideRecordSize 75 false
+    checkWideRecordSize 600 false
+
+[<Fact>]
+let WideRecordDecoder300Test () =
+    checkWideRecordSize 75 true
+    checkWideRecordSize 300 true
+
+[<Fact>]
+let WideRecordUpdateTest () =
+    let fields = [ for number in 1..40 -> $"field{number} = {number}" ] |> String.concat "\n        , "
+    Generated.shows
+        "(1,9,40)"
+        ($"row =\n    {{ {fields}\n    }}\n"
+         + """
+change : { row | field1 : Int } -> { row | field1 : Int }
+change before =
+    { before | field1 = 9 }
+
+it =
+    let
+        after = change row
+    in
+    ( row.field1, after.field1, after.field40 )
+""")
+
 /// A `main` that takes every kind of setting.
 let private settings =
     """main : { size : Int, name : String, rate : Float, isOn : Bool, most : Maybe Int } -> Task.Task x ()

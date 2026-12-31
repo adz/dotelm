@@ -1,15 +1,18 @@
+using System;
 using System.Collections.Generic;
 using System.Text;
 
 namespace DotElm.Core;
 
-/// <summary>Unicode's full casing of strings, where one character can become several. .NET only has the simple one.</summary>
+/// <summary>
+/// Unicode's full casing of strings, where one character can become several. .NET only has the simple one, and what that
+/// knows depends on the language data of the computer.
+/// </summary>
 static class Casing
 {
-    /// <summary>Each character whose upper case .NET does not give, followed by it. All but the first have a longer one.</summary>
+    /// <summary>Each character whose upper case is several, followed by them.</summary>
     const string Longer =
-        "\u0131I;"
-        + "\u00dfSS;\u0149\u02bcN;\u01f0J\u030c;\u0390\u0399\u0308\u0301;\u03b0\u03a5\u0308\u0301;\u0587\u0535\u0552;"
+        "\u00dfSS;\u0149\u02bcN;\u01f0J\u030c;\u0390\u0399\u0308\u0301;\u03b0\u03a5\u0308\u0301;\u0587\u0535\u0552;"
         + "\u1e96H\u0331;\u1e97T\u0308;\u1e98W\u030a;\u1e99Y\u030a;\u1e9aA\u02be;\u1f50\u03a5\u0313;"
         + "\u1f52\u03a5\u0313\u0300;\u1f54\u03a5\u0313\u0301;\u1f56\u03a5\u0313\u0342;\u1f80\u1f08\u0399;\u1f81\u1f09\u0399;\u1f82\u1f0a\u0399;"
         + "\u1f83\u1f0b\u0399;\u1f84\u1f0c\u0399;\u1f85\u1f0d\u0399;\u1f86\u1f0e\u0399;\u1f87\u1f0f\u0399;\u1f88\u1f08\u0399;"
@@ -39,6 +42,8 @@ static class Casing
 
     public static string Upper(string text)
     {
+        if (Ascii.IsValid(text))
+            return text.ToUpperInvariant();
         StringBuilder made = null;
         for (var index = 0; index < text.Length; index++)
         {
@@ -47,11 +52,13 @@ static class Casing
             else
                 made?.Append(text[index]);
         }
-        return (made?.ToString() ?? text).ToUpperInvariant();
+        return Changed(made?.ToString() ?? text, CharacterCasing.Upper);
     }
 
     public static string Lower(string text)
     {
+        if (Ascii.IsValid(text))
+            return text.ToLowerInvariant();
         StringBuilder made = null;
         for (var index = 0; index < text.Length; index++)
         {
@@ -63,7 +70,21 @@ static class Casing
             else
                 made?.Append(text[index]);
         }
-        return (made?.ToString() ?? text).ToLowerInvariant();
+        return Changed(made?.ToString() ?? text, CharacterCasing.Lower);
+    }
+
+    static string Changed(string text, Func<Rune, Rune> change)
+    {
+        var made = new StringBuilder(text.Length);
+        for (var index = 0; index < text.Length; index++)
+            if (!Rune.TryGetRuneAt(text, index, out var rune))
+                made.Append(text[index]);
+            else
+            {
+                made.Append(change(rune));
+                index += rune.Utf16SequenceLength - 1;
+            }
+        return made.ToString();
     }
 
     static bool EndsWord(string text, int index)
