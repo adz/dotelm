@@ -3,13 +3,13 @@ id: TASK-126
 title: Check that a foreign function that says pure is pure
 status: In Progress
 assignee:
-  - X13
+  - Duo
 created_date: '2026-12-31T03:10:55Z'
-updated_date: '2026-12-31T07:59:43Z'
+updated_date: '2026-12-31T12:24:25Z'
 field_updated_at:
   status: '2026-12-31T06:22:14.487Z'
-  content: '2026-12-31T03:26:02.945Z'
-  assignee: '2026-12-31T07:59:43.355Z'
+  assignee: '2026-12-31T12:24:25.698Z'
+  content: '2026-12-31T12:24:25.698Z'
 labels:
   - language
   - net
@@ -55,4 +55,11 @@ The answer has three values, as in the prover: **pure**, **not pure** with the p
 
 <!-- SECTION:NOTES:BEGIN -->
 Agreed on 31 Dec: reading the compiled code comes first, after TASK-122, and is run first on the pure functions of the packages and examples.
+
+Handed to Duo on 31 Dec, with TASK-9. The code is on the branch `feature/foreign-one-function`, commits 5ede9c3, 7f622a8 and 64bf4bb. It is not reviewed and not on main.
+
+- The first two rounds counted `new Dated()`, handed over as an interface, as pure, and accused 9 of 19 harmless functions. The third round has a test for each of these samples, 38 in all, and they are reported to pass.
+- The rule: the code inside .NET can prove that a function is pure, and never that it is not. Only the list in `PurityEffects.fs`, the code of the library and writes to data of the caller or to static state accuse.
+- What a function makes and does not run, such as a lambda, is not known when it would have an effect.
+- To review: try new samples against it, both lies and harmless functions. The whole suite was not run.
 <!-- SECTION:NOTES:END -->

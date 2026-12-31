@@ -3,14 +3,14 @@ id: TASK-9
 title: foreign for one function from .NET or C
 status: In Progress
 assignee:
-  - X13
+  - Duo
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T09:26:07Z'
+updated_date: '2026-12-31T12:24:25Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
-  assignee: '2026-12-31T07:59:43.696Z'
+  assignee: '2026-12-31T12:24:25.914Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T09:26:07.193Z'
+  content: '2026-12-31T12:24:25.914Z'
 labels:
   - language
   - native
@@ -85,6 +85,18 @@ Agreed on 31 Dec: the form of question 6 for .NET. `dotnet` and `native` stand i
 Tried on 31 Dec with gcc and the real `math.h`: a `_Generic` check in the made C passes for `sqrt` as `Float -> Float`, and stops with our own message for `Int -> Int` and for a name the header does not have.
 
 The owner confirmed on 31 Dec that the form in the description is the one that counts, headers included. Questions 2 to 5 were steps on the way.
+
+Handed to Duo on 31 Dec. The .NET part is on the branch `feature/foreign-one-function`, commit 0055db4, on top of TASK-126. It is not reviewed and not on main.
+
+Reported to work: `dotnet`, `dotnet new`, `dotnet get`, `import dotnet … as`, `pure` required without a `Task`, an error that shows the signatures that fit, and `dotelm effects` listing the claims. 292 chosen tests passed. The full check did not run to its end.
+
+Left to do:
+
+1. A test about stopping a process failed once with `DOTELM_THREADS=2` and passed with the default. The cause is not known. Run it many times with two threads on the branch and on main before anything is published.
+2. A `dotnet` line that names a function of Axial. Its `Flow` becomes a `Task`, with stopping and typed failures kept. Its environment comes from a service of the host and is declared as needed, so that a test can replace it. Its error union becomes the Elm type with the same cases, without reflection at run time.
+3. The first use: a small library in `examples/` that reads a text file through the function of Axial, tested on a pretend disk with a file that is there, one that is missing and one that may not be read.
+4. A short example of it in `docs/foreign.md`.
+5. `native` for C comes later. Today it says that it is not built yet.
 <!-- SECTION:NOTES:END -->
 
 ## Questions & answers
