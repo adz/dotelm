@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - Duo
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T12:40:58Z'
+updated_date: '2026-12-31T12:51:16Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T12:24:25.914Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T12:40:58.750Z'
+  content: '2026-12-31T12:51:16.571Z'
 labels:
   - language
   - native
@@ -263,4 +263,57 @@ Asked 2026-12-31T09:01:18Z
 Answered 2026-12-31T09:24:13Z
 
 > Yes
+
+### Q8
+
+Asked 2026-12-31T12:51:16Z
+
+> May a `dotnet` line also make an object and read a property? The branch has two words for it that the agreed form does not have: `dotnet new Class` and `dotnet get Class.Property`. Recommended: keep `new`, and drop `get`, because a class never has a property and a method of the same name, so the plain line is clear.
+>
+> ```elm
+> builder : String -> Builder
+> builder =
+>     pure
+>     dotnet new System.Text.StringBuilder
+>
+>
+> length : String -> Int
+> length =
+>     pure
+>     dotnet System.String.Length
+> ```
+
+### Q9
+
+Asked 2026-12-31T12:51:16Z
+
+> How does a function in a `foreign module`, written by hand, say that it is pure? It has no body today, so there is no place for the word. Recommended: a body with only `pure`. Without a `Task` and without this body it is an error.
+>
+> ```elm
+> foreign module Money exposing (Money, add, load)
+>
+>
+> type Money
+>
+>
+> add : Money -> Money -> Money
+> add =
+>     pure
+>
+>
+> load : String -> Task String Money
+> ```
+
+### Q10
+
+Asked 2026-12-31T12:51:16Z
+
+> Where does the reason stand when the check cannot tell whether a function is pure? A list for `dotelm bind` has `pureBecause` for it, and a `dotnet` line has no place, so its warning would come back with every command. Recommended: a text behind the word, which silences only this warning and never an effect that was found.
+>
+> ```elm
+> escape : String -> String
+> escape =
+>     pure "It only reads its text"
+>     dotnet System.Text.RegularExpressions.Regex.Escape
+> ```
 <!-- SECTION:QUESTIONS:END -->
