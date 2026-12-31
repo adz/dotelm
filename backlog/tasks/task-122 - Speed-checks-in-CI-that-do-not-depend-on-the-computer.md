@@ -4,16 +4,16 @@ title: Speed checks in CI that do not depend on the computer
 status: To Do
 assignee: []
 created_date: '2026-12-30T22:59:31Z'
-updated_date: '2026-12-31T03:17:33Z'
+updated_date: '2026-12-31T03:26:02Z'
 field_updated_at:
-  content: '2026-12-31T03:17:33.192Z'
+  content: '2026-12-31T03:26:02.871Z'
 labels:
   - tests
   - speed
 milestone: m-9
 dependencies: []
-priority: medium
-ordinal: 122000
+priority: high
+ordinal: 1000
 workflow_history:
   - at: '2026-12-30T22:59:31Z'
     status: To Do

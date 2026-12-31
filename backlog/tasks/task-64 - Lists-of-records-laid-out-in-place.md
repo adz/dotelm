@@ -10,7 +10,7 @@ labels:
 milestone: m-8
 dependencies: []
 priority: high
-ordinal: 64000
+ordinal: 10000
 workflow_history:
   - at: '2026-12-29T12:04:29Z'
     status: To Do

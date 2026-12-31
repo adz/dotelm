@@ -4,17 +4,17 @@ title: A database library
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:32Z'
-updated_date: '2026-12-29T12:10:57Z'
+updated_date: '2026-12-31T03:26:03Z'
 field_updated_at:
   labels: '2026-12-29T12:10:57.262Z'
-  content: '2026-12-29T12:10:57.376Z'
+  content: '2026-12-31T03:26:03.723Z'
 labels:
   - native
   - owner-decides
 milestone: m-11
 dependencies: []
-priority: medium
-ordinal: 89000
+priority: high
+ordinal: 12000
 workflow_history:
   - at: '2026-12-29T12:04:32Z'
     status: To Do

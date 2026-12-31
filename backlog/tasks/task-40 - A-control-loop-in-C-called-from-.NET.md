@@ -4,16 +4,16 @@ title: A control loop in C called from .NET
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:27Z'
-updated_date: '2026-12-31T03:17:30Z'
+updated_date: '2026-12-31T03:26:03Z'
 field_updated_at:
-  content: '2026-12-31T03:17:30.552Z'
+  content: '2026-12-31T03:26:03.955Z'
 labels:
   - control
   - native
   - owner-decides
 milestone: m-5
 dependencies: []
-priority: high
+priority: medium
 ordinal: 40000
 workflow_history:
   - at: '2026-12-29T12:04:27Z'

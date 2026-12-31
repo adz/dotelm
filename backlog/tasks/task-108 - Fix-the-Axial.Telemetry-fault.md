@@ -4,17 +4,17 @@ title: Fix the Axial.Telemetry fault
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-31T03:17:31Z'
+updated_date: '2026-12-31T03:26:03Z'
 field_updated_at:
   labels: '2026-12-29T12:25:35.851Z'
-  content: '2026-12-31T03:17:31.017Z'
+  content: '2026-12-31T03:26:03.105Z'
 labels:
   - axial
   - owner-decides
 milestone: m-14
 dependencies: []
-priority: medium
-ordinal: 108000
+priority: high
+ordinal: 4000
 workflow_history:
   - at: '2026-12-29T12:04:34Z'
     status: To Do

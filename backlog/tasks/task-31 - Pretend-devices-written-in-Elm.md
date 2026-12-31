@@ -4,15 +4,15 @@ title: Pretend devices written in Elm
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:26Z'
-updated_date: '2026-12-29T13:03:46Z'
+updated_date: '2026-12-31T03:26:03Z'
 field_updated_at:
-  content: '2026-12-29T13:03:46.655Z'
   labels: '2026-12-29T13:03:46.655Z'
+  content: '2026-12-31T03:26:03.874Z'
 labels:
   - simulation
 milestone: m-4
 dependencies: []
-priority: high
+priority: medium
 ordinal: 31000
 workflow_history:
   - at: '2026-12-29T12:04:26Z'

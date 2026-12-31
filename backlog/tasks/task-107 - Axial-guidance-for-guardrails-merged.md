@@ -4,16 +4,16 @@ title: Axial guidance for guardrails merged
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:34Z'
-updated_date: '2026-12-31T03:17:30Z'
+updated_date: '2026-12-31T03:26:03Z'
 field_updated_at:
-  content: '2026-12-31T03:17:30.679Z'
+  content: '2026-12-31T03:26:03.027Z'
 labels:
   - axial
   - owner-decides
 milestone: m-14
 dependencies: []
-priority: medium
-ordinal: 107000
+priority: high
+ordinal: 3000
 workflow_history:
   - at: '2026-12-29T12:04:34Z'
     status: To Do

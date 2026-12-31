@@ -4,9 +4,9 @@ title: Check that a foreign function that says pure is pure
 status: To Do
 assignee: []
 created_date: '2026-12-31T03:10:55Z'
-updated_date: '2026-12-31T03:17:33Z'
+updated_date: '2026-12-31T03:26:02Z'
 field_updated_at:
-  content: '2026-12-31T03:17:33.561Z'
+  content: '2026-12-31T03:26:02.945Z'
 labels:
   - language
   - net
@@ -14,8 +14,8 @@ milestone: m-1
 dependencies: []
 references:
   - TASK-9
-priority: medium
-ordinal: 126000
+priority: high
+ordinal: 2000
 workflow_history:
   - at: '2026-12-31T03:10:55Z'
     status: To Do

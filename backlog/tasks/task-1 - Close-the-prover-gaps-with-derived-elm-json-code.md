@@ -15,7 +15,7 @@ milestone: m-0
 dependencies:
   - TASK-116
 priority: high
-ordinal: 1000
+ordinal: 7000
 workflow_history:
   - at: '2026-12-29T12:04:22Z'
     status: In Progress
