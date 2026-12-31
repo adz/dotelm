@@ -118,6 +118,35 @@ let private outsideInitializer method =
             if method.Name = ConstructorInfo.TypeConstructorName && field.DeclaringType = method.DeclaringType then None
             else Some(fieldKey field))
 
+let private cachedReceiver caller (cache: FieldInfo) (load: Instruction) targetToken =
+    let owner = cache.DeclaringType
+    let target = methodAt caller targetToken
+    if load.Code = OpCodes.Ldnull then owner.Name = "<>O" && target.IsStatic
+    elif load.Code = OpCodes.Ldsfld && owner = target.DeclaringType
+         && (owner.Name = "<>c" || owner.Name.StartsWith("<>c__", StringComparison.Ordinal))
+         && cache.Name.StartsWith("<>9__", StringComparison.Ordinal) then
+        let singleton = fieldAt caller load.Token
+        singleton.DeclaringType = owner && singleton.FieldType = owner && singleton.IsInitOnly
+    else false
+
+// A captureless callback can be cached on first use. Analyze the miss path: it constructs the same
+// function as a hit and keeps the callback visible to the walk.
+let delegateCacheOffsets caller (code: Instruction array) =
+    [ for position in 0 .. code.Length - 10 do
+        let at distance = code[position + distance]
+        let has distance opcode = (at distance).Code = opcode
+        if has 0 OpCodes.Ldsfld && has 1 OpCodes.Dup
+           && (has 2 OpCodes.Brtrue || has 2 OpCodes.Brtrue_S) && has 3 OpCodes.Pop
+           && has 5 OpCodes.Ldftn && has 6 OpCodes.Newobj && has 7 OpCodes.Dup && has 8 OpCodes.Stsfld
+           && (at 2).Destinations = [ (at 9).Offset ] then
+            let cache = fieldAt caller (at 0).Token
+            if cache.DeclaringType.IsDefined(typeof<CompilerGeneratedAttribute>, false)
+               && cache = fieldAt caller (at 8).Token && typeof<Delegate>.IsAssignableFrom cache.FieldType
+               && cachedReceiver caller cache (at 4) (at 5).Token then
+                yield (at 0).Offset
+                yield (at 8).Offset ]
+    |> Set.ofList
+
 let private assemblyWrites = ConditionalWeakTable<Assembly, StrongBox<Set<Guid * int>>>()
 
 let private neverReassigned (field: FieldInfo) =

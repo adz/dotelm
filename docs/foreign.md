@@ -168,8 +168,10 @@ another type, is an error that shows both types.
 
 When `dotelm` builds a library's .NET project, it reads the compiled code of hand-written methods that do not return
 `Task`, `Cmd` or `Sub`. It warns with the call path if it finds an effect (B002) or cannot tell (B003).
-It skips the check when it reuses an unchanged library. Throwing and setting up a type's own static fields are
-not effects by themselves. Reading a static value that may change is not evidence of purity.
+It skips the check when it reuses an unchanged library. A known effect called by library code can be reported
+as not pure; an effect found only inside the shared .NET frameworks or FSharp.Core cannot. Throwing and setting
+up a type's own static fields are not effects by themselves. A mutable static read, a callback or iterator that
+can do work later, or an unknown implementation of a returned interface can make purity unknown.
 
 | Elm | .NET |
 | --- | --- |

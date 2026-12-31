@@ -34,6 +34,7 @@
     <Compile Include="Project.fs" />
     <Compile Include="Instructions.fs" />
     <Compile Include="Throws.fs" />
+    <Compile Include="PurityEffects.fs" />
     <Compile Include="PurityStorage.fs" />
     <Compile Include="Purity.fs" />
     <Compile Include="ForeignPurity.fs" AxialCapability="filesystem" />
