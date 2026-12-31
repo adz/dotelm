@@ -194,7 +194,7 @@ pattern-atom ::= <lower-name>
                | "(" pattern pattern-closing
                | "[" "]"
                | "[" pattern ("," pattern)* "]"
-               | "{" <lower-name> ("," <lower-name>)* "}"
+               | "{" (<lower-name> ("," <lower-name>)*)? "}"
 pattern-closing ::= ")" | "," pattern ("," pattern)* ")"
 
 destructuring-pattern ::= non-variable-cons-pattern ("as" <lower-name>)?
@@ -210,7 +210,7 @@ non-variable-pattern-atom ::= qualified-upper-name
                             | "(" pattern pattern-closing
                             | "[" "]"
                             | "[" pattern ("," pattern)* "]"
-                            | "{" <lower-name> ("," <lower-name>)* "}"
+                            | "{" (<lower-name> ("," <lower-name>)*)? "}"
 
 expression ::= application (<operator> application)*
 application ::= term application-argument*

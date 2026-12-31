@@ -12,6 +12,19 @@ open Xunit
 [<Fact>]
 let ``the tests in Elm of the compiler hold`` () = Assert.Equal("", InElm.call "ProofTests" "failing" [ "" ] :?> string)
 
+[<Theory>]
+[<InlineData("port deliver : String -> Cmd msg", "deliver message = String.length message", 1, 6)>]
+[<InlineData("deliver message = String.length message", "port deliver : String -> Cmd msg", 6, 1)>]
+let ``a port and a value cannot share a top-level name`` first later column firstColumn =
+    let text = $"port module Mail exposing (..)\n\n{first}\n{later}\n"
+    let error = errorsOf [ source "Mail" text ] |> Assert.Single
+    Assert.Equal("R004", error.Code)
+    Assert.Equal("unique top-level name", error.Expected)
+    Assert.Equal("duplicate 'deliver'", error.Found)
+    Assert.Equal((4, column), (error.Range.Start.Line, error.Range.Start.Column))
+    let original = Assert.Single error.Related
+    Assert.Equal((3, firstColumn), (original.Range.Start.Line, original.Range.Start.Column))
+
 /// The files as one text, as `CheckedPrograms.elm` reads them.
 let private written (files: (string * string) seq) =
     files |> Seq.map (fun (path, text) -> $"{path}\u001F{text}\u001E") |> String.concat ""

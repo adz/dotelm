@@ -263,6 +263,26 @@ there encoder decoder = BD.decode decoder (BE.encode encoder)
     ]
 
 [<Fact>]
+let ``bytes decode only complete UTF-8 characters`` () =
+    let definitions =
+        """
+read count values =
+    values |> List.map BE.unsignedInt8 |> BE.sequence |> BE.encode |> BD.decode (BD.string count)
+"""
+    shows definitions [
+        "read 2 [ 0xC0, 0 ]", "Nothing"
+        "read 4 [ 0x80, 0x80, 0x80, 0x80 ]", "Nothing"
+        "read 2 [ 0xC2, 65 ]", "Nothing"
+        "read 2 [ 0xE2, 0x82 ]", "Nothing"
+        "read 2 [ 0xE2, 0x82, 0xAC ]", "Nothing"
+        "read 3 [ 0xE0, 0x9F, 0xBF ]", "Nothing"
+        "read 3 [ 0xED, 0xA0, 0x80 ]", "Nothing"
+        "read 4 [ 0xF4, 0x90, 0x80, 0x80 ]", "Nothing"
+        "read 4 [ 0xFF, 0x80, 0x80, 0x80 ]", "Nothing"
+        "read 5 [ 0, 0xF0, 0x9F, 0x98, 0x80 ] == Just \"\\u{0000}😀\"", "True"
+    ]
+
+[<Fact>]
 let ``URLs are taken apart and put together`` () =
     let definitions =
         """

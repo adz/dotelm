@@ -395,8 +395,8 @@ patternValue place state =
 
                 "{" ->
                     take state
-                        |> andThen (\_ -> several place.baseline (nameAt place.baseline lowerName))
-                        |> andThen (\names after -> skipAt place.baseline "}" after |> map (\_ -> RecordPattern names))
+                        |> andThen (\_ -> grouped place "}" (nameAt place.baseline lowerName))
+                        |> map RecordPattern
 
                 _ ->
                     notPattern state

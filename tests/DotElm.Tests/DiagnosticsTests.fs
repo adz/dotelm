@@ -57,6 +57,17 @@ let ``json carries the offending source line when it is known`` () =
          + "\n")
         (Diagnostics.json lineAt [ error ])
 
+[<Theory>]
+[<InlineData("use {} = 1\nwrong = use True\n", "T001")>]
+[<InlineData("use = (\\{} -> 1) True\n", "T001")>]
+[<InlineData("use =\n    let\n        {} = True\n    in\n    1\n", "T001")>]
+[<InlineData("use =\n    case True of\n        {} -> 1\n", "T001")>]
+[<InlineData("use record =\n    case record of\n        {} -> 1\n        _ -> 2\n", "C002")>]
+let ``empty record patterns constrain the subject and cover every record`` body code =
+    let text = "module A exposing (..)\n\n" + body
+    let error = Libraries.errorsOf [ Libraries.source "A" text ] |> Assert.Single
+    equal code error.Code
+
 [<Fact>]
 let ``no errors are still an answer`` () =
     equal "" (Diagnostics.text [])

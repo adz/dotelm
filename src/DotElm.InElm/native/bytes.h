@@ -120,36 +120,11 @@ static V bytes_read_bytes(V count, V bytes, V offset) {
   return read_pair(offset + count, (V)made);
 }
 
-// UTF-8 without any checks, as Elm reads it: a character that starts before the end is read whole.
 static V bytes_read_string(V count, V bytes, V offset) {
   if (count <= 0) return read_pair(offset, (V)&empty_text);
-  bytes_at(bytes, offset, count);
-  V end = offset + count, units = 0;
-  for (V at = offset, size; at < end; at += size) {
-    int first = BY(bytes)->d[at];
-    size = first < 0x80 ? 1 : (first & 0xE0) == 0xC0 ? 2 : (first & 0xF0) == 0xE0 ? 3 : 4;
-    bytes_at(bytes, at, size);
-    units += size == 4 ? 2 : 1;
-  }
-  S* made = text(units);
-  const unsigned char* from = BY(bytes)->d + offset;
-  for (uint16_t* to = made->d; to < made->d + units;) {
-    int first = *from++;
-    if (first < 0x80) *to++ = first;
-    else if ((first & 0xE0) == 0xC0) {
-      *to++ = (first & 0x1F) << 6 | (from[0] & 0x3F);
-      from += 1;
-    } else if ((first & 0xF0) == 0xE0) {
-      *to++ = (first & 0xF) << 12 | (from[0] & 0x3F) << 6 | (from[1] & 0x3F);
-      from += 2;
-    } else {
-      int code = ((first & 7) << 18 | (from[0] & 0x3F) << 12 | (from[1] & 0x3F) << 6 | (from[2] & 0x3F)) - 0x10000;
-      *to++ = (code >> 10) + 0xD800;
-      *to++ = code % 0x400 + 0xDC00;
-      from += 3;
-    }
-  }
-  return read_pair(from - BY(bytes)->d, (V)made);
+  V made = text_of_bytes(bytes_at(bytes, offset, count), count, 1);
+  if (!made) no_more_bytes();
+  return read_pair(offset + count, made);
 }
 
 // WRITING. Numbers that are too large lose their upper bits, as in Elm.

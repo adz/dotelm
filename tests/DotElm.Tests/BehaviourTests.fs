@@ -75,6 +75,24 @@ let private givesInOrders (expected: Value, _log: string, compiledLog: string) b
 /// The order is the same too.
 let private gives (expected, log) body = givesInOrders (expected, log, log) body
 
+[<Fact>]
+let ``empty record patterns match records without binding fields`` () =
+    let body =
+        """
+keep {} = 7
+
+it =
+    let
+        {} = { ignored = True }
+    in
+    ( keep {}
+    , (\{} -> 8) { ignored = False }
+    , case { label = "record" } of
+        {} -> 9
+    )
+"""
+    Assert.Equal("(7,8,9)", (program body).Show("M", "it"))
+
 let private logged = "t name x = Debug.log name x\n"
 
 [<Fact>]

@@ -595,6 +595,12 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
             | None ->
                 this.GenerateRuleBody name (depth + 1) layout |> ignore
                 layout
+        elif name = "case-expression" then
+            // An operator outside the case would otherwise continue its last branch.
+            written.Emit "("
+            this.GenerateRuleBody name (depth + 1) layout |> ignore
+            written.Emit ")"
+            layout
         elif
             List.contains name [
                 "rule-clause"

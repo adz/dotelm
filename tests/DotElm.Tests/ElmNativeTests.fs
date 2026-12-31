@@ -167,6 +167,35 @@ let ``a program in C says what it says on NET`` () =
         let program = built place text ("\n" + writing + main)
         Assert.Equal(InElm.call "Sampled" "said" [ box 7L ] :?> string, run program []))
 
+[<Fact>]
+let ``bytes decode only complete UTF-8 characters in C`` () =
+    let source =
+        """module Sample exposing (said)
+import Bytes.Decode as Decode
+import Bytes.Encode as Encode
+
+read count values =
+    values |> List.map Encode.unsignedInt8 |> Encode.sequence |> Encode.encode |> Decode.decode (Decode.string count)
+
+said : Int -> String
+said count =
+    if read count [ 0xE2, 0x82, 0xAC ] == Nothing
+        && read 2 [ 0xC0, 0 ] == Nothing
+        && read 2 [ 0xC2, 65 ] == Nothing
+        && read 3 [ 0xED, 0xA0, 0x80 ] == Nothing
+        && read 4 [ 0xF4, 0x90, 0x80, 0x80 ] == Nothing
+        && read 5 [ 0, 0xF0, 0x9F, 0x98, 0x80 ] == Just "\u{0000}😀" then
+        "valid UTF-8 only"
+    else
+        "wrong decoding"
+"""
+    let made, text =
+        answered "Sample.said" [ "src/Sample.elm", source; library, File.ReadAllText(Path.Combine(root, library)) ]
+    Assert.True(made, text)
+    let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "static int main_program")
+    let main = "int main(void) { start(); write_text(MAIN(2), stdout); return 0; }\n"
+    inFolder (fun place -> Assert.Equal("valid UTF-8 only", run (built place text ("\n" + writing + main)) []))
+
 /// The samples that change records and trees and then look at the old ones. These answers were written down before
 /// anything was changed in place, so a wrong change shows even if .NET and C make the same one.
 [<Fact>]

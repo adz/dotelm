@@ -162,6 +162,13 @@ let ``formatText writes the standard layout`` () =
     Assert.Equal("module A exposing (x)\n\n\nx =\n    1\n", outcome.Text)
 
 [<Fact>]
+let ``formatting closes an empty record pattern without a space`` () =
+    let outcome = Format.formatText "module A exposing (count)\n\ncount { } = 4\n" |> Host.get
+    Assert.Equal(None, outcome.Left)
+    Assert.Equal(None, outcome.Problem)
+    Assert.Equal("module A exposing (count)\n\n\ncount {} =\n    4\n", outcome.Text)
+
+[<Fact>]
 let ``formatting never changes a number`` () =
     let outcome =
         elm [ "module A exposing (x)"; ""; "x=[ 123456789012345680000, 1.5, 0x1f ]" ] |> Format.formatText |> Host.get

@@ -1357,7 +1357,7 @@ type alias Opened =
 {-| The definitions opened so far, the last first.
 -}
 type alias Opening =
-    { scope : Local, opened : List Opened, state : State }
+    { scope : Local, opened : List Opened, ports : Dict String Name, state : State }
 
 
 {-| Resolves definitions that can all see one another, and gives them in the order of their dependencies with the names
@@ -1367,7 +1367,7 @@ definitions : Env -> Bool -> Local -> List (Located Declaration) -> State -> ( (
 definitions env isGlobal scope declarations state =
     let
         opening =
-            { scope = scope, opened = [], state = state } |> open env isGlobal declarations
+            { scope = scope, opened = [], ports = Dict.empty, state = state } |> open env isGlobal declarations
 
         opened =
             List.reverse opening.opened
@@ -1605,6 +1605,25 @@ open env isGlobal declarations opening =
             else
                 openAnnotated env isGlobal name kind rest opening
 
+        (At _ (Syntax.PortDeclaration ((At _ text) as name) _)) :: rest ->
+            if Dict.member text opening.ports then
+                opening |> open env isGlobal rest
+
+            else
+                { opening
+                    | ports = Dict.insert text name opening.ports
+                    , state =
+                        case Dict.get text opening.scope of
+                            Just first ->
+                                opening.state
+                                    |> inReports (Reports.duplicate "unique top-level name" name (identifierOf first))
+                                    |> Tuple.second
+
+                            Nothing ->
+                                opening.state
+                }
+                    |> open env isGlobal rest
+
         _ :: rest ->
             opening |> open env isGlobal rest
 
@@ -1678,16 +1697,29 @@ openValue env isGlobal annotation range head body opening =
 
                 ( scope, last ) =
                     ( opening.scope, declared ) |> bind expected created
-            in
-            { scope =
-                -- The first of two definitions keeps the name.
-                if isGlobal && Dict.member text opening.scope then
-                    opening.scope
 
-                else
-                    scope
-            , opened = opened created.id (FunctionHead created arguments) [ created ] :: opening.opened
-            , state = last
+                checked =
+                    case Dict.get text opening.ports of
+                        Just first ->
+                            if Dict.member text opening.scope then
+                                last
+
+                            else
+                                last |> inReports (Reports.duplicate expected name first) |> Tuple.second
+
+                        Nothing ->
+                            last
+            in
+            { opening
+                | scope =
+                    -- The first of two definitions keeps the name.
+                    if isGlobal && Dict.member text opening.scope then
+                        opening.scope
+
+                    else
+                        scope
+                , opened = opened created.id (FunctionHead created arguments) [ created ] :: opening.opened
+                , state = checked
             }
 
         Destructuring written ->
@@ -1701,7 +1733,7 @@ openValue env isGlobal annotation range head body opening =
                 ( scope, state ) =
                     binders |> List.foldl (bind expected) ( opening.scope, last )
             in
-            { scope = scope, opened = opened id (PatternHead made) binders :: opening.opened, state = state }
+            { opening | scope = scope, opened = opened id (PatternHead made) binders :: opening.opened, state = state }
 
 
 declareAnnotation : Binder -> Maybe ( Name, Located TypeSyntax ) -> State -> State

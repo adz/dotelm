@@ -134,32 +134,21 @@ public static class ByteFunctions
         return new(offset + count, new Bytes(bytes.Memory.Slice((int)offset, (int)count)));
     }
 
-    /// <summary>UTF-8 without any checks, as Elm reads it: a character that starts before the end is read whole.</summary>
+    static readonly UTF8Encoding strictUtf8 = new(false, true);
+
     [Elm("Elm.Kernel.Bytes.read_string")]
     public static ElmTuple<long, string> ReadString(long count, Bytes bytes, long offset)
     {
-        if (count > 0)
-            At(bytes, offset, count);
-        var text = new StringBuilder();
-        var end = offset + Math.Max(count, 0);
-        int Next() => At(bytes, offset++, 1)[0];
-        int More() => Next() & 0x3f;
-        while (offset < end)
+        if (count <= 0)
+            return new(offset, string.Empty);
+        try
         {
-            var first = Next();
-            if (first < 0x80)
-                text.Append((char)first);
-            else if ((first & 0xe0) == 0xc0)
-                text.Append((char)((first & 0x1f) << 6 | More()));
-            else if ((first & 0xf0) == 0xe0)
-                text.Append((char)((first & 0xf) << 12 | More() << 6 | More()));
-            else
-            {
-                var code = ((first & 7) << 18 | More() << 12 | More() << 6 | More()) - 0x10000;
-                text.Append((char)((code >> 10) + 0xd800)).Append((char)(code % 0x400 + 0xdc00));
-            }
+            return new(offset + count, strictUtf8.GetString(At(bytes, offset, count)));
         }
-        return new(offset, text.ToString());
+        catch (DecoderFallbackException)
+        {
+            throw new Ended();
+        }
     }
 
     // ---- Writing. Numbers that are too large lose their upper bits, as in Elm.

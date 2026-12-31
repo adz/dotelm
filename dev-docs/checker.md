@@ -123,6 +123,7 @@ pure. Rejected: copying the entire environment at each unification, a global mut
 - Records are unordered field maps plus closed or open tails. Unification equates common fields and exchanges the remaining
   fields through fresh tails; occurs checks include tails. Preserve the “tail must be a record” restriction when it also
   appears as a bare variable. No width subtyping for closed records. Accessors and record patterns introduce open rows.
+  The pattern `{}` binds no fields and matches every record, but no other value.
   An update preserves the record type and every field type, and requires that each field exists; it cannot add fields or
   change an `Int` field to `String`. Aliases do not make records nominal. Reject duplicate labels before building a map.
 

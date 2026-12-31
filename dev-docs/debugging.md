@@ -37,7 +37,8 @@ The compiled Elm cases live in `PrimitiveTests` and `PackageTests`.
   That answer is silently wrong, so it is not copied: here Bytes are equal when they hold the same bytes.
 - **pr-1137:** official backwards string traversal loops forever on a leading isolated low surrogate. The oracle limits
   each probe to 100 ms. .NET consumes that UTF-16 unit once, produces U+FFFD when a Char is needed, and terminates for
-  `foldr`, `any` and `all`. This and Bytes equality are the two exceptions to following official behaviour.
+  `foldr`, `any` and `all`.
+- **UTF-8 decoding:** `Bytes.Decode.string` fails if its byte range contains malformed UTF-8 or ends inside a character.
 - **Non-ASCII classification:** official `Char.isUpper`, `isLower`, `isAlpha` and `isAlphaNum` are ASCII predicates.
   Preserve false for Greek letters; do not adopt the janitor Unicode change. Casing conversions remain Unicode.
 - **json pr-9/22:** proposed TouchList, HTMLCollection and NodeList decoding concerns browser-only host values.

@@ -1116,6 +1116,16 @@ pattern scope (Pattern id range _ form) expected state =
             in
             ( Pattern id range own (Resolved.ConsPattern first rest), last )
 
+        Resolved.RecordPattern [] ->
+            let
+                ( rest, next ) =
+                    newVariable Unconstrained True scope state
+
+                ( own, last ) =
+                    next |> fits (Record Dict.empty (Just rest))
+            in
+            ( Pattern id range own (Resolved.RecordPattern []), last )
+
         Resolved.RecordPattern fields ->
             let
                 bind ( name, binder ) now =

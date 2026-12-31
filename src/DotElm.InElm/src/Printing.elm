@@ -318,6 +318,9 @@ patternText synthesized =
         ListPattern items ->
             "[" ++ (items |> List.map patternText |> join ", ") ++ "]"
 
+        RecordPattern [] ->
+            "{}"
+
         RecordPattern fields ->
             "{ " ++ (fields |> List.map content |> join ", ") ++ " }"
 

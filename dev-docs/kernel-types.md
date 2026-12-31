@@ -85,7 +85,8 @@ and closed serialisable payloads. `Context.portRules` supplies `(payload -> msg)
 `payload -> Cmd msg` as schemes; `portPayload` there supplies the allowed atomic types and list/array constructors. Unit,
 2-/3-tuples and closed records recurse structurally. Unions, functions, open rows and polymorphic payloads are forbidden;
 JSON values are an authorised atomic exception. `Maybe a` is a container, as Elm 0.19.1's own `Canonicalize.Effects` has it; `Char` is not an atom. The message
-variable is independent of the payload. Bind valid port declarations to symbolic external-view IDs only. The resolver checks
+variable is independent of the payload. A port and an ordinary definition cannot share a top-level name (R004).
+Bind valid port declarations to symbolic external-view IDs only. The resolver checks
 these data-driven rules and the module kind; there is no built-in nominal effect name.
 
 Foreign modules provide the same kinds of nominal headers and external schemes through validated library
