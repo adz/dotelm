@@ -1,13 +1,14 @@
 ---
 id: TASK-140
 title: An example that finds a duplicate, after a talk about Dafny
-status: In Progress
+status: Done
 assignee:
   - Duo
 created_date: '2026-12-31T13:39:31Z'
-updated_date: '2026-12-31T13:39:37Z'
+updated_date: '2026-12-31T14:21:00Z'
 field_updated_at:
-  content: '2026-12-31T13:39:37.584Z'
+  content: '2026-12-31T14:21:00.008Z'
+  status: '2026-12-31T14:21:00.008Z'
 labels:
   - prover
 dependencies: []
@@ -17,6 +18,10 @@ ordinal: 136000
 workflow_history:
   - at: '2026-12-31T13:39:31Z'
     status: In Progress
+  - at: '2026-12-31T14:21:00Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3]}
 ---
 
 ## Description
@@ -27,7 +32,13 @@ At FP-Syd in December 2026 a talk proved a small program in Dafny step by step: 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 examples/duplicates has the simple version, the faster one for small numbers and the pigeonhole principle, each with its rules
-- [ ] #2 Its README says what is proved, what is only tested and why, and what dotelm says when the bound is wrong, and it names the talk and Dafny
-- [ ] #3 A test fails when an answer about the example changes, and when the wrong bound is accepted
+- [x] #1 examples/duplicates has the simple version, the faster one for small numbers and the pigeonhole principle, each with its rules
+- [x] #2 Its README says what is proved, what is only tested and why, and what dotelm says when the bound is wrong, and it names the talk and Dafny
+- [x] #3 A test fails when an answer about the example changes, and when the wrong bound is accepted
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+examples/duplicates: a search for any numbers, a faster one for numbers below 65536 and the pigeonhole principle. All 81 rules are proved, for lists of any length; positions are given for lists no longer than an Int. A test keeps them proved and refuses two mistakes, one of them the wrong bound.
+<!-- SECTION:FINAL_SUMMARY:END -->
