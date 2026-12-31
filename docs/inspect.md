@@ -17,7 +17,7 @@ The answer includes the value `5` with type `Int`. Private names in the selected
 | `uses` | `module`, `name`, and `to` (optional), or none | What a function uses, who uses it, and what a change would affect ([below](#before-changing-a-function)) |
 | `run` | `module`, `expressions` | Expressions evaluated in the module's scope and shown as Elm values |
 | `check` | none | Whether the program is right: types, rules and tests in one report, and what no rule or test would notice |
-| `prove` | `rule`, or none | One Bool rule as text, or all exposed Bool rules under `checks/` and `tests/` |
+| `prove` | `rule`, or `why`, or none | One Bool rule as text; [why the rules of a definition are not proved](checks.md#why-a-rule-is-not-proved); or all exposed Bool rules under `checks/` and `tests/` |
 | `test` | `test`, `count`, `seed` (optional) | Whether the Elm tests passed, and what did not ([test.md](test.md)) |
 | `mutate` | `count`, `seed` (optional) | Code changes caught by conditions, and missed changes |
 | `format` | `text`, or `files` | Formatted text, or files formatted in place with the changed paths |

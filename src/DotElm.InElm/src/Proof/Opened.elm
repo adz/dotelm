@@ -5,6 +5,7 @@ import Core exposing (Condition, Definition, TypeDefinition)
 import Dict exposing (Dict)
 import Proof.Asking exposing (Asking)
 import Proof.Contracts
+import Proof.Explained
 import Proof.Induction
 import Proof.Model exposing (Modules)
 import Proof.Opened.Question
@@ -132,6 +133,7 @@ library trusted { opaque, listed } types modules =
         , requires = requires
         , walks = walks
         , recursive = Set.union direct throughOthers
+        , explaining = Nothing
         }
 
 
@@ -301,6 +303,19 @@ replyOutcome answer =
                         Undecided
 
 
+outcomeText : Opened -> String
+outcomeText outcome =
+    case outcome of
+        ProvedIn _ _ ->
+            "proved"
+
+        Undecided ->
+            "z3 found no proof"
+
+        Outside reason ->
+            "not asked: " ++ reason
+
+
 askGoals :
     Int
     -> Int
@@ -311,13 +326,34 @@ askGoals :
 askGoals effort steps book proved goals =
     let
         asking goal =
-            case Proof.Opened.Question.questionText book proved goal steps of
+            (case Proof.Opened.Question.questionText book proved goal steps of
                 Err reason ->
                     Proof.Asking.answered (Outside reason)
 
                 Ok text ->
                     Proof.Asking.ask (Proof.Asking.Solve 60000 (settings effort ++ text))
                         |> Proof.Asking.map replyOutcome
+            )
+                |> told goal
+
+        attempt definition how =
+            Proof.Explained.attempt book.explaining book.definitions definition how outcomeText
+
+        told goal =
+            case goal of
+                RuleGoal rule ->
+                    attempt rule "opening calls"
+
+                InductiveGoal rule ->
+                    attempt rule "opening calls, by induction"
+
+                PromiseGoal { function, number, ensures } ->
+                    attempt
+                        { name = { function | name = function.name ++ "/ensures" ++ String.fromInt number }
+                        , quantified = []
+                        , body = ensures
+                        }
+                        "opening calls"
     in
     Proof.Asking.all (List.map asking goals)
 

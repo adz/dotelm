@@ -6,7 +6,7 @@ module Proof.Reaching exposing (Inputs, World, inputsOf, isSafe, reached)
 import Checked exposing (GlobalName, ModuleId, Type, TypeName, typeName)
 import Core exposing (Definition, Expr(..), Form(..), Module, TypeDefinition)
 import Dict exposing (Dict)
-import Proof.Model exposing (Modules, Reason(..))
+import Proof.Model exposing (Explaining, Modules, Reason(..))
 import Set exposing (Set)
 import Types
 
@@ -39,6 +39,7 @@ type alias World =
     -- To find what a rule reaches when it only has to be proved.
     , runsAll : Bool
     , make : List Module -> List GlobalName -> String
+    , explaining : Maybe Explaining
     }
 
 

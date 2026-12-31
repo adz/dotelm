@@ -172,6 +172,11 @@ let ``look uses check and prove answer about the project`` () =
     Assert.Equal("proved", prove |> property "answers" |> at 0 |> property "verdict" |> text)
     let given = parsed (session.Ask(7, "tools/call", """{"name":"prove","arguments":{"rule":"Main.double 3 == 6"}}"""))
     Assert.Equal("proved", given |> property "verdict" |> text)
+    let why = parsed (session.Ask(8, "tools/call", """{"name":"prove","arguments":{"why":"Rules.always"}}"""))
+    Assert.Equal("proved", why |> property "answers" |> at 0 |> property "verdict" |> text)
+    let condition = why |> property "why" |> at 0
+    Assert.Equal("always", condition |> property "about" |> text)
+    Assert.Equal("proved", condition |> property "tried" |> at 0 |> property "outcome" |> text)
 
 /// What the server says to these messages, and how often it has checked the program by then.
 let private served (source: string) (messages: string list) =

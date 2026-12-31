@@ -249,6 +249,9 @@ replyAlways text question =
         Tests _ ->
             "unsolved"
 
+        Tell _ ->
+            ""
+
         Pause ->
             "unsolved"
 
@@ -271,6 +274,9 @@ replyWhenContains needle text question =
 
         Tests _ ->
             "unsolved"
+
+        Tell _ ->
+            ""
 
         Pause ->
             "unsolved"
@@ -296,6 +302,9 @@ replyUnknownThenInduction question =
 
         Tests _ ->
             "unsolved"
+
+        Tell _ ->
+            ""
 
         Pause ->
             "unsolved"

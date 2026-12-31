@@ -342,6 +342,32 @@ let prove
     conversation known (fun () -> true) surroundings project library sources [] "prove" onlyRules
     |> Flow.map (report known before surroundings >> Result.map fst)
 
+/// The same, with what was tried for what is named: a definition, or one of its rules.
+let explain
+    surroundings
+    project
+    library
+    sources
+    (wanted: string)
+    : Flow<Host, string, Result<Checks.Report * Why.Condition list, Diagnostic list>> =
+    let known = Known []
+    let notes = ConcurrentQueue<Why.Condition>()
+    let others _ (what: string) (text: string) =
+        if what = "tell" then
+            notes.Enqueue(Why.noteOf text)
+            ""
+        else
+            "failed nobody knows what this asks: " + what
+    let wish = "prove --why=" + wanted.Replace(" ", "%20")
+    conversation known (fun () -> true) surroundings project library sources [] wish others
+    |> Flow.map (
+        report known 0 surroundings
+        >> Result.map (fun (report, _) ->
+            let about = report.Answers |> List.filter (fun answer -> Why.isAbout wanted answer.Property)
+            let report = { report with Answers = about }
+            report, notes |> List.ofSeq |> Why.together |> Why.worthTelling report)
+    )
+
 /// The compiler that stays for whoever proves the rules of a project again and again. It asks nothing about what
 /// an edit cannot matter to, so what is known counts as used for as long as it stays.
 let staying project (known: Known) = new Staying.Staying(project, Staying.ForRules, known.Forget)

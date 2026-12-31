@@ -1,14 +1,14 @@
 ---
 id: TASK-136
 title: See why a proof was refused
-status: In Progress
+status: Done
 assignee:
   - Duo
 created_date: '2026-12-31T08:00:42Z'
-updated_date: '2026-12-31T08:21:09Z'
+updated_date: '2026-12-31T08:54:07Z'
 field_updated_at:
-  status: '2026-12-31T08:21:09.259Z'
-  content: '2026-12-31T08:21:09.259Z'
+  status: '2026-12-31T08:54:07.304Z'
+  content: '2026-12-31T08:54:07.304Z'
 labels:
   - prover
   - tools
@@ -26,6 +26,10 @@ workflow_history:
   - at: '2026-12-31T08:21:09Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-31T08:54:07Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4, 5, 6]}
 ---
 
 ## Description
@@ -44,12 +48,12 @@ This goes on `dotelm prove`, as `--why NAME`, and not into a new command. The te
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 dotelm prove --why NAME shows for each open step of that rule or definition where it is, what was known, what was asked and what z3 answered
-- [ ] #2 A step that z3 was never asked about says so, with the reason
-- [ ] #3 The text for z3 is shown on request, and z3 gives the same answer to it
-- [ ] #4 A short list says for every definition whether its rules are proved, tested only or refused
-- [ ] #5 inspect and the MCP server give the same answer
-- [ ] #6 Tried on refusals that were met, among them the result of a reader (TASK-1), and docs/checks.md shows one
+- [x] #1 dotelm prove --why NAME shows for each open step of that rule or definition where it is, what was known, what was asked and what z3 answered
+- [x] #2 A step that z3 was never asked about says so, with the reason
+- [x] #3 The text for z3 is shown on request, and z3 gives the same answer to it
+- [x] #4 A short list says for every definition whether its rules are proved, tested only or refused
+- [x] #5 inspect and the MCP server give the same answer
+- [x] #6 Tried on refusals that were met, among them the result of a reader (TASK-1), and docs/checks.md shows one
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -61,3 +65,11 @@ This goes on `dotelm prove`, as `--why NAME`, and not into a new command. The te
 4. dotelm prove --list prints one line for each definition with a rule: proved, tested only, refused or false.
 5. inspect and the MCP server take why for prove.
 <!-- SECTION:PLAN:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+dotelm prove --why NAME tells for a definition, or for one of its rules, each condition that stayed open: the place, what is known there and what was asked, in the words of the source, and each way that was tried with what came of it. A step that z3 was not asked about says why. --z3 adds each question with its answer, --format json gives fields, and --list has a line for each definition with a rule. inspect and the MCP server take why for prove.
+
+Not told: the single steps of an induction. Tried on the shared codec, the readers of TASK-1 and derived code. It showed at once that derived readers with a rule on text, Float or List.sort are refused although they test that very rule, which goes into TASK-1.
+<!-- SECTION:FINAL_SUMMARY:END -->

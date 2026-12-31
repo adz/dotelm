@@ -101,6 +101,7 @@ type alias Library =
     , requires : Dict TypeName (List Expr)
     , walks : Dict TypeName Int
     , recursive : Set TypeName
+    , explaining : Maybe Proof.Model.Explaining
     }
 
 

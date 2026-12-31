@@ -182,9 +182,12 @@ dotelm prepare [--for SYSTEM]
 
 ```text
 dotelm prove --project DIR [--format text|json] [--library DIR]...
-    [--review FILE [--since REF]]
-    Checks type rules and exposed Bool properties. --review writes what changed in rules, conditions and checks since
-    the git commit REF, or lists them all without --since. Exit 0: all proved; 1: refuted or unknown; 2: request error.
+    [--review FILE [--since REF]] [--why NAME [--z3]] [--list]
+    Checks type rules and exposed Bool properties. --why says what was known, asked and tried for the rules of one
+    definition, or for one rule, and --z3 adds each question to z3 with its answer. --list has a line for each
+    definition: proved, tested, open, refused or false. --review writes what changed in rules, conditions and checks
+    since the git commit REF, or lists them all without --since. Exit 0: all proved; 1: refuted or unknown; 2: request
+    error.
 ```
 
 ## replay

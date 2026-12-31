@@ -37,6 +37,31 @@ increment number =
 - **`dotelm check` counts Q006 as `NOT CHECKED`,** except when it refuses a named type rule that it could not
   check. That Q006 is an error, and a release exception cannot waive it. Q007 counts as proved.
 
+### Why a rule is not proved
+
+`dotelm prove --project DIR --why NAME` says it for a definition, or for one rule as the messages name it:
+
+```text
+src/Main.elm:51:9: callsHalf/requires1 of Main.half
+  Known
+    number > 10
+    argument1 = number - 20
+  Asked
+    argument1 >= 0
+  Tried
+    writing the calls out in place: z3 found it false for number = 19
+```
+
+- **Known** is what the branches, names and conditions around that place say. When something that you know is missing
+  there, say it in the code: with a test, a `requires`, or the `ensures` of what is called.
+- **Asked** is what has to hold there.
+- **Tried** has each way and what came of it. `z3 found no proof` means that the rule may be false, or too hard. `not
+  asked` means that the rule needs something that the prover can't look into, which is named.
+
+It tells only what stayed open, or all of it when everything is proved. A rule that no condition could be made of has
+only its message. `--z3` adds the text of each question to z3, with the answer, and `--format json` gives the same in
+fields. `--list` has a line for each definition with a rule: `proved`, `tested`, `open`, `refused` or `false`.
+
 ## Which rules to write
 
 A rule takes more work than a test. Write one where a mistake costs much, and tests for the rest.

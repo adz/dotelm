@@ -93,6 +93,7 @@
     <Compile Include="TreeProofTests.fs" />
     <Compile Include="RecordRuleTests.fs" />
     <Compile Include="KeptRuleTests.fs" />
+    <Compile Include="WhyTests.fs" />
     <Compile Include="RuleNamesTests.fs" />
     <Compile Include="ChecksUnseenTests.fs" />
     <Compile Include="RulesReviewTests.fs" />

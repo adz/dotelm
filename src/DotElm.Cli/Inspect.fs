@@ -397,6 +397,22 @@ let private proveNamed (state: State) : Outcome =
             )
         )
 
+/// What was tried for a definition, or for one of its rules.
+let private proveWhy (state: State) (wanted: string) : Outcome =
+    let work = Proving.explain state.Surroundings state.Project state.Library state.Sources wanted
+    match Host.run work with
+    | Error problem -> Bad problem
+    | Ok(Error errors) -> Bad(Diagnostics.text errors)
+    | Ok(Ok(report, _)) when report.Answers.IsEmpty ->
+        Bad $"No rule is about '{wanted}'. Ask prove with no arguments for every rule."
+    | Ok(Ok(report, conditions)) ->
+        Good(
+            object' (
+                [ "answers", array' (report.Answers |> List.map answerJson); "why", Why.json false conditions ]
+                @ noticeFields report.Notice
+            )
+        )
+
 let private proveSource (state: State) (rule: string) : string * int =
     let imports =
         state.Sources
@@ -466,8 +482,10 @@ let private proveGiven (state: State) (rule: string) : Outcome =
             )
 
 let private prove (state: State) (arguments: JsonNode) : Outcome =
-    let rule = str arguments["rule"]
-    if not (isNull rule) then proveGiven state rule else proveNamed state
+    let rule, why = str arguments["rule"], str arguments["why"]
+    if not (isNull rule) then proveGiven state rule
+    elif not (isNull why) then proveWhy state why
+    else proveNamed state
 
 // ---- mutate
 

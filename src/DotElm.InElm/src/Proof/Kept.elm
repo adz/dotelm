@@ -120,6 +120,7 @@ add world modules opened ordinary =
                     , opaque = inputs.opaque
                     , trusted = world.trusted
                     , reviewed = world.reviewed
+                    , explaining = world.explaining
                 }
 
             arguments =

@@ -1,4 +1,4 @@
-module Printing exposing (printExpression, textWith)
+module Printing exposing (escaped, printExpression, textWith)
 
 {-| Expressions and declarations as Elm text, with parentheses wherever they make the tree clear.
 -}

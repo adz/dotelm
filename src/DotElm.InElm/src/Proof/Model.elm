@@ -161,10 +161,17 @@ type alias Walk =
     { argument : Int, isTotal : Bool }
 
 
+{-| For whom each try is told: what is wanted, where a site is, and the text of each rule of a type.
+-}
+type alias Explaining =
+    { isWanted : GlobalName -> Bool, place : ModuleId -> Int -> String, rules : Dict TypeName String }
+
+
 {-| All that a question may use of the program.
 -}
 type alias Context =
-    { definitions : Dict TypeName Definition
+    { explaining : Maybe Explaining
+    , definitions : Dict TypeName Definition
     , types : Dict TypeName TypeDefinition
 
     -- Functions of the libraries that are not written in Elm and that the prover knows, by their view, such as
@@ -197,7 +204,8 @@ type alias Context =
 
 contextOf : Dict TypeName Definition -> Context
 contextOf definitions =
-    { definitions = definitions
+    { explaining = Nothing
+    , definitions = definitions
     , types = Dict.empty
     , trusted = Set.empty
     , reviewed = Set.empty

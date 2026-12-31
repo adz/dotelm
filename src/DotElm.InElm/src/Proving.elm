@@ -2,10 +2,10 @@ module Proving exposing (Earlier, Request, Said(..), asking, conversation, conve
 
 {-| The conversation about the rules of a project, as lines of text. The last thing it says is the answers.
 
-A question is a line: `solve MILLISECONDS SCRIPT`, `load PROGRAM`, or `run PROGRAM FUNCTION apart|here MILLISECONDS
-CASES`,
-where a case is numbers with a comma between, and there is a semicolon between two. In texts a new line is written `\n`,
-as `Told` does. There is an answer for each question, in the same order.
+A question is a line: `solve MILLISECONDS SCRIPT`, `load PROGRAM`, `tell NOTE`, or
+`run PROGRAM FUNCTION apart|here MILLISECONDS CASES`, where a case is numbers with a comma between, and there is a
+semicolon between two. In texts a new line is written `\n`, as `Told` does. There is an answer for each question, in the
+same order.
 
 -}
 
@@ -14,13 +14,15 @@ import Core exposing (Module)
 import Dict exposing (Dict)
 import Proof.Answers as Answers exposing (Report)
 import Proof.Asking as Asking exposing (Asking(..), Question(..))
-import Proof.Model exposing (Answer, Verdict(..))
+import Proof.Explained as Explained
+import Proof.Model as Model exposing (Answer, Verdict(..))
 import Proof.Primitives as Primitives
 import Proof.Reaching exposing (World)
 import Proof.Review as Review
 import Proof.Wording as Wording
 import Provided exposing (Provided)
 import Set exposing (Set)
+import Syntax exposing (Range(..))
 import Told
 
 
@@ -33,6 +35,7 @@ type alias Request =
     , paths : Dict ( String, List String ) String
     , make : List Module -> List GlobalName -> String
     , review : Maybe Earlier
+    , why : Maybe String
     }
 
 
@@ -64,9 +67,26 @@ asking request given modules =
                             Review.review { title = title, before = before } texts named answers
                     in
                     "review\t" ++ Told.escaped text ++ "\t" ++ Told.escaped payload ++ "\n"
+
+        world =
+            worldOf request given
+
+        placeText home site =
+            case Dict.get ( home.package, home.name ) named |> Maybe.map (\owner -> (Model.placeOf owner site).range) of
+                Just (Range _ line column _ _ _) ->
+                    world.pathOf home ++ ":" ++ String.fromInt line ++ ":" ++ String.fromInt column
+
+                Nothing ->
+                    ""
+
+        explaining wanted =
+            { isWanted = Explained.isAbout wanted
+            , place = placeText
+            , rules = Dict.values named |> List.foldl (.ruleTexts >> Dict.union) Dict.empty
+            }
     in
     named
-        |> Answers.prove (worldOf request given)
+        |> Answers.prove { world | explaining = Maybe.map explaining request.why }
         |> said (\answers -> linesOf request.paths answers ++ reviewed answers)
 
 
@@ -120,6 +140,9 @@ textOf question =
 
         Tests program ->
             "tests " ++ Told.escaped program
+
+        Tell note ->
+            "tell " ++ Told.escaped note
 
         Pause ->
             "pause"
@@ -224,4 +247,5 @@ worldOf { contents, paths, make } { outside, effects } =
     , outside = Dict.keys outside.classes |> Set.fromList
     , runsAll = False
     , make = make
+    , explaining = Nothing
     }

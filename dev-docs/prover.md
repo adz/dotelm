@@ -73,6 +73,11 @@ answer is unknown and says that the prover is wrong. A rule that relies on what 
 without running it. `ForeignModel` reads the solver's inputs and results that the violation depends on, omitting calls
 outside the chosen path. It shows up to three calls and leaves unknown parts marked as such.
 
+`Explained` keeps what was tried, only for the definition that `prove --why` names. It sits around the two places that
+ask z3, `Solver.solve` and `Opened.askGoals`, writes each condition as Elm (`Readable`), and tells it to the tool as a
+question without an answer (`Asking.Tell`). `Why.fs` puts together what is about one condition. The steps of an
+induction are left out.
+
 ### Opening calls
 
 - Z3 gets the program's types as datatypes, and whole numbers with a limit instead of 64 bits.

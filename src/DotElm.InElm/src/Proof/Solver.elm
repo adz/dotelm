@@ -7,15 +7,19 @@ where they are whole numbers of which only some facts are known. A proof there i
 
 import Array
 import Char
-import Core exposing (Definition, Expr(..))
+import Core exposing (Definition, Expr(..), Form(..))
 import Dict exposing (Dict)
 import Proof.Asking as Asking exposing (Asking)
+import Proof.Explained as Explained
 import Proof.ForeignModel as ForeignModel
+import Proof.Inputs as Inputs
 import Proof.Model exposing (Context, Outcome(..), Plan, Reason(..))
+import Proof.Readable as Readable
 import Proof.Scalar as Scalar exposing (conjoin, isTooLarge)
 import Proof.Terms exposing (Term(..), Terms, Use, UseKind(..), textOf)
 import Proof.Translate as Translate
 import Proof.Values exposing (Stop)
+import Proof.Wording as Wording
 import Set exposing (Set)
 
 
@@ -1310,6 +1314,60 @@ withDoubt notFollowed outcome =
 -}
 solve : Effort -> Context -> Definition -> Plan -> Asking Outcome
 solve effort context root plan =
+    let
+        how =
+            if plan.isBounded then
+                "writing the calls out in place, for small lists and trees"
+
+            else
+                "writing the calls out in place"
+
+        names =
+            case root.body of
+                Expr _ _ (Lambda parameters _) ->
+                    Readable.namesOf parameters
+
+                _ ->
+                    []
+
+        given values name shape =
+            name ++ " = " ++ Inputs.show { plan | arguments = [ shape ] } values
+
+        outcomeText outcome =
+            case outcome of
+                Valid ->
+                    "proved"
+
+                Counterexample values _ ->
+                    case List.map2 (given values) names plan.arguments of
+                        [] ->
+                            "z3 found it false"
+
+                        shown ->
+                            "z3 found it false for " ++ String.join ", " shown
+
+                Doubtful _ _ _ reason ->
+                    "not proved: " ++ Wording.reasonText reason
+
+                Incomplete _ _ SolverUndecided ->
+                    "z3 found neither a proof nor an example"
+
+                Incomplete _ _ reason ->
+                    "not asked: " ++ Wording.reasonText reason
+
+        asking =
+            solving effort context root plan
+    in
+    -- The steps of an induction are many, and none of them says what the user wrote.
+    if context.isStep then
+        asking
+
+    else
+        Explained.attempt context.explaining context.definitions root how outcomeText asking
+
+
+solving : Effort -> Context -> Definition -> Plan -> Asking Outcome
+solving effort context root plan =
     case Translate.question context root plan of
         Err ( name, site, reason ) ->
             Asking.answered (Incomplete name site reason)

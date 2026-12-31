@@ -22,6 +22,10 @@ type Question
          no test fails that did not fail before, or the id of the first that does.
       -}
     | Tests String
+      {- Asks nothing, and its answer is empty. It says what was tried, for who wants to know why something is not
+         proved (`Proof.Explained`).
+      -}
+    | Tell String
       {- Asks nothing, and its answer is empty. Memory is only given back between two rounds of questions, so work that
          may find everything without asking has to end a round itself.
       -}

@@ -89,6 +89,7 @@ world =
     , listed = Set.empty
     , runsAll = False
     , make = \_ _ -> ""
+    , explaining = Nothing
     }
 
 

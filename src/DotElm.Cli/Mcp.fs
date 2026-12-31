@@ -53,6 +53,17 @@ let private testTool =
         ]
     ]
 
+let private proveTool =
+    object' [
+        "name", text "prove"
+        "description",
+        text (
+            "Prove one Bool rule given as text, or all exposed Bool rules under checks/ and tests/. "
+            + "With why, the name of a definition, it says what was known, asked and tried for its rules."
+        )
+        "inputSchema", schema [ "rule", object' [ "type", text "string" ]; "why", object' [ "type", text "string" ] ]
+    ]
+
 let private checkTool () =
     object' [
         "name", text "check"
@@ -105,11 +116,7 @@ let private tools () =
             ]
         ]
         checkTool ()
-        object' [
-            "name", text "prove"
-            "description", text "Prove one Bool rule given as text, or all exposed Bool rules under checks/ and tests/."
-            "inputSchema", schema [ "rule", object' [ "type", text "string" ] ]
-        ]
+        proveTool
         testTool
         mutateTool
         object' [

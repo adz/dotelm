@@ -594,7 +594,12 @@ proving options catalog libraries files =
             in
             modules
                 |> Proving.asking
-                    { contents = contents, paths = paths, make = make, review = review }
+                    { contents = contents
+                    , paths = paths
+                    , make = make
+                    , review = review
+                    , why = options |> List.filterMap (after "--why=") |> List.head |> Maybe.map spaced
+                    }
                     given
                 |> spoken
 

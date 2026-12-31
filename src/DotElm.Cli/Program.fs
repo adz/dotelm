@@ -25,13 +25,14 @@ let private options (arguments: string list) : Options option =
     let rec read (found: Options) arguments =
         match arguments with
         | [] -> Some found
-        | ("--fresh" | "--short-paths" as name) :: rest
+        | ("--fresh" | "--short-paths" | "--z3" | "--list" as name) :: rest
         | ("--release" | "--watch" | "--all" | "--alone" | "--stay" | "--aot" | "--fix" as name) :: rest ->
             read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest -> read (add name value found) rest
         | ("--project" | "--out" | "--main" | "--name" | "--target" | "--as" | "--pipe" as name) :: value :: rest
         | ("--format" | "--count" | "--seed" | "--test" as name) :: value :: rest
-        | ("--review" | "--since" | "--for" | "--cc" as name) :: value :: rest -> read (found.Add(name, value)) rest
+        | ("--review" | "--since" | "--for" | "--cc" | "--why" as name) :: value :: rest ->
+            read (found.Add(name, value)) rest
         | _ -> None
     read Map.empty arguments
 
@@ -890,6 +891,30 @@ let private serveAgent (options: Options) (surroundings: Surroundings) =
         use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)
         Mcp.run input output (Inspect.Session(state, runner))
 
+let private exitCode (report: Checks.Report) =
+    if report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved) then 0 else 1
+
+/// `prove --why NAME`: what was tried for it.
+let private explainRules (options: Options) (surroundings: Surroundings) format (wanted: string) =
+    let project, library = options["--project"], libraryOf options
+    let sources = read (Project.checks project)
+    match Proving.explain surroundings project library sources wanted |> orFail with
+    | Error errors -> sayErrors options sources errors
+    | Ok(report, _) when report.Answers.IsEmpty ->
+        problem $"No rule is about '{wanted}'. `dotelm prove --list` names every definition that has one."
+    | Ok(report, conditions) ->
+        let withQuestions = options.ContainsKey "--z3"
+        if format = "json" then
+            let answers = Checks.json (Diagnostics.lineAt sources) report |> JsonNode.Parse
+            answers["why"] <- Why.json withQuestions conditions
+            Say.text (answers.ToJsonString() + "\n")
+        else
+            Say.text (Checks.text report)
+            if conditions.IsEmpty then
+                Say.text "\nNo condition could be made of it, so nothing was asked of z3. The message above says why.\n"
+            Say.text (Why.text withQuestions conditions)
+        exitCode report
+
 /// `prove`: every rule, and with --review what changed in them.
 let private proveRules (options: Options) (surroundings: Surroundings) format =
     let project, library = options["--project"], libraryOf options
@@ -917,10 +942,12 @@ let private proveRules (options: Options) (surroundings: Surroundings) format =
                 "No exposed Bool properties were found under checks/ or tests/. "
                 + "Add a concrete Bool-returning property."
             )
+        | Ok(report, _) when options.ContainsKey "--list" ->
+            Say.text (Why.list report)
+            exitCode report
         | Ok(report, review) ->
             Say.text (if format = "json" then Checks.json (Diagnostics.lineAt sources) report else Checks.text report)
-            let proved = report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved)
-            let code = if proved then 0 else 1
+            let code = exitCode report
             match review with
             | Some(path, text) -> writeMaking path (Text.Encoding.UTF8.GetBytes text) code
             | None -> code
@@ -1026,7 +1053,9 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
             if format <> "text" && format <> "json" then
                 problem (Usage.about command)
             else
-                proveRules options surroundings format
+                match Map.tryFind "--why" options with
+                | Some wanted -> explainRules options surroundings format wanted
+                | None -> proveRules options surroundings format
         | "mutate", Some options when options.ContainsKey "--project" -> mutate options surroundings
         | "approve", Some options when options.ContainsKey "--project" -> approve options surroundings
         | "test", Some options when options.ContainsKey "--project" -> test options surroundings

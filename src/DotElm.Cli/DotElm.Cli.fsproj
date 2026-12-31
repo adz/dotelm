@@ -58,6 +58,7 @@
     <Compile Include="Snapshots.fs" />
     <Compile Include="TestSuite.fs" />
     <Compile Include="Remembered.fs" />
+    <Compile Include="Why.fs" />
     <Compile Include="Proving.fs" />
     <Compile Include="Missing.fs" />
     <Compile Include="Everything.fs" />

@@ -448,6 +448,7 @@ contextFor { world, inputs } =
         | types = inputs.types
         , trusted = world.trusted
         , reviewed = world.reviewed
+        , explaining = world.explaining
         , opaque = inputs.opaque
         , inputRules = inputs.rules
     }
@@ -856,6 +857,9 @@ openedIn world modules =
                 (Dict.union inputs.types listedTypes)
                 modules
 
+        explaining library =
+            { library | explaining = world.explaining }
+
         listedTypes =
             Dict.values modules
                 |> List.concatMap .types
@@ -882,7 +886,7 @@ openedIn world modules =
                         aboutOf name
 
                 library =
-                    libraryFor (List.map rootOf known)
+                    libraryFor (List.map rootOf known) |> explaining
 
                 isOurs { isBounded, reached } =
                     isLast || isBounded || not (Set.isEmpty (Set.intersect library.recursive reached))
@@ -900,7 +904,7 @@ openedIn world modules =
         holds rule =
             let
                 library =
-                    libraryFor (globalsIn rule.body)
+                    libraryFor (globalsIn rule.body) |> explaining
 
                 withRule =
                     { library | definitions = Dict.insert (typeName rule.name) rule library.definitions }
