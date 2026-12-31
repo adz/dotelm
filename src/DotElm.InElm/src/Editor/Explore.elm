@@ -463,6 +463,9 @@ outlineNormal declaration firstRange rest invariants =
         Syntax.PortDeclaration (At nameRange name) _ ->
             addOutline name FunctionKind nameRange firstRange rest invariants
 
+        Syntax.ForeignValue (At nameRange name) _ ->
+            addOutline name FunctionKind nameRange firstRange rest invariants
+
         Syntax.ValueDeclaration head _ ->
             addOutlineHead head firstRange rest invariants
 
@@ -558,6 +561,9 @@ definesOf declaration =
 
         Syntax.ConditionedValue (Syntax.Destructuring _) _ _ ->
             Nothing
+
+        Syntax.ForeignValue name _ ->
+            Just ( name, [] )
 
         Syntax.TypeAnnotation _ _ ->
             Nothing

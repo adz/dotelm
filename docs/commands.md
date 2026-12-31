@@ -104,7 +104,8 @@ dotelm docs [MODULE | MODULE.name | name] [--search TEXT] [--project DIR] [--lib
 dotelm effects --project DIR [--main Main.main] [--library DIR]... [--assembly FILE]...
     [--format text|json]
     Lists what the program can do to the world outside, each with the .NET function and a place that uses it, and the
-    services its host must give it. Without --main it covers everything the modules expose. It only informs.
+    services its host must give it. Without --main it covers everything the modules expose. It also lists every
+    inline pure claim, even when the program doesn't reach that function. It only informs.
 ```
 
 ## format

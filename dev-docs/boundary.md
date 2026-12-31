@@ -6,9 +6,13 @@ primitives and the program loop.
 
 ## Binding and service discovery
 
-Everything outside pure Elm uses an Elm signature without a body and a .NET method that implements it. The compiler
-knows no particular clock, database, server, primitive or program loop by name. When making a program it compares every
-reached foreign signature with its method and reports both types on a mismatch or missing binding.
+Everything outside pure Elm uses an Elm signature and a .NET method that implements it. The compiler knows no particular
+clock, database, server, primitive or program loop by name. When making a program it compares every reached foreign
+signature with its method and reports both types on a mismatch or missing binding.
+
+An inline `dotnet` binding in a library has an ordinary Elm definition whose body calls a private foreign value. The Elm
+checker resolves its annotation; the CLI uses that type to select a member using the same conversions as `dotelm bind`.
+The generated wrapper is cached under `obj/dotelm-inline` and goes through the same type check as a hand-written method.
 
 Service discovery includes every reachable foreign function, even a later step or a branch not taken in a particular
 run. `Host.Run` checks that complete list before evaluating the program's own values. This is a check, not a sandbox:

@@ -1,4 +1,4 @@
-module Parsing exposing (Damage, Error, Report, parse)
+module Parsing exposing (Damage, Error, Report, parse, parseApplication)
 
 {-| Reads a source text into its tree. A mistake costs only the declaration that it is in: reading goes on at the next
 one, and `damage` says what the lost one may have defined.
@@ -30,6 +30,7 @@ type alias Damage =
 type alias Report =
     { header : Maybe (Located Header)
     , imports : List (Located Import)
+    , foreignImports : List (Located ForeignImport)
     , declarations : List (Located Declaration)
     , comments : List Comment
     , end : Range
@@ -997,7 +998,7 @@ letBody place found state =
 
 letDeclarations : Place -> List (Located Declaration) -> State -> Parsed (List (Located Declaration))
 letDeclarations place found state =
-    case valueDeclaration place state of
+    case valueDeclaration False place state of
         Done declared after ->
             if not (is "in" after) && not (ended after) && column after == place.baseline then
                 letDeclarations place (declared :: found) after
@@ -1165,8 +1166,8 @@ branch place state =
 
 {-| A definition or an annotation. The baseline is the column where it starts.
 -}
-valueDeclaration : Place -> State -> Parsed (Located Declaration)
-valueDeclaration place state =
+valueDeclaration : Bool -> Place -> State -> Parsed (Located Declaration)
+valueDeclaration allowsForeign place state =
     if isLowerName state then
         lowerName state
             |> andThen
@@ -1178,7 +1179,7 @@ valueDeclaration place state =
 
                     else
                         patternArguments (until [ "=" ] place) (line state) [] after
-                            |> andThen (\parameters -> definition place (Named name parameters))
+                            |> andThen (\parameters -> definition allowsForeign place (Named name parameters))
                 )
             |> andThen (located state)
 
@@ -1189,13 +1190,119 @@ valueDeclaration place state =
 
     else
         pattern (until [ "=" ] place) state
-            |> andThen (\taken -> definition place (Destructuring taken))
+            |> andThen (\taken -> definition False place (Destructuring taken))
             |> andThen (located state)
 
 
-definition : Place -> BindingHead -> State -> Parsed Declaration
-definition place head state =
-    skipAt place.baseline "=" state |> andThen (\_ -> definitionBody (until [ "in" ] place) head)
+definition : Bool -> Place -> BindingHead -> State -> Parsed Declaration
+definition allowsForeign place head state =
+    skipAt place.baseline "=" state
+        |> andThen
+            (\_ after ->
+                let
+                    ordinary =
+                        definitionBody (until [ "in" ] place) head
+                in
+                case head of
+                    Named name [] ->
+                        if allowsForeign && List.member (text after) [ "pure", "dotnet", "native" ] then
+                            case foreignBody name after of
+                                Just found ->
+                                    found
+
+                                Nothing ->
+                                    ordinary after
+
+                        else
+                            ordinary after
+
+                    _ ->
+                        ordinary after
+            )
+
+
+foreignBody : Name -> State -> Maybe (Parsed Declaration)
+foreignBody name state =
+    case foreignLines [] state of
+        Done found after ->
+            if (ended after || column after == 1) && List.any isPlatform found then
+                Just (Done (ForeignValue name found) after)
+
+            else
+                Nothing
+
+        Failed _ _ _ ->
+            Nothing
+
+
+isPlatform : Located ForeignLine -> Bool
+isPlatform (At _ entry) =
+    entry /= PureClaim
+
+
+foreignLines : List (Located ForeignLine) -> State -> Parsed (List (Located ForeignLine))
+foreignLines found state =
+    case foreignLine (List.isEmpty found) state |> andThen (located state) of
+        Done entry after ->
+            if line after > line state && column after > 1 && List.member (text after) [ "dotnet", "native" ] then
+                foreignLines (entry :: found) after
+
+            else
+                Done (List.reverse (entry :: found)) after
+
+        Failed problem range after ->
+            Failed problem range after
+
+
+foreignLine : Bool -> State -> Parsed ForeignLine
+foreignLine first state =
+    indented 1 state
+        |> andThen
+            (\_ here ->
+                case text here of
+                    "pure" ->
+                        if first then
+                            take here |> map (\_ -> PureClaim)
+
+                        else
+                            fail "platform binding" "Put pure before the platform lines." here
+
+                    "dotnet" ->
+                        take here |> andThen (\_ -> dotnetMember (line here))
+
+                    _ ->
+                        take here |> andThen (\_ -> memberOn (line here) 2) |> map NativeMember
+            )
+
+
+dotnetMember : Int -> State -> Parsed ForeignLine
+dotnetMember onLine state =
+    case text state of
+        "new" ->
+            take state |> andThen (\_ -> memberOn onLine 1) |> map (DotnetMember New)
+
+        "get" ->
+            take state |> andThen (\_ -> memberOn onLine 2) |> map (DotnetMember Get)
+
+        _ ->
+            memberOn onLine 2 state |> map (DotnetMember Method)
+
+
+memberOn : Int -> Int -> State -> Parsed QualifiedName
+memberOn onLine least state =
+    if line state == onLine && isUpperName state then
+        qualified False state
+            |> andThen
+                (\((At _ parts) as name) after ->
+                    if List.length parts >= least then
+                        Done name after
+
+                    else
+                        fail "qualified foreign name" "Give the owner and the member, separated by a dot." state
+                )
+
+    else
+        fail "foreign name on the same line" "Put the name after the platform word." state
 
 
 definitionBody : Place -> BindingHead -> State -> Parsed Declaration
@@ -1610,6 +1717,31 @@ importDeclaration state =
         |> andThen (located state)
 
 
+foreignImport : State -> Parsed (Located ForeignImport)
+foreignImport state =
+    let
+        target platform after =
+            if platform == "dotnet" then
+                moduleName after |> map DotnetImport
+
+            else
+                indented 1 after
+                    |> andThen
+                        (\_ here ->
+                            if kind here == Text_ then
+                                take here |> map (literal >> NativeImport)
+
+                            else
+                                fail "C header in quotes" "Give the header name, such as \"math.h\"." here
+                        )
+    in
+    take state
+        |> andThen (\_ -> take)
+        |> andThen target
+        |> andThen (\entry after -> skipAt 1 "as" after |> andThen (\_ -> nameAt 1 upperName) |> map entry)
+        |> andThen (located state)
+
+
 importAlias : State -> Parsed (Maybe Name)
 importAlias state =
     if is "as" state then
@@ -1936,8 +2068,8 @@ arrowComesFirst from tokens =
 
 {-| What is declared here: one thing, or a type and its rules, the last first.
 -}
-declaration : Bool -> State -> Parsed (List (Located Declaration))
-declaration inForeign state =
+declaration : Bool -> Bool -> State -> Parsed (List (Located Declaration))
+declaration allowsForeign inForeign state =
     case text state of
         "type" ->
             typeDeclaration inForeign state
@@ -1947,7 +2079,7 @@ declaration inForeign state =
                 infixDeclaration state |> map List.singleton
 
             else
-                valueDeclaration top state |> map List.singleton
+                valueDeclaration allowsForeign top state |> map List.singleton
 
         "port" ->
             portDeclaration state |> map List.singleton
@@ -1957,7 +2089,7 @@ declaration inForeign state =
                 misplacedRule state
 
             else
-                valueDeclaration top state |> map List.singleton
+                valueDeclaration allowsForeign top state |> map List.singleton
 
 
 misplacedRule : State -> Parsed value
@@ -2313,8 +2445,10 @@ describeValue nothing name =
 type alias Progress =
     { header : Maybe (Located Header)
     , inForeign : Bool
+    , allowsForeign : Bool
     , allowsImports : Bool
     , imports : List (Located Import)
+    , foreignImports : List (Located ForeignImport)
     , declarations : List (Located Declaration)
     , errors : List Error
     , damage : List Damage
@@ -2323,7 +2457,17 @@ type alias Progress =
 
 
 parse : String -> Report
-parse source =
+parse =
+    parseWith True
+
+
+parseApplication : String -> Report
+parseApplication =
+    parseWith False
+
+
+parseWith : Bool -> String -> Report
+parseWith allowsForeign source =
     let
         ( tokens, comments ) =
             Lexing.scan source
@@ -2332,17 +2476,19 @@ parse source =
         first =
             State tokens -1 1000000000 0
     in
-    readHeader tokens first |> readDeclarations tokens comments
+    readHeader allowsForeign tokens first |> readDeclarations tokens comments
 
 
-readHeader : List Token -> State -> ( Progress, State )
-readHeader tokens state =
+readHeader : Bool -> List Token -> State -> ( Progress, State )
+readHeader allowsForeign tokens state =
     let
         nothing =
             { header = Nothing
             , inForeign = False
+            , allowsForeign = allowsForeign
             , allowsImports = True
             , imports = []
+            , foreignImports = []
             , declarations = []
             , errors = []
             , damage = []
@@ -2426,15 +2572,10 @@ readDeclarations tokens comments ( progress, state ) =
                 report tokens comments progress state
 
     else if progress.allowsImports && is "import" state then
-        case importDeclaration state of
-            Done found after ->
-                readDeclarations tokens comments ( { progress | imports = found :: progress.imports }, after )
-
-            Failed problem range stopped ->
-                goOn tokens progress state problem range stopped |> readDeclarations tokens comments
+        readImport tokens comments progress state
 
     else
-        case declaration progress.inForeign state of
+        case declaration progress.allowsForeign progress.inForeign state of
             Done found after ->
                 readDeclarations tokens
                     comments
@@ -2443,6 +2584,27 @@ readDeclarations tokens comments ( progress, state ) =
             Failed problem range stopped ->
                 goOn tokens { progress | allowsImports = False } state problem range stopped
                     |> readDeclarations tokens comments
+
+
+readImport : List Token -> List Comment -> Progress -> State -> Report
+readImport tokens comments progress state =
+    if List.member (nextText state) [ "dotnet", "native" ] then
+        case foreignImport state of
+            Done found after ->
+                readDeclarations tokens
+                    comments
+                    ( { progress | foreignImports = found :: progress.foreignImports }, after )
+
+            Failed problem range stopped ->
+                goOn tokens progress state problem range stopped |> readDeclarations tokens comments
+
+    else
+        case importDeclaration state of
+            Done found after ->
+                readDeclarations tokens comments ( { progress | imports = found :: progress.imports }, after )
+
+            Failed problem range stopped ->
+                goOn tokens progress state problem range stopped |> readDeclarations tokens comments
 
 
 report : List Token -> List Comment -> Progress -> State -> Report
@@ -2462,6 +2624,7 @@ report tokens comments progress state =
     in
     { header = finished.header
     , imports = List.reverse finished.imports
+    , foreignImports = List.reverse finished.foreignImports
     , declarations = List.reverse finished.declarations
     , comments = comments
     , end = start state

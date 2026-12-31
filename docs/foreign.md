@@ -1,9 +1,56 @@
-# Writing the .NET side by hand
+# Calling .NET from a library
 
-`dotelm bind` writes the .NET side of most libraries ([boundary.md](boundary.md)). Write it yourself for two reasons:
-`bind` cannot say what you need, or the host must be able to replace the service, as with a clock that a test controls.
+## One Elm function
+
+A library can name a .NET member in an Elm function's body. Give the function a type annotation immediately above the
+binding. An import is optional; without it, use the full .NET name.
+
+```elm
+module Roots exposing (larger, squareRoot)
+
+import dotnet System.Math as Math
+
+
+squareRoot : Float -> Float
+squareRoot =
+    pure
+    dotnet System.Math.Sqrt
+
+
+larger : Float -> Float -> Float
+larger =
+    pure
+    dotnet Math.Max
+```
+
+| Body line | What it names |
+| --- | --- |
+| `dotnet Math.Max` | A method, with its overload chosen by the annotation |
+| `dotnet new Class` | A public constructor of the named class |
+| `dotnet get Class.Property` | A public getter, static or on an object |
+| `pure` | A claim, on its own line before `dotnet`; required if the function does not return a `Task` |
+| `native Math.sqrt` | The C form; not built yet. `import native` is refused too. |
+
+Only libraries can contain these bindings. Outside the binding, `dotnet`, `native` and `pure` are ordinary Elm names.
+A .NET import is only an alias for a class; it does not bring Elm names into scope.
+
+The compiler uses the same conversions as [`dotelm bind`](bind.md): a nullable text is `Maybe String`, a receiver is the
+first argument, and a class needs an Elm type that represents it. If several numeric overloads have the same Elm type,
+it prefers the one that uses Elm's own widths (`Int64` and `Double`). If the annotation doesn't fit, the diagnostic
+names the member and the types it can implement.
+
+A `Task` defers the call and turns .NET exceptions into an error value. In its annotation use an opaque error type
+backed by `DotElm.Core.Failure`, for example `Task Errors.DotnetError Int` if the package binds that type to `Failure`.
+Axial `Flow` methods are not bound by this form yet; use a hand-written boundary for them.
+
+A claimed pure method that can use an effect is refused (B002). If the compiler cannot tell, it warns (B003).
+`dotelm effects` lists every such claim, including unused ones. The .NET SDK builds the wrappers into
+`obj/dotelm-inline`. Restart a watching command after editing a binding.
 
 ## A whole library in C#
+
+Use [generated bindings](bind.md) for a list of .NET members, or write the .NET side by hand when a host must be able to
+replace a service, such as a clock that a test controls.
 
 This library adds lines to a log file, each with the time. It has five files: `elm.json` as for
 [any library](boundary.md#an-example-a-nuget-package), and these. The project file needs no reference to dotelm, which

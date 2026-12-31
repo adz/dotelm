@@ -388,10 +388,9 @@ let private parted (spec: string) =
     else
         named[.. lastDot named - 1], named[lastDot named + 1 ..], parameters
 
-/// `System.IO.Path.Combine(System.String, System.String)`, `System.IO.StringReader..ctor(System.String)`, or a name
-/// alone when it has no overloads. A generic class or method is given its types: `Enumerable.Distinct<System.String>`.
-let private findMember assemblies (wanted: Wanted) : Result<MethodBase, string> =
-    let typeName, name, parameters = parted wanted.Method
+/// The public members with this name, filtered by CLR parameters if the caller supplied them.
+let private findMembers assemblies spec : Result<MethodBase list, string> =
+    let typeName, name, parameters = parted spec
     let name, types = generic name
     match findType assemblies typeName with
     | None -> Error $"there is no type {typeName}"
@@ -412,11 +411,19 @@ let private findMember assemblies (wanted: Wanted) : Result<MethodBase, string> 
                 given.Length = types.Length
                 && Array.forall2 (fun (p: ParameterInfo) t -> sameType p.ParameterType t) given types
         match List.filter fits candidates with
-        | [ one ] -> Ok one
         | [] -> Error $"{typeName} has no public {name} with these parameters"
+        | found -> Ok found
+
+/// `System.IO.Path.Combine(System.String, System.String)`, `System.IO.StringReader..ctor(System.String)`, or a name
+/// alone when it has no overloads. A generic class or method is given its types: `Enumerable.Distinct<System.String>`.
+let private findMember assemblies (wanted: Wanted) : Result<MethodBase, string> =
+    findMembers assemblies wanted.Method
+    |> Result.bind (function
+        | [ one ] -> Ok one
         | several ->
+            let _, name, _ = parted wanted.Method
             let shown = several |> List.map (fun one -> one.ToString()) |> String.concat "; "
-            Error $"{name} has overloads, so give its parameter types: {shown}"
+            Error $"{name} has overloads, so give its parameter types: {shown}")
 
 let private collect results =
     match
@@ -478,7 +485,7 @@ let private closes (wanted: Wanted) self given output =
         |> List.tryFind snd
         |> Option.map (fun (kind, _) -> $"it has a collection of {kind.FullName}, which have to be closed one by one")
 
-let private callOf (objects: Map<string, Type -> Shape>) (wanted: Wanted) (found: MethodBase) : Result<Call, string> =
+let private callOf allowValueReceiver (objects: Map<string, Type -> Shape>) (wanted: Wanted) (found: MethodBase) =
     // An inherited method belongs to the class that the list names.
     let owner = found.ReflectedType
     let self =
@@ -487,6 +494,8 @@ let private callOf (objects: Map<string, Type -> Shape>) (wanted: Wanted) (found
         else
             match objects.TryFind(csharp owner) with
             | Some shape -> Ok(Some(shape owner))
+            | None when allowValueReceiver && (owner.IsValueType || owner = typeof<string>) ->
+                shapeOf objects true (fun _ -> false) owner null |> Result.map Some
             | None -> Error $"it is called on a {listed owner}, which has no Elm type: name it under \"types\""
     let arguments =
         found.GetParameters()
@@ -554,7 +563,7 @@ let bind (assemblies: Assembly list) (request: Request) : Bound =
         ]
     let results =
         request.Functions
-        |> List.map (fun wanted -> wanted, findMember assemblies wanted |> Result.bind (callOf objects wanted))
+        |> List.map (fun wanted -> wanted, findMember assemblies wanted |> Result.bind (callOf false objects wanted))
     {
         Calls =
             results
@@ -568,6 +577,10 @@ let bind (assemblies: Assembly list) (request: Request) : Bound =
                 | _ -> None)
         Handles = handles
     }
+
+/// Read an inline declaration with the same shapes as bind, leaving overload selection to its Elm signature.
+let internal candidates assemblies objects (wanted: Wanted) =
+    findMembers assemblies wanted.Method |> Result.map (List.map (callOf true objects wanted))
 
 let rec private elm shape : string =
     let inner shape =
@@ -588,20 +601,21 @@ let rec private elm shape : string =
     | Many shape -> "List " + inner shape
     | Empty -> "()"
 
-let private signature call =
-    let inputs =
-        Option.toList call.Self
-        @ (call.Arguments
-           |> List.choose (function
-               | Given(_, shape) -> Some shape
-               | Stopping -> None))
+let internal inputs call =
+    Option.toList call.Self
+    @ (call.Arguments
+       |> List.choose (function
+           | Given(_, shape) -> Some shape
+           | Stopping -> None))
+
+let internal signature call =
     let answer =
         let output = elm call.Output
         let output = if output.Contains ' ' && not (output.StartsWith "( ") then $"({output})" else output
         if call.Wanted.Total then elm call.Output
         elif call.Wanted.Pure then $"Result Failure {output}"
         else $"Task Failure {output}"
-    (inputs |> List.map (fun shape -> let text = elm shape in if text.Contains "->" then $"({text})" else text))
+    (inputs call |> List.map (fun shape -> let text = elm shape in if text.Contains "->" then $"({text})" else text))
     @ [ answer ]
     |> String.concat " -> "
 
@@ -887,7 +901,21 @@ let private result call (what: string) (invoke: string) (uses: string) =
     | Empty -> task, $"Bound.Blocking(stop => Bound.Done(() => {invoke}){uses})"
     | output -> task, $"Bound.Blocking(stop => {toElm 0 what output invoke}{uses})"
 
-let private method (moduleName: string) call =
+let private argumentOf keepOverload (parameter: ParameterInfo) argument =
+    match argument with
+    | Stopping -> "stop"
+    | Given(name, shape) ->
+        let converted = toDotnet 0 shape (local name)
+        if not keepOverload then
+            converted
+        else
+            let nullable =
+                match shape with
+                | Optional _ when not parameter.ParameterType.IsValueType -> "?"
+                | _ -> ""
+            $"({csharp parameter.ParameterType}{nullable})({converted})"
+
+let private method keepOverload (moduleName: string) call =
     let given =
         call.Arguments
         |> List.choose (function
@@ -897,10 +925,7 @@ let private method (moduleName: string) call =
         (call.Self |> Option.map (fun shape -> "self", shape) |> Option.toList) @ given
         |> List.map (fun (name, shape) -> $"{dotnet shape} {name}")
     let arguments =
-        call.Arguments
-        |> List.map (function
-            | Given(name, shape) -> toDotnet 0 shape (local name)
-            | Stopping -> "stop")
+        List.map2 (argumentOf keepOverload) (List.ofArray (call.Member.GetParameters())) call.Arguments
         |> String.concat ", "
     let owner = call.Member.ReflectedType
     let invoke =
@@ -943,6 +968,22 @@ let private method (moduleName: string) call =
         {wrapped body};
 """
 
+/// The same wrappers in a separate assembly, without the helpers generated for a foreign module.
+let internal inlineFile package (types: (string * Type) list) (modules: (string * Call list) list) =
+    let literal (text: string) = "\"" + JsonEncodedText.Encode(text).ToString() + "\""
+    String.concat "" [
+        yield "using DotElm;\nusing DotElm.Core;\n\n"
+        yield $"[assembly: ElmPackage({literal package})]\n"
+        for name, kind in types do
+            yield $"[assembly: ElmTypeIs({literal name}, typeof({csharp kind}))]\n"
+        yield "\nnamespace DotElm.Inline;\n"
+        for index, (name, calls) in List.indexed modules do
+            yield $"\npublic static class Binding{index}\n{{\n"
+            for call in calls do
+                yield method true name call
+            yield "}\n"
+    ]
+
 /// The C# that implements the foreign module, one method per function.
 let csharpFile source (request: Request) (bound: Bound) =
     let name = request.Module
@@ -963,7 +1004,7 @@ let csharpFile source (request: Request) (bound: Bound) =
         $"    [Elm(\"{name}.failureCode\")]\n    public static long FailureCode(Failure failure) => failure.Code;\n\n"
         $"    [Elm(\"{name}.failureMessage\")]\n"
         "    public static string FailureMessage(Failure failure) => failure.Message;\n"
-        bound.Calls |> List.map (fun call -> "\n" + method name call) |> String.concat ""
+        bound.Calls |> List.map (fun call -> "\n" + method false name call) |> String.concat ""
         "}\n"
     ]
 

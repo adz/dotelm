@@ -134,14 +134,19 @@ let private notBuilt (project: string) (reason: string) =
     else
         $"{project} could not be built:\n{reason}"
 
-let private build (project: string) (folder: string) : Flow<Host, string, string> =
-    let arguments = [ "build"; project; "-t:Build"; "-restore"; "-nologo"; "-v:quiet"; "-getProperty:TargetPath" ]
+let private buildWith extra (project: string) (folder: string) : Flow<Host, string, string> =
+    let arguments =
+        [ "build"; project; "-t:Build"; "-restore"; "-nologo"; "-v:quiet"; "-getProperty:TargetPath" ] @ extra
     Tools.run "dotnet" arguments folder ""
     |> Flow.map (fun output -> (Encoding.UTF8.GetString output).Trim())
     |> Flow.mapError (function
         | Tools.Problem.NotStarted reason -> notStarted project reason
         | Tools.Problem.Refused reason
         | Tools.Problem.Interrupted reason -> notBuilt project reason)
+
+let private build = buildWith []
+
+let internal buildGenerated = buildWith [ "-p:ImportDirectoryBuildProps=false"; "-p:ImportDirectoryBuildTargets=false" ]
 
 let private projectIn (folder: string) : Flow<Host, string, string option> = flow {
     let files pattern = FileSystem.getFiles folder pattern SearchOption.TopDirectoryOnly |> Flow.mapError string

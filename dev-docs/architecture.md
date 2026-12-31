@@ -51,7 +51,8 @@ instantiations, nominal constructors, recursive groups, grouped operators and so
 
 People and agents edit in a loop, so a fast, complete answer is part of the design from the start.
 
-- **Checking is its own operation.** It generates no C# and starts no .NET compile.
+- **Checking Elm is its own operation.** It generates no C# and starts no .NET compile. The CLI prepares the .NET
+  parts of a library separately, including wrappers for inline bindings.
 - **Commands ask a background process**, which keeps the project's text and reads only the files that changed.
 - **For editors and `dotelm serve` one compiler stays running** (`Staying.fs`, wish `stay`). It checks the whole project once
   and remembers each module. After an edit it checks only the changed modules and those that import one whose types changed.
@@ -76,9 +77,10 @@ all cores at once.
 There is one, for everything outside pure Elm: elm/core's primitives, a decimal type, the clock, HTTP, and the loop that runs a
 program.
 
-### Foreign modules
+### Foreign bindings
 
-A library describes its .NET part in Elm. In a `foreign module`, a type or signature with no body is implemented in .NET.
+An ordinary library function can use a `dotnet` body to name the member it implements. It uses the same boundary as a
+`foreign module`, in which types or signatures without bodies are supplied by .NET.
 
 ```elm
 foreign module Decimal exposing (Decimal, add)

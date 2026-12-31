@@ -18,7 +18,7 @@ stands for that permission; trivia is not otherwise written in the rules.
 
 The layout markers in the rules consume no token and are defined by the layout
 rules below: `@col1`, `@align`, `@align-after`, `@align-below`, `@previous-column`,
-`@no-requires-condition`, `@no-condition-clause` and `@names-for-rules`.
+`@no-requires-condition`, `@no-condition-clause`, `@names-for-rules`, `@foreign-below` and `@same-line`.
 
 ## Tokens
 
@@ -88,9 +88,9 @@ start with `-` unless `--` starts a line comment.
 `<lower-name>` in syntax is a lower-name token that is not one of the keywords:
 `module port where exposing import as type if then else let in case of`.
 `effect`, `alias`, `infix`, `foreign`, `left`, `right`, `non`, `needs`, `requires`,
-`ensures`, `invariant` and `deriving` are ordinary names. Reserved operator tokens are `=`, `:`, `->`,
-`<-`, `|`, `.` and `..`; `<operator>` is any maximal run of operator characters whose
-text is not one of those seven. `--` starts a line comment and `{-` starts a block
+`ensures`, `invariant`, `deriving`, `dotnet`, `native` and `pure` are ordinary names.
+Reserved operator tokens are `=`, `:`, `->`, `<-`, `|`, `.` and `..`; `<operator>` is any maximal run of operator
+characters whose text is not one of those seven. `--` starts a line comment and `{-` starts a block
 comment before an operator is read. A name starts with a lower letter, upper or
 titlecase letter, or `_`; a lone `_` is the wildcard and `_` followed by more
 characters is an error. A number token cannot be followed immediately by a
@@ -115,7 +115,9 @@ exposing ::= "exposing" "(" (".." | exposed-item ("," exposed-item)*) ")"
 exposed-item ::= "(" <operator> ")"
                | <upper-name> ("(" ".." ")")?
                | <lower-name>
-import ::= @col1 "import" qualified-module-name ("as" <upper-name>)? exposing?
+import ::= @col1 "import" (qualified-module-name ("as" <upper-name>)? exposing?
+                         | "dotnet" qualified-module-name "as" <upper-name>
+                         | "native" <string> "as" <upper-name>)
 
 declaration-unit ::= @col1 custom-type-declaration
                    | @col1 plain-alias-declaration
@@ -148,7 +150,12 @@ port-declaration ::= "port" <lower-name> ":" type-expression
 
 value-declaration ::= <lower-name> ":" type-expression
                     | <lower-name> pattern-atom+ "=" definition-body
-                    | <lower-name> "=" ensures-body
+                    | <lower-name> "=" (ensures-body | foreign-body)
+foreign-body ::= ("pure" @foreign-below)? platform-binding (@foreign-below platform-binding)*
+platform-binding ::= "dotnet" @same-line ("new" @same-line qualified-upper-name
+                    | "get" @same-line foreign-member | foreign-member)
+                   | "native" @same-line foreign-member
+foreign-member ::= <upper-name> (~ "." ~ <upper-name>)* (~ "." ~ (<upper-name> | <lower-name>))
 definition-body ::= conditions expression | expression
 conditions ::= needs-clause+ | (side-clause* rule-clause)+ needs-clause*
 rule-clause ::= ("requires" | "ensures") @previous-column expression
@@ -321,6 +328,11 @@ the baseline inside each is that column (L2), except that `then`, `else`, `of`
 and `in` may stand in the column itself. A `do-expression` is no
 `application-argument`.
 
+L10 (foreign bindings). A `foreign-body` counts only as the complete body of a top-level definition in a library.
+`@foreign-below` starts a new, indented line; `@same-line` stays on the previous token's line. `pure` stands before the
+platform bindings. Outside this form `dotnet`, `native` and `pure` are ordinary names, including in applications.
+Foreign imports have their own aliases and do not import any Elm names.
+
 ## Operator precedence and associativity
 
 The parser leaves operator chains flat. Checking resolves them from the
@@ -365,7 +377,9 @@ type inference or interface checking:
 | `effect`, `port` or `foreign` module in an ordinary application | R010 |
 | A `port` outside a port module, or with an unsupported shape or payload | R011 |
 | A value definition or a constructor in a foreign module, or a record inside an argument there | R016 |
-| An annotation not immediately before its matching definition | R007 |
+| An annotation not immediately before its matching definition, or a foreign binding without its annotation | R007 |
+| A .NET import outside a library | R010 |
+| A `native` binding or import, or more than one `dotnet` binding in a body | R016 |
 | An invariant on a foreign type or on a type whose constructors are exposed | R018 |
 | An invariant in a type alias that has type variables | P001 |
 | An invariant in a type alias of a function | R018 |
@@ -389,9 +403,8 @@ type inference or interface checking:
 
 `needs`, `requires`, `ensures`, `returns` and a `let` without `in` (in `conditions` and `ensures-clauses`) and
 `invariant` and `deriving` (in a custom type or a type alias) are dotelm additions, and so is a `|` before the first constructor of a
-type. Official Elm has none of them. `foreign module` and `foreign` declarations are also dotelm
-extensions for .NET libraries; official Elm has only `module`, `port module` and
-`effect module`.
+type. Official Elm has none of them. `foreign module`, `import dotnet` and `dotnet` bindings are dotelm extensions
+for libraries; official Elm has only `module`, `port module` and `effect module`.
 
 The other differences from official Elm 0.19.1 are checks, not syntax here: a
 type named in two imports is R022 by default here, while Elm silently lets the

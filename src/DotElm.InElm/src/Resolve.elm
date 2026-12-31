@@ -8,6 +8,7 @@ import Context exposing (Context)
 import Definitions
 import Dict exposing (Dict)
 import Exports exposing (Exports)
+import ForeignSyntax
 import Imports exposing (Imported)
 import Lookup
 import Parsing
@@ -65,11 +66,19 @@ resolve context tree =
 resolveModule : Context -> Parsing.Report -> Located Header -> ResolvedModule
 resolveModule context tree header =
     let
+        inline =
+            ForeignSyntax.bindings tree.declarations
+
         declarations =
-            withInvariants tree.declarations
+            if List.isEmpty inline then
+                withInvariants tree.declarations
+
+            else
+                withInvariants (ForeignSyntax.replace tree.declarations)
 
         imported =
             Reports.from context.path context.problems
+                |> ForeignSyntax.reportProblems context.allowForeign tree.foreignImports inline
                 |> invariantsOfOpenTypes header tree.declarations
                 |> Imports.read context tree.imports
 
@@ -85,6 +94,7 @@ resolveModule context tree header =
             , afterTypes |> declaredNames context header declarations
             )
                 |> Exports.headerAndPorts context declared header declarations
+                |> (\before -> List.foldl (Exports.addInline context declared) before inline)
 
         env =
             { context = context

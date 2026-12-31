@@ -232,6 +232,9 @@ declarationOriginals declaration found =
                     )
                     (visit body found)
 
+        ForeignValue _ _ ->
+            found
+
         InvariantDeclaration _ _ body ->
             visit body found
 
@@ -378,6 +381,9 @@ declarationChildren declaration =
             )
                 ++ [ body ]
 
+        ForeignValue _ _ ->
+            []
+
         InvariantDeclaration _ _ body ->
             [ body ]
 
@@ -445,6 +451,9 @@ declarationChanges path source declaration =
                             )
             in
             inConditions ++ visitChanges part Free body
+
+        ForeignValue _ _ ->
+            []
 
         InvariantDeclaration _ _ body ->
             visitChanges part Free body

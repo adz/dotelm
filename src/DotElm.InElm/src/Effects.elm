@@ -30,8 +30,8 @@ type alias Reached =
 
 {-| Everything in reach of these functions, as JSON. `paths` says where the source of each module is.
 -}
-json : Provided -> Dict ( String, List String ) String -> List Module -> List GlobalName -> String
-json provided paths modules roots =
+json : Provided -> Dict ( String, List String ) String -> List Module -> List GlobalName -> List String -> String
+json provided paths modules roots claims =
     let
         definitions =
             modules
@@ -51,6 +51,7 @@ json provided paths modules roots =
         |> List.concatMap (found provided paths)
         |> List.sortBy Tuple.first
         |> List.map Tuple.second
+        |> (++) claims
         |> encodeArray
 
 

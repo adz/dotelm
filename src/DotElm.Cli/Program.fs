@@ -48,10 +48,26 @@ let private withLibraries (options: Options) : Result<Options, string> =
     | Some project ->
         flow {
             let! settings = Settings.read project
-            let folders = settings.Libraries
-            let! assemblies = folders |> Flow.traverse Libraries.assembly
-            let options = folders |> List.fold (fun options folder -> add "--library" folder options) options
-            return assemblies |> List.choose id |> List.fold (fun options path -> add "--assembly" path options) options
+            let folders = (several "--library" options @ settings.Libraries) |> List.distinct
+            let! isLibrary = Catalogs.isLibrary project
+            let! assemblies = settings.Libraries |> Flow.traverse Libraries.assembly |> Flow.map (List.choose id)
+            let! listed = Catalogs.listed project settings.Libraries
+            let library: Native.Own = {
+                RepeatedImports = settings.RepeatedImports
+                Unwritten = Settings.Unwritten.NotAsked
+                Folders = folders
+                Code = []
+                Listed = listed
+                IsLibrary = isLibrary
+            }
+            let regular = (several "--assembly" options @ assemblies) |> List.distinct
+            let! bound = InlineForeign.prepare project library regular
+            let options =
+                folders |> List.fold (fun opts folder -> add "--library" folder opts) (options.Remove "--library")
+            return
+                (regular @ bound)
+                |> List.distinct
+                |> List.fold (fun opts path -> add "--assembly" path opts) (options.Remove "--assembly")
         }
         |> Host.run
 
@@ -473,9 +489,12 @@ let private effects (options: Options) =
             if found.Count = 0 then Say.line "No effects."
             for effect in found do
                 let text (name: string) = effect[name].ToString()
-                let kind = if text "kind" = "service" then "service " else ""
-                Say.line
-                    $"""{kind}{text "name"}: {text "function"}, used by {text "owner"} at {text "path"}:{text "line"}"""
+                if text "kind" = "pure" then
+                    Say.line $"""pure: {text "function"} calls {text "name"} at {text "path"}:{text "line"}"""
+                else
+                    let kind = if text "kind" = "service" then "service " else ""
+                    let site = $"""{text "path"}:{text "line"}"""
+                    Say.line $"""{kind}{text "name"}: {text "function"}, used by {text "owner"} at {site}"""
             0
 
 let private originOf (options: Options) main : KeptProgram.Origin = {
@@ -1021,7 +1040,7 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
         let options =
             match options rest |> Option.map (if command = "language-server" then Ok else withLibraries) with
             | Some(Ok options) -> Some options
-            | Some(Error reason) -> exit (problem reason)
+            | Some(Error reason) -> raise (Host.GivenUp reason)
             | None -> None
         match command, options with
         | "run", Some options when options.ContainsKey "--project" -> run options surroundings

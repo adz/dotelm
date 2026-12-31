@@ -18,6 +18,7 @@ import Evaluator
 import Finishing
 import Flattening
 import Formatted
+import InlineForeign
 import Inlining
 import Instructions
 import Joining
@@ -114,6 +115,12 @@ compiled wanted libraries files =
                                 [ "core" ] ->
                                     coreOrErrors settings catalog files
 
+                                [ "inline-foreign" ] ->
+                                    List.map written files
+                                        |> Project.editor Project.Everything settings catalog
+                                        |> InlineForeign.bindings
+                                        |> Ok
+
                                 "derived" :: names ->
                                     derived settings catalog files names
 
@@ -128,8 +135,12 @@ compiled wanted libraries files =
                                         |> Result.andThen (forTests (List.member "--unless-rules" options) read)
 
                                 "effects" :: main ->
+                                    let
+                                        claims =
+                                            InlineForeign.claims catalog settings.isLibrary (List.map written files)
+                                    in
                                     provided libraries
-                                        |> Result.andThen (effects read (List.map named main |> List.head))
+                                        |> Result.andThen (effects read claims (List.map named main |> List.head))
 
                                 "dotnet" :: main ->
                                     provided libraries
@@ -786,7 +797,11 @@ type alias More =
     Dict ( String, List String ) String -> List Module -> Result String (Maybe ( String, String ))
 
 
-project : Project.Settings -> Catalog -> List ( String, String ) -> More -> Result (List String) Project
+type alias ReadProject =
+    More -> Result (List String) Project
+
+
+project : Project.Settings -> Catalog -> List ( String, String ) -> ReadProject
 project settings catalog files more =
     let
         sources =
@@ -861,8 +876,8 @@ forDotNet watched read main given =
 
 {-| Without a main, all that the modules expose counts.
 -}
-effects : (More -> Result (List String) Project) -> Maybe GlobalName -> Provided -> Result (List String) String
-effects read main given =
+effects : ReadProject -> List String -> Maybe GlobalName -> Provided -> Result (List String) String
+effects read claims main given =
     read (\_ _ -> Ok Nothing)
         |> Result.andThen
             (\{ modules, paths } ->
@@ -872,11 +887,11 @@ effects read main given =
                 in
                 case main of
                     Nothing ->
-                        Ok (Effects.json given paths modules all)
+                        Ok (Effects.json given paths modules all claims)
 
                     Just name ->
                         if List.member name all then
-                            Ok (Effects.json given paths modules [ name ])
+                            Ok (Effects.json given paths modules [ name ] claims)
 
                         else
                             Err
