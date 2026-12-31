@@ -1654,15 +1654,16 @@ typeDeclaration inForeign state =
         |> andThen whole
 
 
-{-| A rule after the type itself isn't read as a part of it, unless the type has a variable of this name.
+{-| A rule or a line `deriving` after the type itself isn't read as a part of it, unless the type has a variable of this
+name.
 -}
-untilInvariant : List Name -> Place
-untilInvariant variables =
-    if hasInvariant variables then
-        top
-
-    else
-        top |> until [ "invariant" ]
+untilRule : List Name -> Place
+untilRule variables =
+    let
+        isVariable word =
+            List.any (\(At _ name) -> name == word) variables
+    in
+    top |> until (List.filter (not << isVariable) [ "invariant", "deriving" ])
 
 
 hasInvariant : List Name -> Bool
@@ -1688,7 +1689,7 @@ typeAlias name variables state =
                 typeRules name [] after
 
         body found =
-            typeExpression (untilInvariant variables)
+            typeExpression (untilRule variables)
                 >> map (\kind -> ( TypeAlias name variables kind, found ))
     in
     skipAt 1 "=" state |> andThen (\_ -> rules) |> andThen body
@@ -1702,13 +1703,16 @@ customType inForeign name variables state =
     else if startsInvariant state then
         misplacedRule state
 
+    else if startsDeriving state then
+        misplacedDeriving state
+
     else
         skipAt 1 "=" state
             |> andThen (\_ -> typeRules name [])
             |> andThen
                 (\rules ->
                     leadingBar rules
-                        >> andThen (\_ -> constructors (untilInvariant variables) [])
+                        >> andThen (\_ -> constructors (untilRule variables) [])
                         >> map (\cases -> ( CustomType name variables cases, rules ))
                 )
 
@@ -1784,7 +1788,11 @@ typeRule name state =
 
 typeVariables : Bool -> List Name -> State -> Parsed (List Name)
 typeVariables inForeign found state =
-    if isLowerName state && not (startsInvariant state) && not (inForeign && column state == 1) then
+    let
+        beginsRule =
+            startsInvariant state || startsDeriving state
+    in
+    if isLowerName state && not beginsRule && not (inForeign && column state == 1) then
         case nameAt 1 lowerName state of
             Done name after ->
                 typeVariables inForeign (name :: found) after
@@ -1956,6 +1964,14 @@ misplacedRule : State -> Parsed value
 misplacedRule =
     fail "invariant inside its type"
         "Write the rule on a line of its own right below the = of the type."
+
+
+misplacedDeriving : State -> Parsed value
+misplacedDeriving =
+    fail "deriving inside its type"
+        ("Write this line right below the = of the type. "
+            ++ "A type with cases then begins each of them with |, also the first."
+        )
 
 
 
@@ -2394,6 +2410,9 @@ readDeclarations tokens comments ( progress, state ) =
         case
             if startsInvariant state then
                 misplacedRule state
+
+            else if startsDeriving state then
+                misplacedDeriving state
 
             else
                 fail "declaration in column 1"

@@ -167,7 +167,16 @@ type alias Module =
     , exports : Set String
     , externals : Dict String Scheme
     , sites : List Range
+
+    -- The definitions that a line `deriving` added, by name.
+    , derived : Dict String Origin
     }
+
+
+{-| The library that wrote a definition, and the type that it is for.
+-}
+type alias Origin =
+    { library : String, typeName : String }
 
 
 

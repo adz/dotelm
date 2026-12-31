@@ -66,6 +66,7 @@ emptyModule name =
     , exports = Set.empty
     , externals = Dict.empty
     , sites = [ sampleRange ]
+    , derived = Dict.empty
     }
 
 

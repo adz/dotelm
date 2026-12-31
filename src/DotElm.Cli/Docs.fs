@@ -211,9 +211,11 @@ let derived (project: string) (library: DotElm.Cli.Native.Own) (names: string li
     DotElm.Cli.Native.said project library Project.Part.Program [] (String.concat " " ("derived" :: names))
     |> Host.run
     |> Result.mapError (fun reason ->
-        match Told.read reason with
-        | [] -> reason.TrimEnd()
-        | errors -> Diagnostics.text errors)
+        // Without a mistake in the project it is a sentence, such as that no type has this name.
+        if reason.StartsWith "error\t" || reason.StartsWith "related\t" then
+            Diagnostics.text (Told.read reason)
+        else
+            reason.TrimEnd())
 
 /// What `dotelm docs` answers: the index, a module or name, a search, or the pages in a folder.
 let answer (project: string) (library: DotElm.Cli.Native.Own) (words: string list) : Result<string, string> =

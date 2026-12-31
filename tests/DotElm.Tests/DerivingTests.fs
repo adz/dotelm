@@ -52,6 +52,7 @@ let ``what a library writes can be used like any other code`` () =
 
 [<Theory>]
 [<InlineData("Err described.name", "Line")>]
+[<InlineData("Err (described.name ++ \"\\nAdd a field.\")", "Line")>]
 [<InlineData("Ok \"wrong = = 1\"", "code with a mistake: expected expression, found '='")>]
 [<InlineData("endless described", "it takes too many steps")>]
 [<InlineData("Ok (String.fromInt (deep 1000000))", "it calls itself too deeply")>]
@@ -79,7 +80,7 @@ let ``a mistake in what a library writes is told where it is named`` () =
     let library = library "Ok \"one : Int\\none =\\n    \\\"text\\\"\""
     let found = mistakes [ library; source "Line" (lineWith "Library") ]
     Assert.Equal<(string * int) list>([ "T001", 5 ], found |> List.map (fun (code, line, _) -> code, line))
-    Assert.All(found, fun (_, _, text) -> Assert.Contains("in the code that Library writes", text))
+    Assert.All(found, fun (_, _, text) -> Assert.EndsWith("in the code that Library writes for Line: `\"text\"`", text))
 
 /// A library can't leave out a rule unseen: its code is proved like any other.
 [<Theory>]
@@ -257,14 +258,188 @@ let ``Json refuses what breaks a rule`` () =
     Assert.StartsWith("Err", shown)
     Assert.Contains("count >= 1", shown)
 
+/// The whole message, as `dotelm check` shows it: the line of the type, and what was expected and found, with a hint.
+let private toldOf types =
+    let text =
+        "module Line exposing (..)\n\nimport Dict exposing (Dict)\nimport Json\nimport Json.Decode as Decode\n\n\n"
+        + types
+        + "\n"
+    errorsOf [ source "Line" text ]
+    |> List.map (fun error -> error.Range.Start.Line - 7, $"{error.Expected} / {error.Found} / {error.Hint}")
+
+let private general =
+    "Use a List, a Maybe, a Dict with String keys, a pair, or a type of your own without variables that has the line "
+    + "deriving Json."
+
 [<Theory>]
-[<InlineData("{ go : Int -> Int }", "the field go has a function, which can't be written as JSON")>]
-[<InlineData("{ at : { x : Int } }", "the field at has a record without a name of its own")>]
-[<InlineData("{ at : Result String Int }",
-             "the field at has a type that has other types in it, which JSON can't be written for")>]
-let ``Json says what it can't write`` (fields: string) (reason: string) =
-    let text = $"module Line exposing (..)\n\n\ntype alias Line =\n    deriving Json\n    {fields}\n"
-    Assert.Equal<(string * int * string) list>([ "D001", 5, reason ], mistakes [ source "Line" text ])
+[<InlineData("{ go : Int -> Int }",
+             "a function in the field go of Line",
+             "Use a type of your own that says which function it is, or take it out.")>]
+[<InlineData("{ at : { x : Int, y : Maybe Int } }",
+             "`{ x : Int, y : Maybe Int }` in the field at of Line",
+             "Give this record a name, as a type alias with the line deriving Json, and use the name here.")>]
+[<InlineData("{ at : Result String (List Int) }", "`Result String (List Int)` in the field at of Line", "")>]
+[<InlineData("{ at : List (Result Int Int) }", "`Result Int Int` in the field at of Line", "")>]
+[<InlineData("{ at : Dict Int String }",
+             "`Dict Int String` in the field at of Line",
+             "The keys in JSON are text. Use a Dict with String keys, or a List of pairs.")>]
+[<InlineData("{ at : ( Int, Int, Bool ) }",
+             "`( Int, Int, Bool )` in the field at of Line",
+             "Use a pair, or a record that has a name and the line deriving Json.")>]
+[<InlineData("{ at : () }", "`()` in the field at of Line", "Take it out, because () says nothing.")>]
+[<InlineData("{ at : Maybe Char }", "`Char` in the field at of Line", "Use a String.")>]
+let ``Json names the field and the type that it can't write`` (fields: string) (found: string) (hint: string) =
+    let hint = if hint = "" then general else hint
+    Assert.Equal<(int * string) list>(
+        [ 2, $"a type that Json can write code for / {found} / {hint}" ],
+        toldOf $"type alias Line =\n    deriving Json\n    {fields}"
+    )
+
+[<Theory>]
+[<InlineData("type Line =\n    deriving Json\n    | Cash\n    | Paid (Result Int Int)",
+             2,
+             "a type that Json can write code for / `Result Int Int` in the case Paid of Line / ")>]
+[<InlineData("type alias Page item =\n    deriving Json\n    { items : List item }",
+             2,
+             "a type that Json can write code for / the variable item in Page / "
+             + "Write Page without variables, with the type that each stands for.")>]
+[<InlineData("type alias Count =\n    deriving Json\n    Int",
+             2,
+             "a type that Json can write code for / Count, which is neither a record nor a type with cases / "
+             + "Move the line deriving to one that is.")>]
+[<InlineData("type alias Line =\n    deriving Yaml\n    { count : Int }",
+             2,
+             "a type that Yaml can write code for / no module Yaml / "
+             + "Correct the name, or add the package that has it with `dotelm install`.")>]
+[<InlineData("type Line\n    = Cash\n    | Paid Int\n    deriving Json",
+             4,
+             "deriving inside its type / 'deriving' / Write this line right below the = of the type. "
+             + "A type with cases then begins each of them with |, also the first.")>]
+[<InlineData("type alias Line =\n    { count : Int }\n    deriving Json",
+             3,
+             "deriving inside its type / 'deriving' / Write this line right below the = of the type. "
+             + "A type with cases then begins each of them with |, also the first.")>]
+[<InlineData("type Line\n    deriving Json\n    = Cash",
+             2,
+             "deriving inside its type / 'deriving' / Write this line right below the = of the type. "
+             + "A type with cases then begins each of them with |, also the first.")>]
+let ``a line deriving that can't be followed says why`` (types: string) (line: int) (told: string) =
+    let told = if told.EndsWith " / " then told + general else told
+    Assert.Equal<(int * string) list>([ line, told ], toldOf types)
+
+[<Fact>]
+let ``a rule for a type with cases is told`` () =
+    let text =
+        "module Line exposing (Line)\n\nimport Json\n\n\ntype Line =\n    deriving Json\n"
+        + "    invariant line -> line == Cash\n    | Cash\n"
+    let error = errorsOf [ source "Line" text ] |> List.exactlyOne
+    Assert.Equal("a rule for Line, which has cases", error.Found)
+    Assert.Equal("Give the rule to a record that is inside a case.", error.Hint)
+
+/// Each of the three functions is used for each field, and that is still one mistake.
+[<Fact>]
+let ``a type without functions is told once, with the field`` () =
+    Assert.Equal<(int * string) list>(
+        [
+            2,
+            "functions of Json for Item, in the field first of Line"
+            + " / no itemFromJson, itemProblems and itemToJson"
+            + " / Add the line deriving Json to Item, which writes all of them,"
+            + " or write itemFromJson, itemProblems and itemToJson for it."
+        ],
+        toldOf (
+            "type alias Line =\n    deriving Json\n    { first : Item, others : List Item }\n\n\n"
+            + "type alias Item =\n    { count : Int }"
+        )
+    )
+
+[<Fact>]
+let ``a type of another module without functions is told once`` () =
+    Assert.Equal<(int * string) list>(
+        [
+            2,
+            "functions of Json for Decode.Value, in the case Paid of Line"
+            + " / no Decode.valueFromJson, Decode.valueProblems and Decode.valueToJson"
+            + " / Add the line deriving Json to Decode.Value if it is yours. "
+            + "If not, give the case Paid a type of your own."
+        ],
+        toldOf "type Line =\n    deriving Json\n    | Cash\n    | Paid Decode.Value"
+    )
+
+/// The rule stands in the written code too. The name is wrong once.
+[<Fact>]
+let ``a wrong name in a rule is told in the rule alone`` () =
+    let types = "type alias Line =\n    deriving Json\n    invariant { count } -> cuont > 0\n    { count : Int }"
+    Assert.Equal<int list>([ 3 ], toldOf types |> List.map fst)
+
+[<Fact>]
+let ``a function that is there already is told by its name`` () =
+    let types =
+        "type alias Line =\n    deriving Json\n    { count : Int }\n\n\nlineFromJson : Int\nlineFromJson =\n    1"
+    let line, told = toldOf types |> List.exactlyOne
+    Assert.Equal(2, line)
+    Assert.Contains("duplicate 'lineFromJson', in the code that Json writes for Line", told)
+    Assert.EndsWith("Rename yours, or take Json out of the line deriving of Line.", told)
+
+/// A function written by hand has the wrong type. The line of the code names the field.
+[<Fact>]
+let ``a function that does not fit is told with the line that uses it`` () =
+    let types =
+        "type alias Line =\n    deriving Json\n    { item : Item }\n\n\ntype alias Item =\n    { count : Int }\n\n\n"
+        + "itemFromJson =\n    Decode.int\n\n\nitemProblems =\n    Json.simple Decode.int\n\n\n"
+        + "itemToJson item =\n    item.count |> Json.Encode.int"
+    let line, told = toldOf types |> List.filter (fun (_, told) -> told.Contains "writes for") |> List.exactlyOne
+    Assert.Equal(2, line)
+    Assert.Contains("""in the code that Json writes for Line: `|> Json.and (Json.Decode.field "item" """, told)
+    Assert.EndsWith("`dotelm derived Line` shows all of the code.", told)
+
+/// A rule that can't be worked out is at fault itself, so nothing is said of functions that nobody wrote.
+[<Theory>]
+[<InlineData("modBy by count == 0",
+             "the rule `modBy by count == 0` of Line to give True or False for all values",
+             "F002: modBy 0 0; with count = 0, by = 0;")>]
+[<InlineData("count + by > 0", "the rule `count + by > 0` of Line to give True or False for all values", "with ")>]
+let ``a rule that can fault is told once, with the fields`` (rule: string) (expected: string) (found: string) =
+    let report =
+        Proofs.run [
+            source
+                "Line"
+                ("module Line exposing (..)\n\nimport Json\n\n\ntype alias Line =\n    deriving Json\n"
+                 + $"    invariant {{ count, by }} -> {rule}\n    {{ count : Int, by : Int }}\n")
+        ]
+    let answer =
+        report.Answers |> List.filter (fun answer -> answer.Verdict <> Checks.Verdict.Proved) |> List.exactlyOne
+    Assert.Equal(7, answer.Diagnostic.Range.Start.Line)
+    Assert.Equal(expected, answer.Diagnostic.Expected)
+    Assert.Contains(found, answer.Diagnostic.Found)
+    Assert.DoesNotContain("lineFrom", answer.Diagnostic.Found)
+    Assert.StartsWith("Test in the rule itself what the calculation needs", answer.Diagnostic.Hint)
+
+/// What the hint says to do helps.
+[<Theory>]
+[<InlineData("by /= 0 && modBy by count == 0")>]
+[<InlineData("count < 1000 && by < 1000 && count > 0 && by > 0 && count + by > 5")>]
+let ``a rule that tests what it needs is proved`` (rule: string) =
+    let report =
+        Proofs.run [
+            source
+                "Line"
+                ("module Line exposing (..)\n\nimport Json\n\n\ntype alias Line =\n    deriving Json\n"
+                 + $"    invariant {{ count, by }} -> {rule}\n    {{ count : Int, by : Int }}\n")
+        ]
+    Assert.All(report.Answers, fun answer -> Assert.Equal(Checks.Verdict.Proved, answer.Verdict))
+
+[<Fact>]
+let ``a type that nothing is written for is told by the command`` () =
+    let folder = Directory.CreateTempSubdirectory "dotelm-derived-"
+    try
+        Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
+        let path = Path.Combine(folder.FullName, "src", "Line.elm")
+        File.WriteAllText(path, "module Line exposing (..)\n\n\nit =\n    1\n")
+        quickCompiler.Force() |> ignore
+        Assert.Equal(Error "No such type has a line with deriving.", Docs.derived folder.FullName own [ "Line" ])
+    finally
+        folder.Delete true
 
 /// What `dotelm derived` shows.
 [<Fact>]

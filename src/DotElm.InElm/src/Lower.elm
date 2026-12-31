@@ -2097,6 +2097,7 @@ lowerModule source =
     , exports = Dict.keys source.contract.values |> Set.fromList
     , externals = done.externals
     , sites = List.reverse done.sites
+    , derived = Dict.empty
     }
 
 

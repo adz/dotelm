@@ -64,6 +64,11 @@ type alias Stopped =
 
 prove : World -> Modules -> Asking Report
 prove world modules =
+    answered world modules |> Asking.map (List.map (Wording.ofLibrary modules))
+
+
+answered : World -> Modules -> Asking Report
+answered world modules =
     if Contracts.hasContracts modules then
         let
             promises =

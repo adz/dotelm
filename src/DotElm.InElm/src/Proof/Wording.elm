@@ -5,6 +5,7 @@ module Proof.Wording exposing
     , finish
     , flagsHint
     , incompleteAnswer
+    , ofLibrary
     , programHint
     , quoted
     , reasonText
@@ -352,6 +353,94 @@ invariants owner =
                 [ name.name, String.join "." (name.home.name ++ [ name.name ]), qualified name ]
                     |> List.map (\label -> ( label, found ))
             )
+
+
+{-| Nobody wrote the function that a library made for a type, so an answer about it speaks of the type. The rule itself
+is at fault when it can't be worked out for some values. Anything else is a mistake of the library.
+-}
+ofLibrary : Modules -> Answer -> Answer
+ofLibrary modules result =
+    let
+        { property, found, verdict } =
+            result
+
+        about =
+            property.name |> String.split "/" |> List.head |> Maybe.withDefault ""
+
+        ownerOf { home } =
+            Dict.get ( home.package, home.name ) modules
+
+        ruleOf owner =
+            owner.conditions
+                |> List.filter
+                    (\{ function, kind, number } ->
+                        kind == Ensures && function.name ++ "/ensures" ++ String.fromInt number == property.name
+                    )
+                |> List.head
+                |> Maybe.andThen
+                    (\{ text } ->
+                        String.split " of " text
+                            |> List.head
+                            |> Maybe.andThen
+                                (\label ->
+                                    Dict.toList owner.ruleTexts
+                                        |> List.filter (\( ( _, name ), _ ) -> name == "$rule/" ++ label)
+                                        |> List.head
+                                )
+                    )
+                |> Maybe.map Tuple.second
+
+        -- The case, without the place in code that nobody can see.
+        shortened =
+            found
+                |> String.split "; "
+                |> List.filter (\part -> not (String.startsWith "condition: " part))
+                |> List.map
+                    (\part ->
+                        case String.split " at " part of
+                            [ start, place ] ->
+                                if String.contains ("." ++ about ++ ":") place then
+                                    start
+
+                                else
+                                    part
+
+                            _ ->
+                                part
+                    )
+                |> String.join "; "
+
+        worded { library, typeName } rule =
+            if String.startsWith "fails: F" found then
+                { result
+                    | expected = $"the rule `{rule}` of {typeName} to give True or False for all values"
+                    , found = shortened
+                    , hint =
+                        "Test in the rule itself what the calculation needs, before it: "
+                            ++ "`by /= 0 && modBy by count == 0`, or `count < 1000 && count * 2 < size`."
+                }
+
+            else
+                { result
+                    | expected = $"the code that {library} writes for {typeName} to keep `{rule}`"
+                    , found = shortened
+                    , hint =
+                        if verdict == Refuted then
+                            $"The mistake is in what {library} writes, not in {typeName}. "
+                                ++ $"`dotelm derived {typeName}` shows it."
+
+                        else
+                            result.hint
+                }
+    in
+    if verdict == Proved then
+        result
+
+    else
+        ownerOf property
+            |> Maybe.andThen
+                (\owner -> Maybe.map2 worded (Dict.get about owner.derived) (ruleOf owner))
+            |> Maybe.withDefault result
 
 
 {-| Each outcome has its own code, so that nobody has to read a reason to tell them apart.

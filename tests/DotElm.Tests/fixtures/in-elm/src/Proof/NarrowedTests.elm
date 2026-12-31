@@ -219,6 +219,7 @@ moduleOf name definitions =
     , exports = Set.empty
     , externals = Dict.empty
     , sites = []
+    , derived = Dict.empty
     }
 
 

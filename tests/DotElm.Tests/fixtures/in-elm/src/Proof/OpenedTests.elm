@@ -194,6 +194,7 @@ moduleOf definitions conditions =
     , exports = Set.empty
     , externals = Dict.empty
     , sites = []
+    , derived = Dict.empty
     }
 
 

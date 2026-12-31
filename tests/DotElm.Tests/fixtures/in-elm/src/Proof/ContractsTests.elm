@@ -697,6 +697,7 @@ plainModule moduleName conditions definitions exports =
     , exports = Set.fromList exports
     , externals = Dict.empty
     , sites = sitesRange
+    , derived = Dict.empty
     }
 
 

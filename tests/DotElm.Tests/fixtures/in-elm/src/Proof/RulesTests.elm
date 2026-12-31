@@ -374,6 +374,7 @@ moduleOf package moduleName invariants definitions exports =
     , exports = Set.fromList exports
     , externals = Dict.empty
     , sites = [ Range 0 0 0 0 0 0 ]
+    , derived = Dict.empty
     }
 
 
@@ -392,6 +393,7 @@ moduleWithInvariants moduleName invariants definitions exports =
     , exports = Set.fromList exports
     , externals = Dict.empty
     , sites = [ Range 0 0 0 0 0 0 ]
+    , derived = Dict.empty
     }
 
 
@@ -410,6 +412,7 @@ moduleWithPackage package moduleName invariants definitions =
     , exports = Set.empty
     , externals = Dict.empty
     , sites = [ Range 0 0 0 0 0 0 ]
+    , derived = Dict.empty
     }
 
 

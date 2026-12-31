@@ -9,6 +9,9 @@ below the type, or why this type can't have it.
 
     derive : Derive.Type -> Result String String
 
+The first line of the reason says what stands in the way, such as `a function in the field go of Line`. It comes after
+"expected a type that Json can write code for; found". What is below it is the hint: say there what to do.
+
 ## Type
 
 ```elm

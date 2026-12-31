@@ -1,4 +1,4 @@
-module Deriving exposing (Request, Written, added, answered, codeOf, placed, requests, told)
+module Deriving exposing (Request, Written, added, answered, codeOf, placed, reasonOf, requests, told)
 
 {-| The lines `deriving` of a module: what each asks of a library, and what the library's function answers.
 
@@ -6,11 +6,13 @@ The values made here have the shape of the types in packages/derive/src/Derive.e
 
 -}
 
+import Array
 import Checked exposing (ModuleId)
 import Core
 import Dict
 import Evaluator exposing (Value(..))
 import Parsing
+import Set
 import Syntax exposing (..)
 
 
@@ -165,16 +167,249 @@ exposing_ typeName declarations (At range (Header kind name (At place exports)))
     At range (Header kind name (At place more))
 
 
-{-| A mistake in what a library wrote is told where the library is named, because nobody can see the place it is in.
+{-| Why nothing was written, and what to do. A library can say that itself, on the lines below the reason.
 -}
-told : List Written -> { error | range : Range, found : String } -> { error | range : Range, found : String }
-told derived error =
-    case writerOf derived error.range of
-        Just one ->
-            { error | range = one.range, found = error.found ++ ", in the code that " ++ one.library ++ " writes" }
+reasonOf : Written -> Maybe { found : String, hint : String }
+reasonOf { library, typeName, fault } =
+    let
+        apart reason =
+            case String.split "\n" reason of
+                found :: ((_ :: _) as rest) ->
+                    { found = found, hint = String.join " " rest }
 
-        Nothing ->
-            error
+                _ ->
+                    { found = reason, hint = $"Correct {typeName}, or take {library} out of the line deriving." }
+    in
+    Maybe.map apart fault
+
+
+type alias Told error =
+    { error | code : String, range : Range, expected : String, found : String, hint : String }
+
+
+{-| A function that the written code uses and that is not there, for a type inside this one.
+-}
+type alias Missing =
+    { writer : Written, place : Place, name : String }
+
+
+{-| `at` says where in a type another one is named, such as `the field line`.
+-}
+type alias Place =
+    { at : String, typeName : String }
+
+
+{-| A mistake in what a library wrote is told where the library is named, because nobody can see the place it is in. One
+cause is told once: the functions that are not there for a type, and otherwise the first mistake in the code for a type.
+What is wrong in the type itself too, such as a name in its rule, is told there alone.
+-}
+told :
+    { source | text : String, tree : Parsing.Report, derived : List Written }
+    -> List (Told error)
+    -> List (Told error)
+told { text, tree, derived } errors =
+    let
+        ( inside, own ) =
+            errors |> List.partition (\error -> writerOf derived error.range /= Nothing)
+
+        missing error =
+            Maybe.map2
+                (\writer name ->
+                    placeFor (tree.declarations |> List.concatMap (placesIn writer.typeName)) name
+                        |> Maybe.map (\place -> { writer = writer, place = place, name = name })
+                )
+                (writerOf derived error.range)
+                (unknownName error)
+                |> Maybe.andThen identity
+
+        allMissing =
+            List.filterMap missing inside
+
+        isTold error =
+            List.any (\other -> other.code == error.code && other.found == error.found) own
+
+        cause error =
+            case ( writerOf derived error.range, missing error ) of
+                ( Nothing, _ ) ->
+                    Nothing
+
+                ( Just writer, Just one ) ->
+                    Just ( writer.start, one.place.typeName, notThere (List.filter (isAlike one) allMissing) one error )
+
+                ( Just writer, Nothing ) ->
+                    if isTold error then
+                        Nothing
+
+                    else
+                        Just ( writer.start, "", inCode text writer error )
+
+        isAlike one other =
+            one.writer.start == other.writer.start && one.place.typeName == other.place.typeName
+
+        once ( start, about, error ) kept =
+            if List.any (\( otherStart, otherAbout, _ ) -> start == otherStart && about == otherAbout) kept then
+                kept
+
+            else
+                ( start, about, error ) :: kept
+    in
+    if List.isEmpty inside then
+        errors
+
+    else
+        inside
+            |> List.filterMap cause
+            |> List.foldl once []
+            |> List.reverse
+            |> List.map (\( _, _, error ) -> error)
+            |> List.append own
+
+
+unknownName : { error | code : String, found : String } -> Maybe String
+unknownName { code, found } =
+    case ( code, String.split "'" found ) of
+        ( "R001", [ "unknown value ", name, "" ] ) ->
+            Just name
+
+        ( "R002", [ "unexposed value ", name, "" ] ) ->
+            Just name
+
+        _ ->
+            Nothing
+
+
+{-| The functions for a type begin with its name, as `lineFromJson` for `Line`.
+-}
+placeFor : List Place -> String -> Maybe Place
+placeFor places name =
+    let
+        isFor { typeName } =
+            let
+                start =
+                    startOf typeName
+            in
+            String.startsWith start name
+                && (String.dropLeft (String.length start) name |> String.toList |> List.head |> Maybe.map Char.isUpper)
+                == Just True
+    in
+    places |> List.filter isFor |> List.head
+
+
+startOf : String -> String
+startOf typeName =
+    case String.split "." typeName |> List.reverse of
+        last :: path ->
+            List.reverse ((String.toLower (String.left 1 last) ++ String.dropLeft 1 last) :: path) |> String.join "."
+
+        [] ->
+            typeName
+
+
+notThere : List Missing -> Missing -> Told error -> Told error
+notThere all { writer, place } error =
+    let
+        { typeName, at } =
+            place
+
+        names =
+            case all |> List.map .name |> Set.fromList |> Set.toList |> List.reverse of
+                last :: ((_ :: _) as others) ->
+                    String.join ", " (List.reverse others) ++ " and " ++ last
+
+                only ->
+                    String.concat only
+    in
+    { error
+        | range = writer.range
+        , expected = $"functions of {writer.library} for {typeName}, in {at} of {writer.typeName}"
+        , found = "no " ++ names
+        , hint =
+            if String.contains "." typeName then
+                $"Add the line deriving {writer.library} to {typeName} if it is yours. "
+                    ++ $"If not, give {at} a type of your own."
+
+            else
+                $"Add the line deriving {writer.library} to {typeName}, which writes all of them, "
+                    ++ $"or write {names} for it."
+    }
+
+
+inCode : String -> Written -> Told error -> Told error
+inCode text { range, library, typeName } error =
+    let
+        (Range from _ _ _ _ _) =
+            error.range
+
+        before =
+            String.left from text |> String.split "\n" |> List.reverse |> List.head |> Maybe.withDefault ""
+
+        after =
+            String.dropLeft from text |> String.split "\n" |> List.head |> Maybe.withDefault ""
+    in
+    { error
+        | range = range
+        , found =
+            $"{error.found}, in the code that {library} writes for {typeName}: `{String.trim (before ++ after)}`"
+        , hint =
+            if error.code == "R004" then
+                $"Rename yours, or take {library} out of the line deriving of {typeName}."
+
+            else
+                $"Correct what this code uses of yours, or take {library} out of the line deriving. "
+                    ++ $"`dotelm derived {typeName}` shows all of the code."
+    }
+
+
+placesIn : String -> Located Declaration -> List Place
+placesIn typeName (At _ declaration) =
+    let
+        place at kind =
+            typesIn kind |> List.map (Place at)
+    in
+    case declaration of
+        TypeAlias (At _ name) _ (At _ (RecordType _ fields)) ->
+            if name == typeName then
+                fields
+                    |> List.concatMap (\(At _ (TypeField (At _ label) kind)) -> place ("the field " ++ label) kind)
+
+            else
+                []
+
+        CustomType (At _ name) _ cases ->
+            if name == typeName then
+                cases
+                    |> List.concatMap
+                        (\(At _ (Constructor (At _ label) kinds)) ->
+                            List.concatMap (place ("the case " ++ label)) kinds
+                        )
+
+            else
+                []
+
+        _ ->
+            []
+
+
+typesIn : Located TypeSyntax -> List String
+typesIn (At _ syntax) =
+    case syntax of
+        TypeName (At _ name) ->
+            [ String.join "." name ]
+
+        TypeApplication head kinds ->
+            typesIn head ++ List.concatMap typesIn kinds
+
+        TupleType kinds ->
+            List.concatMap typesIn kinds
+
+        RecordType _ fields ->
+            fields |> List.concatMap (\(At _ (TypeField _ kind)) -> typesIn kind)
+
+        FunctionType from to ->
+            typesIn from ++ typesIn to
+
+        _ ->
+            []
 
 
 {-| What libraries wrote for the types of a module, each with the name of the type and of the library.
@@ -203,6 +438,18 @@ placed derived found =
     let
         place range =
             writerOf derived range |> Maybe.map .range |> Maybe.withDefault range
+
+        ranges =
+            Array.fromList found.sites
+
+        origin { name, body } =
+            let
+                (Core.Expr _ site _) =
+                    body
+            in
+            Array.get site ranges
+                |> Maybe.andThen (writerOf derived)
+                |> Maybe.map (\one -> ( name.name, { library = one.library, typeName = one.typeName } ))
     in
     if List.isEmpty derived then
         found
@@ -210,6 +457,11 @@ placed derived found =
     else
         { found
             | sites = List.map place found.sites
+            , derived =
+                found.definitions
+                    |> List.concatMap Tuple.second
+                    |> List.filterMap origin
+                    |> Dict.fromList
             , conditions = found.conditions |> List.map (\condition -> { condition | range = place condition.range })
         }
 
@@ -259,7 +511,10 @@ shapeIn rules (At _ declaration) =
                         )
 
               else
-                Err "A type with variables can't have deriving yet."
+                Err
+                    ($"the variable {variables |> List.map (\(At _ one) -> one) |> String.join ", "} in {name}\n"
+                        ++ $"Write {name} without variables, with the type that each stands for."
+                    )
             )
     in
     case declaration of
@@ -267,7 +522,12 @@ shapeIn rules (At _ declaration) =
             Just (described name variables (Ok (made "Shape" 0 "Record" [ Items (List.map field fields) ])))
 
         TypeAlias (At _ name) variables _ ->
-            Just (described name variables (Err "Only a record and a type with cases can have deriving."))
+            let
+                reason =
+                    $"{name}, which is neither a record nor a type with cases\n"
+                        ++ "Move the line deriving to one that is."
+            in
+            Just (described name variables (Err reason))
 
         CustomType (At _ name) variables cases ->
             Just (described name variables (Ok (made "Shape" 1 "Cases" [ Items (List.map caseOf cases) ])))

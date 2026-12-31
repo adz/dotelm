@@ -46,6 +46,29 @@ line |> Json.write Shop.lineToJson
 | `List`, `Dict String`, a pair | a list, an object, a list of two |
 | a type of its own | that type needs `deriving Json` too; for one in another module, write its name with the module |
 
+A type can also have these functions written by hand, for example when its JSON looks different. The code for a type that
+contains it needs all three:
+
+```elm
+type alias Day =
+    { number : Int }
+
+
+dayFromJson : Decoder Day
+dayFromJson =
+    Decode.map Day Decode.int
+
+
+dayProblems : Decoder (List Json.Problem)
+dayProblems =
+    Json.simple dayFromJson
+
+
+dayToJson : Day -> Value
+dayToJson { number } =
+    Encode.int number
+```
+
 ## Every problem at once
 
 `Json.read` stops at the first problem. For a form, or for another program that sends you data, `Json.readAll` finds all:
@@ -96,15 +119,17 @@ derive { name, shape } =
                 |> Ok
 
         Derive.Cases _ ->
-            Err "only records have names of fields"
+            Err $"{name}, which has cases\nOnly a record has names of fields: take the line out."
 ```
 
 - `dotelm docs Derive` describes what it is given: the name, the fields or cases, and the rules.
 - What it gives is the text of ordinary declarations. They can import modules, whose names the whole module then has.
-- `Err` with a reason is told at the word in the line.
+- `Err` with a reason is told at the word in the line. What stands below its first line is the hint, which says what to
+  do.
 
 What a library writes is checked and proved like code written by hand. A library that forgets a rule makes a program that
-is refused, and never one that is wrong.
+is refused, and never one that is wrong. A mistake in the written code is told at the line `deriving`, with the line of
+the code that it is in.
 
 | It can't yet, or never | Because |
 | --- | --- |

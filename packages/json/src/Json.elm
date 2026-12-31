@@ -392,7 +392,7 @@ derive { name, shape, rules } =
                 ofCases name cases
 
             else
-                Err $"{name} has cases and a rule, and only a record can have both"
+                Err $"a rule for {name}, which has cases\nGive the rule to a record that is inside a case."
 
 
 lower : String -> String
@@ -425,7 +425,7 @@ ofRecord name fields rules =
                     , problems = fieldProblems field
                     }
                 )
-                (fieldReader field)
+                (fieldReader name field)
                 (writing 1 $"it.{field.name}" field.kind)
                 (written field.kind)
 
@@ -652,6 +652,7 @@ ofCases name cases =
 
         reader one =
             every readerOf one.kinds
+                |> Result.mapError (String.replace "WHERE" $"the case {one.name} of {name}")
                 |> Result.map
                     (\readers ->
                         case readers of
@@ -720,9 +721,9 @@ ofCases name cases =
         (cases |> every writer)
 
 
-fieldReader : Derive.Field -> Result String String
-fieldReader { name, kind } =
-    Result.mapError (\reason -> $"the field {name} has {reason}") <|
+fieldReader : String -> Derive.Field -> Result String String
+fieldReader typeName { name, kind } =
+    Result.mapError (String.replace "WHERE" $"the field {name} of {typeName}") <|
         case kind of
             Named "Maybe" [ item ] ->
                 readerOf item |> Result.map (\reader -> $"Json.optional {quoted name} ({reader})")
@@ -759,7 +760,7 @@ writing depth value kind =
                         (\text -> $"({value} |> Dict.map (\\_ {item} -> {text}) |> Dict.toList |> Json.Encode.object)")
 
             else
-                Err hasTypes
+                Err (unfit kind)
 
         Tuple [ one, two ] ->
             Result.map2 (\first second -> $"(Json.Encode.list identity [ {first}, {second} ])")
@@ -777,9 +778,85 @@ isDict name =
     name == "Dict" || name == "Dict.Dict"
 
 
-hasTypes : String
-hasTypes =
-    "a type that has other types in it, which JSON can't be written for"
+{-| Why there is nothing to write for a type, and what to do instead. `WHERE` stands for the field or the case.
+-}
+unfit : Kind -> String
+unfit kind =
+    let
+        because hint =
+            $"`{typeText kind}` in WHERE\n{hint}"
+    in
+    case kind of
+        Named "Char" [] ->
+            because "Use a String."
+
+        Named name [ _, _ ] ->
+            if isDict name then
+                because "The keys in JSON are text. Use a Dict with String keys, or a List of pairs."
+
+            else
+                because general
+
+        Named _ _ ->
+            because general
+
+        Tuple _ ->
+            because "Use a pair, or a record that has a name and the line deriving Json."
+
+        Nested _ ->
+            because "Give this record a name, as a type alias with the line deriving Json, and use the name here."
+
+        Unit ->
+            because "Take it out, because () says nothing."
+
+        Function ->
+            "a function in WHERE\nUse a type of your own that says which function it is, or take it out."
+
+
+general : String
+general =
+    "Use a List, a Maybe, a Dict with String keys, a pair, or a type of your own without variables that has the "
+        ++ "line deriving Json."
+
+
+{-| A type as it is written, also one that JSON can't have.
+-}
+typeText : Kind -> String
+typeText kind =
+    case kind of
+        Named name [] ->
+            name
+
+        Named name items ->
+            items |> List.map typeInside |> (::) name |> String.join " "
+
+        Tuple items ->
+            $"( {items |> List.map typeText |> String.join ", "} )"
+
+        Nested fields ->
+            fields
+                |> List.map (\field -> $"{field.name} : {typeText field.kind}")
+                |> String.join ", "
+                |> (\inner -> "{ " ++ inner ++ " }")
+
+        Unit ->
+            "()"
+
+        Function ->
+            "function"
+
+
+typeInside : Kind -> String
+typeInside kind =
+    case kind of
+        Named _ (_ :: _) ->
+            $"({typeText kind})"
+
+        Function ->
+            "(function)"
+
+        _ ->
+            typeText kind
 
 
 readerOf : Kind -> Result String String
@@ -800,7 +877,7 @@ readerOf kind =
                 around "dict" item
 
             else
-                Err hasTypes
+                Err (unfit kind)
 
         Tuple [ one, two ] ->
             Result.map2
@@ -821,6 +898,9 @@ readerOf kind =
 simpleOr : Kind -> (String -> String) -> (String -> String -> String) -> Result String String
 simpleOr kind ownOfElm own =
     case kind of
+        Named "Char" [] ->
+            Err (unfit kind)
+
         Named name [] ->
             if List.member name [ "String", "Int", "Float", "Bool" ] then
                 Ok (ownOfElm (lower name))
@@ -833,20 +913,8 @@ simpleOr kind ownOfElm own =
                     [] ->
                         Err "a type without a name"
 
-        Named _ _ ->
-            Err hasTypes
-
-        Tuple _ ->
-            Err "a tuple of three"
-
-        Nested _ ->
-            Err "a record without a name of its own"
-
-        Unit ->
-            Err "the type ()"
-
-        Function ->
-            Err "a function, which can't be written as JSON"
+        _ ->
+            Err (unfit kind)
 
 
 {-| A type as it is written in the source.

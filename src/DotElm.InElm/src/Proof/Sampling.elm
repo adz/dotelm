@@ -231,6 +231,7 @@ adapter bridge pending readers functions =
             , ( "Elm.Kernel.List.cons", scheme (Function unknown (Function listOf listOf)) )
             ]
     , sites = List.concatMap siteOf pending
+    , derived = Dict.empty
     }
 
 
@@ -390,13 +391,36 @@ refuted rule values { trouble } =
     let
         example =
             Inputs.show rule.plan values
+
+        plan =
+            rule.plan
+
+        -- Nobody has seen the function that a library wrote, but its arguments have the names of the fields.
+        given shown =
+            case ( Dict.member (aboutOf rule.definition.name.name) rule.owner.derived, rule.definition.body ) of
+                ( True, Expr _ _ (Lambda parameters _) ) ->
+                    if List.length parameters == List.length plan.arguments then
+                        List.map2 (\{ name } shape -> $"{name} = {Inputs.show { plan | arguments = [ shape ] } values}")
+                            parameters
+                            plan.arguments
+                            |> String.join ", "
+                            |> (++) "with "
+
+                    else
+                        "arguments " ++ shown
+
+                _ ->
+                    "arguments " ++ shown
+
+        aboutOf name =
+            String.split "/" name |> List.head |> Maybe.withDefault name
     in
     case ( trouble, example ) of
         ( Failed failure, "" ) ->
             Wording.answer rule.owner rule.definition Refuted Nothing failure
 
         ( Failed failure, _ ) ->
-            Wording.answer rule.owner rule.definition Refuted (Just example) (failure ++ "; arguments " ++ example)
+            Wording.answer rule.owner rule.definition Refuted (Just example) (failure ++ "; " ++ given example)
 
         _ ->
             Wording.answer rule.owner rule.definition Unknown Nothing "an example fails only sometimes"

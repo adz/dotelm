@@ -495,10 +495,16 @@ deriveAsked settings catalog views sources asked =
                         Deriving.answered program home request
 
                     else
-                        Err ("mistakes in the module " ++ String.join "." request.library)
+                        Err
+                            (("mistakes in the module " ++ String.join "." request.library)
+                                ++ "\nCorrect those first. They are told there."
+                            )
 
                 Nothing ->
-                    Err ("no module " ++ String.join "." request.library)
+                    Err
+                        (("no module " ++ String.join "." request.library)
+                            ++ "\nCorrect the name, or add the package that has it with `dotelm install`."
+                        )
 
         extended key wanted all =
             Dict.update key
@@ -1110,8 +1116,19 @@ checkOne plan before imported cycle item =
         underived =
             item.source.derived
                 |> List.filterMap
-                    (\{ range, library, fault } ->
-                        fault |> Maybe.map (\reason -> create "D001" path range ("code from " ++ library) reason [])
+                    (\written ->
+                        Deriving.reasonOf written
+                            |> Maybe.map
+                                (\{ found, hint } ->
+                                    let
+                                        expected =
+                                            "a type that " ++ written.library ++ " can write code for"
+
+                                        error =
+                                            create "D001" path written.range expected found []
+                                    in
+                                    { error | hint = hint }
+                                )
                     )
 
         misplaced =
@@ -1155,8 +1172,8 @@ checkOne plan before imported cycle item =
             , errors =
                 found.errors
                     |> GapRules.told importedPage (pageOf item.source resolved)
-                    |> List.map (Deriving.told item.source.derived)
-            , unwritten = found.unwritten |> List.map (Deriving.told item.source.derived)
+                    |> Deriving.told item.source
+            , unwritten = found.unwritten |> Deriving.told item.source
             , core =
                 if plan.needsCore then
                     coreOf plan before item.source context found
