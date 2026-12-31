@@ -1,13 +1,14 @@
 ---
 id: TASK-77
 title: No leftover .tmp and .making files
-status: To Do
+status: In Progress
 assignee:
   - Duo
 created_date: '2026-12-29T12:04:31Z'
-updated_date: '2026-12-31T07:59:47Z'
+updated_date: '2026-12-31T12:45:59Z'
 field_updated_at:
   assignee: '2026-12-31T07:59:47.859Z'
+  status: '2026-12-31T12:45:59.520Z'
 labels:
   - tests
 milestone: m-9
@@ -17,6 +18,9 @@ ordinal: 77000
 workflow_history:
   - at: '2026-12-29T12:04:31Z'
     status: To Do
+  - at: '2026-12-31T12:45:59Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

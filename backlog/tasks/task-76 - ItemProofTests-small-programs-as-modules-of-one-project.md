@@ -1,13 +1,14 @@
 ---
 id: TASK-76
 title: ItemProofTests small programs as modules of one project
-status: To Do
+status: In Progress
 assignee:
   - Duo
 created_date: '2026-12-29T12:04:31Z'
-updated_date: '2026-12-31T07:59:47Z'
+updated_date: '2026-12-31T12:45:59Z'
 field_updated_at:
   assignee: '2026-12-31T07:59:47.673Z'
+  status: '2026-12-31T12:45:59.381Z'
 labels:
   - tests
 milestone: m-9
@@ -17,6 +18,9 @@ ordinal: 76000
 workflow_history:
   - at: '2026-12-29T12:04:31Z'
     status: To Do
+  - at: '2026-12-31T12:45:59Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
