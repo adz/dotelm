@@ -4,9 +4,9 @@ title: Manual mode
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:27Z'
-updated_date: '2026-12-31T03:26:04Z'
+updated_date: '2026-12-31T12:30:08Z'
 field_updated_at:
-  content: '2026-12-31T03:26:04.266Z'
+  content: '2026-12-31T12:30:08.028Z'
 labels:
   - control
   - owner-decides
@@ -30,3 +30,13 @@ Manual mode. The owner decides the design before anything is built.
 - [ ] #1 The owner has agreed to the design
 - [ ] #2 A control program has a manual mode
 <!-- AC:END -->
+
+## Questions & answers
+
+<!-- SECTION:QUESTIONS:BEGIN -->
+### Q1
+
+Asked 2026-12-31T12:30:08Z
+
+> What does manual mode take over? Recommended: one output at a time and not the whole program. The safety rules hold in manual too, and automatic goes on from the value that was set by hand, without a jump.
+<!-- SECTION:QUESTIONS:END -->

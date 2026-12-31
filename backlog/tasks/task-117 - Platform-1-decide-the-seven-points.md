@@ -5,11 +5,11 @@ status: To Do
 assignee:
   - X13
 created_date: '2026-12-29T22:01:27Z'
-updated_date: '2026-12-31T07:59:44Z'
+updated_date: '2026-12-31T12:30:07Z'
 field_updated_at:
-  labels: '2026-12-31T07:58:20.035Z'
-  content: '2026-12-31T07:58:28.671Z'
   assignee: '2026-12-31T07:59:44.558Z'
+  labels: '2026-12-31T07:58:20.035Z'
+  content: '2026-12-31T12:30:07.508Z'
 labels:
   - owner-decides
   - platform
@@ -18,7 +18,7 @@ dependencies: []
 references:
   - >-
     backlog/decisions/A-platform-beside-the-runtime-named-connections-saved-events-reload-without-migration.md
-priority: high
+priority: medium
 ordinal: 117000
 workflow_history:
   - at: '2026-12-29T22:01:27Z'
@@ -46,6 +46,12 @@ The tasks of the platform have a milestone of their own, "Platform", and the lab
 <!-- AC:BEGIN -->
 - [ ] #1 The owner has accepted or changed each of the seven points
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+The owner is not ready to work on the platform yet.
+<!-- SECTION:NOTES:END -->
 
 ## Questions & answers
 

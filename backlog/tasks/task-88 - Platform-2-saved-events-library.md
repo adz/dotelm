@@ -5,11 +5,11 @@ status: To Do
 assignee:
   - X13
 created_date: '2026-12-29T12:04:32Z'
-updated_date: '2026-12-31T07:59:44Z'
+updated_date: '2026-12-31T12:30:07Z'
 field_updated_at:
-  labels: '2026-12-31T07:58:20.141Z'
-  content: '2026-12-31T07:58:20.141Z'
   assignee: '2026-12-31T07:59:44.049Z'
+  labels: '2026-12-31T07:58:20.141Z'
+  content: '2026-12-31T12:30:07.638Z'
 labels:
   - native
   - simulation
@@ -17,7 +17,7 @@ labels:
   - platform
 milestone: m-16
 dependencies: []
-priority: high
+priority: medium
 ordinal: 11000
 workflow_history:
   - at: '2026-12-29T12:04:32Z'
