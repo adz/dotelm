@@ -5,9 +5,9 @@ status: To Do
 assignee:
   - X13
 created_date: '2026-12-31T09:58:36Z'
-updated_date: '2026-12-31T09:58:54Z'
+updated_date: '2026-12-31T10:08:55Z'
 field_updated_at:
-  content: '2026-12-31T09:58:54.526Z'
+  content: '2026-12-31T10:08:55.168Z'
 labels: []
 dependencies:
   - TASK-6
@@ -54,3 +54,17 @@ To settle: a reply that needs the request to be read, frames around any message,
 - [ ] #2 The Modbus package uses it, and has no generated file
 - [ ] #3 The Modbus tests pass unchanged in what they send and expect
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Talked through on 31 Dec. The owner understands and likes the JSON part, with the names of a codec. Building it is not agreed yet:
+
+```elm
+lineCodec : Json.Codec Line
+lineCodec =
+    derive Json.codec
+```
+
+`Json.write lineCodec line` and `Json.read lineCodec text`. A message is another codec for the same type, `Wire.Codec Line`, and needs the layout of the bytes as well. Next: go through messages in small steps, one example at a time, beginning with one request of Modbus.
+<!-- SECTION:NOTES:END -->
