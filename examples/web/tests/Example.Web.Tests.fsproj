@@ -7,6 +7,7 @@
   <ItemGroup>
     <Compile Include="../../../tests/DotElm.Tests/Libraries.fs" Link="Libraries.fs" />
     <Compile Include="../../../tests/DotElm.Tests/TestSurroundings.fs" Link="TestSurroundings.fs" />
+    <Compile Include="../../../tests/DotElm.Tests/Watched.fs" Link="Watched.fs" />
     <Compile Include="WebTests.fs" />
     <Compile Include="TransactionTests.fs" />
     <ProjectReference Include="../library/Example.Web.fsproj" />

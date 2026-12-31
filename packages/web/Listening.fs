@@ -39,12 +39,14 @@ type Kestrel() =
         Flow.attemptTask (fun stop -> task { do! work stop })
 
     let build (address: IPAddress) (port: int) =
-        let builder = WebApplication.CreateSlimBuilder()
-        builder.Logging.ClearProviders() |> ignore
-        builder.WebHost.ConfigureKestrel(fun options ->
-            options.AddServerHeader <- false
-            options.Limits.MaxRequestBodySize <- most
-            options.Listen(address, port))
+        // The other builders read settings files where the program is started, and watch every folder below.
+        let builder = WebApplication.CreateEmptyBuilder(WebApplicationOptions())
+        builder.WebHost
+            .UseKestrelCore()
+            .ConfigureKestrel(fun options ->
+                options.AddServerHeader <- false
+                options.Limits.MaxRequestBodySize <- most
+                options.Listen(address, port))
         |> ignore
         builder.Build()
 

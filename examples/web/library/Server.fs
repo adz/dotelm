@@ -68,9 +68,11 @@ type Server =
 type LocalServer(port: int, ready: Uri -> unit) =
     interface IWebServer with
         member _.Serve(handle, stop) : Task = task {
-            let builder = WebApplication.CreateSlimBuilder()
-            builder.Logging.ClearProviders().AddConsole().SetMinimumLevel LogLevel.Warning |> ignore
-            builder.WebHost.ConfigureKestrel(fun options -> options.Listen(IPAddress.Loopback, port)) |> ignore
+            // The other builders read settings files where the program is started, and watch every folder below.
+            let builder = WebApplication.CreateEmptyBuilder(WebApplicationOptions())
+            builder.Logging.AddConsole().SetMinimumLevel LogLevel.Warning |> ignore
+            builder.WebHost.UseKestrelCore().ConfigureKestrel(fun options -> options.Listen(IPAddress.Loopback, port))
+            |> ignore
             use app = builder.Build()
             let answer (context: HttpContext) : Task = task {
                 let request = context.Request

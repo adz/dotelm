@@ -191,6 +191,7 @@ let ``it answers on a real address, several at a time, and stops`` () =
         new HttpClient(handler, BaseAddress = ready.Task.WaitAsync(TimeSpan.FromSeconds 20.).GetAwaiter().GetResult())
     let wait (work: Tasks.Task<'a>) = work.GetAwaiter().GetResult()
     Assert.True client.BaseAddress.IsLoopback
+    Assert.Empty(Watched.inCurrentFolder ())
     let pages = [ for _ in 1..20 -> client.GetAsync "/customers/7" ] |> Tasks.Task.WhenAll |> wait
     for page in pages do
         Assert.Equal(HttpStatusCode.OK, page.StatusCode)

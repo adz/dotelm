@@ -330,6 +330,10 @@ let ``whoever still waits when the program is stopped is told that it is not the
 }
 
 [<Fact>]
+let ``a server watches no files in the folder it is started in`` () =
+    withServer (fun _ -> task { Assert.Empty(Watched.inCurrentFolder ()) })
+
+[<Fact>]
 let ``a port that is taken is a failure that says so`` () =
     use listener = new TcpListener(IPAddress.Loopback, 0)
     listener.Start()
