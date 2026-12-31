@@ -105,6 +105,7 @@ type BindingHead
 type Declaration
     = ValueDeclaration BindingHead (Located Expression)
     | ConditionedValue BindingHead (List (Located Condition)) (Located Expression)
+    | ForeignValue Name (List (Located ForeignLine))
     | InvariantDeclaration Name (Located Pattern) (Located Expression)
     | Deriving Name (List Name)
     | TypeAnnotation Name (Located TypeSyntax)
@@ -112,6 +113,23 @@ type Declaration
     | CustomType Name (List Name) (List (Located Constructor))
     | PortDeclaration Name (Located TypeSyntax)
     | InfixDeclaration Associativity Int Name Name
+
+
+type ForeignLine
+    = PureClaim
+    | DotnetMember DotnetKind QualifiedName
+    | NativeMember QualifiedName
+
+
+type DotnetKind
+    = Method
+    | New
+    | Get
+
+
+type ForeignImport
+    = DotnetImport QualifiedName Name
+    | NativeImport String Name
 
 
 type ConditionKind

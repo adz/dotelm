@@ -379,6 +379,19 @@ type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
                 let column = tokens[state.Position - 1].Range.Start.Column
                 continuation { state with Layout = { layout with Baseline = column } }
         | "adjacent" -> continuation { state with Layout = { layout with Adjacent = true } }
+        | "same-line"
+        | "foreign-below" ->
+            if state.Position = 0 || state.Position >= endIndex then
+                false
+            else
+                let current = tokens[state.Position].Range.Start
+                let previous = tokens[state.Position - 1].Range.End
+                let fits =
+                    if marker = "same-line" then
+                        current.Line = previous.Line
+                    else
+                        current.Line > previous.Line && current.Column > layout.Baseline
+                fits && continuation state
         | "names-for-rules" -> startsNames tokens state.Position endIndex && continuation state
         | "no-requires-condition"
         | "no-condition-clause" ->
@@ -595,8 +608,8 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
             | None ->
                 this.GenerateRuleBody name (depth + 1) layout |> ignore
                 layout
-        elif name = "case-expression" then
-            // An operator outside the case would otherwise continue its last branch.
+        elif name = "case-expression" || name = "do-expression" then
+            // An operator outside the block would otherwise continue its last branch or step.
             written.Emit "("
             this.GenerateRuleBody name (depth + 1) layout |> ignore
             written.Emit ")"
@@ -651,7 +664,9 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
                 | "col1" ->
                     written.Newline 0
                     layout
-                | "align-below" -> { layout with BlockColumn = Some(layout.Baseline + 4) }
+                | "align-below" ->
+                    let column = max (layout.Baseline + 4) (written.LastStart + 4)
+                    { layout with BlockColumn = Some column }
                 | "align" ->
                     let column = max (layout.Baseline + 4) written.Column
                     { layout with BlockColumn = Some column }
@@ -662,6 +677,10 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
                 | "adjacent" ->
                     written.SetAdjacent()
                     layout
+                | "foreign-below" ->
+                    written.Newline(layout.Baseline + 3)
+                    layout
+                | "same-line"
                 | "names-for-rules"
                 | "no-requires-condition"
                 | "no-condition-clause" -> layout

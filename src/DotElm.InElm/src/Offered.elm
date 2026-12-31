@@ -365,6 +365,9 @@ annotatedEntry text report located =
         At _ (InfixDeclaration _ _ _ _) ->
             Nothing
 
+        At _ (ForeignValue _ _) ->
+            Nothing
+
 
 valueEntry :
     String
@@ -380,6 +383,9 @@ valueEntry text report annotated declaration found =
 
         At declarationRange (ConditionedValue head _ _) ->
             addNamedValue text report head declarationRange found
+
+        At declarationRange (ForeignValue name _) ->
+            addNamedValue text report (Named name []) declarationRange found
 
         At _ (InfixDeclaration _ _ (At _ operatorName) (At _ functionName)) ->
             case Dict.get functionName annotated of
@@ -476,6 +482,9 @@ typeEntry text report located =
             Nothing
 
         At _ (InfixDeclaration _ _ _ _) ->
+            Nothing
+
+        At _ (ForeignValue _ _) ->
             Nothing
 
 

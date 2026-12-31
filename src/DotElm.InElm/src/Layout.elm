@@ -7,6 +7,7 @@ divided over lines gets a line for each part.
 import Box exposing (Box, indent, isOne, one, prefix, row, stack, suffix)
 import Dict
 import Documentation exposing (documentText, documented)
+import ForeignSyntax
 import LeadingBar
 import Lexing exposing (Comment(..), CommentKind(..))
 import Parsing
@@ -38,8 +39,13 @@ laidOut written report =
         bodyStart =
             report.declarations |> List.head |> Maybe.map startOf
 
+        firstBodyPart =
+            List.minimum (List.map startOf report.imports ++ List.map startOf report.foreignImports)
+                |> Maybe.map Just
+                |> Maybe.withDefault bodyStart
+
         importEnd =
-            report.imports |> List.reverse |> List.head |> Maybe.map endOf
+            List.maximum (List.map endOf report.imports ++ List.map endOf report.foreignImports)
 
         headerEnd =
             report.header |> Maybe.map endOf |> Maybe.withDefault 0
@@ -53,15 +59,9 @@ laidOut written report =
                     (\comment ->
                         (commentStart comment >= headerEnd)
                             && isDocument comment
-                            && (case ( report.imports, bodyStart ) of
-                                    ( first :: _, _ ) ->
-                                        commentStart comment < startOf first
-
-                                    ( [], Just start ) ->
-                                        commentStart comment < start
-
-                                    ( [], Nothing ) ->
-                                        True
+                            && (firstBodyPart
+                                    |> Maybe.map (\start -> commentStart comment < start)
+                                    |> Maybe.withDefault True
                                )
                     )
                 |> List.head
@@ -78,11 +78,14 @@ laidOut written report =
                 report.declarations
                 []
 
-        imports =
+        elmImports =
             report.imports
                 |> List.sortBy (\(At _ (Import (At _ name) _ _)) -> name)
                 |> togetherByName
                 |> List.map (importBox source)
+
+        imports =
+            elmImports ++ List.map (contentOf >> ForeignSyntax.importText >> one) report.foreignImports
 
         beforeBody =
             case ( entries, imports ) of
@@ -1854,6 +1857,12 @@ declarationEntry source rules found =
 
         ConditionedValue head conditions body ->
             ( Named (nameOf head), valueOf head conditions body )
+
+        ForeignValue name lines ->
+            ( Named (Just (contentOf name))
+            , stack (one (contentOf name ++ " ="))
+                (lines |> commented source (endOf name) (contentOf >> ForeignSyntax.lineText >> one) |> List.map indent)
+            )
 
         InvariantDeclaration _ pattern body ->
             ( Named Nothing

@@ -101,6 +101,172 @@ let ``a build makes the folder its output goes in`` () =
     finally
         IO.Directory.Delete(folder.FullName, true)
 
+let private sourceProject (source: string) action =
+    let directory = Directory.CreateTempSubdirectory "dotelm-inline-"
+    try
+        Directory.CreateDirectory(Path.Combine(directory.FullName, "src")) |> ignore
+        File.WriteAllText(Path.Combine(directory.FullName, "src/Spec.elm"), source)
+        action directory.FullName
+    finally
+        directory.Delete true
+
+let private foreignLibrary source action =
+    sourceProject source (fun folder ->
+        File.WriteAllText(
+            Path.Combine(folder, "elm.json"),
+            """
+            {"type":"package","name":"demo/inline","version":"1.0.0","summary":"Example bindings",
+             "license":"MIT","exposed-modules":["Spec"],"elm-version":"0.19.0 <= v < 0.20.0",
+             "dependencies":{"elm/core":"1.0.0 <= v < 2.0.0"},"test-dependencies":{}}
+            """
+        )
+        action folder)
+
+[<Fact>]
+let ``one Elm function calls a .NET overload and reports its purity claim`` () =
+    foreignLibrary """module Spec exposing (answer)
+
+import dotnet System.Math as Math
+
+type alias Number = Float
+
+larger : Number -> Number -> Number
+larger =
+    pure
+    dotnet Math.Max
+
+unused : Float -> Float
+unused =
+    pure
+    dotnet Math.Sqrt
+
+answer : Float
+answer =
+    larger 1.25 2.75
+    """ (fun folder ->
+        let out = Path.Combine(folder, "Spec.dll")
+        let code, _, errors = invoke [ "build"; "--project"; folder; "--out"; out ]
+        Assert.True((code = 0), errors)
+        let loaded = DotElm.Tests.Generated.Running(File.ReadAllBytes out)
+        loaded.Start()
+        Assert.Equal(2.75, loaded.Value("Spec", "answer") |> fst |> unbox<float>)
+        loaded.Context.Unload()
+        let code, effects, errors = invoke [ "effects"; "--project"; folder; "--format"; "json" ]
+        Assert.True((code = 0), errors)
+        Assert.Contains("\"kind\":\"pure\"", effects)
+        Assert.Contains("Spec.larger", effects)
+        Assert.Contains("Spec.unused", effects))
+
+let private opaqueBoundary folder =
+    let write name (text: string) = File.WriteAllText(Path.Combine(folder, name), text)
+    write
+        "src/Boundary.elm"
+        """foreign module Boundary exposing (DotnetError, Token)
+
+type DotnetError
+type Token
+    """
+    write
+        "Fixture.csproj"
+        """<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable></PropertyGroup>
+</Project>"""
+    write
+        "Token.cs"
+        """using DotElm;
+[assembly: ElmPackage("demo/inline@1.0.0")]
+[assembly: ElmTypeIs("Boundary.DotnetError", typeof(DotElm.Core.Failure))]
+[assembly: ElmTypeIs("Boundary.Token", typeof(Fixture.Token))]
+namespace Fixture;
+public sealed class Token(long value) {
+    public string? Label => value == 0 ? null : "present";
+    public static long Members() => typeof(Token).GetMethods().LongLength;
+}
+    """
+
+[<Fact>]
+let ``.NET constructors and receivers keep nullable values and task errors`` () =
+    foreignLibrary """module Spec exposing (nullable, failed)
+
+import Boundary exposing (DotnetError, Token)
+import Task exposing (Task)
+
+token : Int -> Token
+token =
+    pure
+    dotnet new Fixture.Token
+
+label : Token -> Maybe String
+label =
+    pure
+    dotnet get Fixture.Token.Label
+
+parse : String -> Task DotnetError Int
+parse =
+    dotnet System.Int64.Parse
+
+unknown : Int
+unknown =
+    pure
+    dotnet Fixture.Token.Members
+
+nullable : Maybe String
+nullable =
+    label (token 0)
+
+failed : Task DotnetError Int
+failed =
+    parse "not an integer"
+    """ (fun folder ->
+        opaqueBoundary folder
+        let out = Path.Combine(folder, "Spec.dll")
+        let code, output, errors = invoke [ "build"; "--project"; folder; "--out"; out ]
+        Assert.True((code = 0), output + errors)
+        Assert.Contains("warning B003", errors)
+        let loaded = DotElm.Tests.Generated.Running(File.ReadAllBytes out)
+        try
+            loaded.Start()
+            Assert.Equal("Nothing", loaded.Show("Spec", "nullable"))
+            let task = loaded.Value("Spec", "failed") |> fst |> unbox<DotElm.Core.Task<DotElm.Core.Failure, int64>>
+            let outcome = DotElm.Core.Work.Run(task, DotElm.Services.None).GetAwaiter().GetResult()
+            let failure = Assert.IsType<DotElm.Core.Result<DotElm.Core.Failure, int64>.Err>(outcome)
+            Assert.Equal("System.FormatException", failure.Item0.Name)
+        finally
+            loaded.Context.Unload())
+
+[<Theory>]
+[<InlineData("String -> String", "    pure\n    dotnet System.Math.Sqrt", "Float -> Float", "")>]
+[<InlineData("Float -> Float", "    dotnet System.Math.Sqrt", "pure", "")>]
+[<InlineData("Int", "    pure\n    dotnet get System.Environment.TickCount64", "B002", "")>]
+[<InlineData("Float -> Float", "    pure\n    native Math.sqrt", "not built yet", "")>]
+[<InlineData("Float -> Float", "    pure\n    dotnet System.Math.Sqrt", "not built yet", "import native \"m.h\" as M")>]
+let ``invalid foreign declarations say what to change`` (declared: string) body expected importLine =
+    let source = $"module Spec exposing (answer)\n\n{importLine}\n\nanswer : {declared}\nanswer =\n{body}\n"
+    foreignLibrary source (fun folder ->
+        let out = Path.Combine(folder, "Spec.dll")
+        let code, output, errors = invoke [ "build"; "--project"; folder; "--out"; out ]
+        Assert.NotEqual(0, code)
+        Assert.Contains(expected, output + errors))
+
+[<Fact>]
+let ``the foreign words remain ordinary Elm names in an application`` () =
+    sourceProject """module Spec exposing (value)
+
+dotnet : a -> a
+dotnet argument = argument
+
+native : Int
+native = 1
+
+pure : Int
+pure = 2
+
+value : Int -> Maybe Int
+value = dotnet Maybe.Just
+    """ (fun folder ->
+        let code, output, errors = invoke [ "check"; "--project"; folder ]
+        Assert.True((code = 0), output + errors))
+
 [<Theory>]
 [<InlineData("build --project .", "dotelm build still needs --out FILE.")>]
 [<InlineData("build --release", "dotelm build still needs --project DIR and --out FILE.")>]
@@ -125,13 +291,17 @@ let ``pureBecause silences only an unknown purity warning`` explain =
         File.WriteAllText(list, json + reason + "}]}")
         let code, _, errors = invoke [ "bind"; list; "--library"; folder.FullName ]
         Assert.Equal(0, code)
-        if explain then Assert.DoesNotContain("B003", errors)
+        if explain then
+            Assert.DoesNotContain("B003", errors)
         else
             Assert.Contains("B003", errors)
             Assert.Contains("Type.GetType: uses reflection", errors)
         Assert.True(File.Exists(Path.Combine(folder.FullName, "Types.Bound.cs")))
-        File.WriteAllText(list, """{"package":"demo/types@1.0.0","module":"Types","functions":[
-             {"elm":"parse","method":"System.Int32.Parse(System.String)","pure":true,"pureBecause":"only digits"}]}""")
+        File.WriteAllText(
+            list,
+            """{"package":"demo/types@1.0.0","module":"Types","functions":[
+             {"elm":"parse","method":"System.Int32.Parse(System.String)","pure":true,"pureBecause":"only digits"}]}"""
+        )
         let code, _, errors = invoke [ "bind"; list; "--library"; folder.FullName; "--check" ]
         Assert.Equal(1, code)
         Assert.Contains("B002", errors)
@@ -145,10 +315,12 @@ let ``hand-written code warns about effects only when its library is built`` () 
     let previous = Console.Error
     use errors = new StringWriter()
     try
-        let project = """<Project Sdk="Microsoft.NET.Sdk">
+        let project =
+            """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
 </Project>"""
-        let source = """using System;
+        let source =
+            """using System;
 using DotElm;
 [assembly: ElmPackage("demo/prices@1.0.0")]
 public static class Prices {

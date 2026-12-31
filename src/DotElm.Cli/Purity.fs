@@ -16,7 +16,7 @@ type Answer =
 
 let internal notPureCode = "B002"
 let internal notKnownCode = "B003"
-let internal describe path why = String.concat " → " path + $": {why}"
+let internal describe path why = String.concat " → " path + ": " + why
 
 let private uses (methods: string list) name = List.contains name methods
 
@@ -247,7 +247,7 @@ let private isTypeInitializer (method: MethodBase) = method.Name = ConstructorIn
 let private initializes (kind: Type) tell =
     if not (isNull kind) && not (isNull kind.TypeInitializer) then tell (Follow(kind.TypeInitializer, []))
 
-let private writing whereTo tell = function
+let private writing (whereTo: string) tell = function
     | Local _ | FreshWithCallbacks _ -> ()
     | Argument _ -> tell (Effect $"writes {whereTo} supplied by the caller")
     | StaticSlot field -> tell (Effect $"writes static field {field}")

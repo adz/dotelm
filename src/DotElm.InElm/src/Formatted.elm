@@ -5,6 +5,7 @@ module Formatted exposing (answer, docPages, withoutImports)
 
 import Catalog exposing (Catalog)
 import Commented
+import ForeignSyntax
 import Layout
 import Lexing exposing (Comment(..), CommentKind(..))
 import Messages
@@ -169,6 +170,7 @@ meansTree source report =
     String.concat
         [ meansHeader report.header
         , meansImports report.imports
+        , meansList (meansLocated (ForeignSyntax.importText >> meansAtom)) report.foreignImports
         , meansList (meansLocated meansDeclaration) report.declarations
         , meansCommentKinds report.comments
         , meansLineComments report.comments
@@ -449,6 +451,9 @@ meansDeclaration declaration =
                 ++ meansBinding head
                 ++ meansList (meansLocated meansCondition) conditions
                 ++ meansLocated meansExpression body
+
+        ForeignValue name lines ->
+            "df" ++ meansName name ++ meansList (meansLocated (ForeignSyntax.lineText >> meansAtom)) lines
 
         InvariantDeclaration name argument body ->
             "di" ++ meansName name ++ meansLocated meansPattern argument ++ meansLocated meansExpression body
@@ -897,6 +902,9 @@ declarationIdentity index declaration =
             "value:" ++ name
 
         ConditionedValue (Syntax.Named (At _ name) _) _ _ ->
+            "value:" ++ name
+
+        ForeignValue (At _ name) _ ->
             "value:" ++ name
 
         TypeAnnotation (At _ name) _ ->

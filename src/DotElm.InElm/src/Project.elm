@@ -308,7 +308,7 @@ withOne : Written -> Run -> List Done
 withOne written { plan, views, done } =
     let
         source =
-            ownSource written
+            ownSource plan.settings written
 
         key =
             keyOf source.home
@@ -342,9 +342,19 @@ type alias Run =
     }
 
 
-ownSource : Written -> Source
-ownSource { name, path, text } =
-    { home = { package = "app", name = name }, path = path, text = text, tree = Parsing.parse text, derived = [] }
+ownSource : Settings -> Written -> Source
+ownSource settings { name, path, text } =
+    { home = { package = "app", name = name }
+    , path = path
+    , text = text
+    , tree =
+        if settings.isLibrary then
+            Parsing.parse text
+
+        else
+            Parsing.parseApplication text
+    , derived = []
+    }
 
 
 moduleOf : Catalog -> Dict String (Dict (List String) (List ModuleId)) -> Source -> Module
@@ -382,7 +392,10 @@ runFrom listing extent needsCore settings catalog written =
                 |> Dict.fromList
 
         plain =
-            written |> List.map ownSource |> List.map (\source -> ( keyOf source.home, source )) |> Dict.fromList
+            written
+                |> List.map (ownSource settings)
+                |> List.map (\source -> ( keyOf source.home, source ))
+                |> Dict.fromList
 
         views =
             viewsOf settings catalog (Dict.union plain libraries)
@@ -566,7 +579,10 @@ runAgain deleted written before =
             before.plan
 
         rewritten =
-            written |> List.map ownSource |> List.map (\source -> ( keyOf source.home, source )) |> Dict.fromList
+            written
+                |> List.map (ownSource settings)
+                |> List.map (\source -> ( keyOf source.home, source ))
+                |> Dict.fromList
 
         without all =
             deleted |> List.foldl (\name -> Dict.remove ( "app", name )) all

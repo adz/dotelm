@@ -1,4 +1,4 @@
-module Exports exposing (Exports, headerAndPorts, select)
+module Exports exposing (Exports, addInline, headerAndPorts, select)
 
 {-| The parts of a module that others see: its header, its ports and foreign values, and what it exposes.
 -}
@@ -6,6 +6,7 @@ module Exports exposing (Exports, headerAndPorts, select)
 import Checked exposing (..)
 import Context exposing (Context, PortRule, damaged)
 import Dict exposing (Dict)
+import ForeignSyntax
 import Reports exposing (Reports, report)
 import ResolveTypes exposing (Declared)
 import Set exposing (Set)
@@ -115,6 +116,28 @@ external context declared kind (At range declaration) (( statics, reports ) as b
                     next |> portProblems context kind range written made
             in
             ( statics, last ) |> add context name ("port:" ++ text) made.scheme problems
+
+        _ ->
+            before
+
+
+addInline : Context -> Declared -> ForeignSyntax.Binding -> Statics -> Statics
+addInline context declared binding (( statics, reports ) as before) =
+    case ( binding.name, binding.annotation ) of
+        ( At range text, Just written ) ->
+            let
+                ( made, next ) =
+                    reports |> ResolveTypes.annotation declared written
+
+                ( problems, last ) =
+                    next |> foreignProblems written made
+            in
+            ( statics, last )
+                |> add context
+                    (At range (ForeignSyntax.privateName text))
+                    (String.concat [ context.home.package, " ", dotted context.home.name, ".", text ])
+                    made.scheme
+                    problems
 
         _ ->
             before
@@ -357,7 +380,7 @@ select context declared statics defined operators (At _ (Header _ _ (At _ exposi
         ExposeAll ->
             ( { values =
                     (Dict.keys defined ++ Dict.keys statics)
-                        |> List.filter (\name -> not (Dict.member name context.added))
+                        |> List.filter (\name -> not (Dict.member name context.added || ForeignSyntax.isPrivate name))
                         |> Set.fromList
               , types = declared.types |> Dict.map (\_ info -> isOpen info.shape)
               , operators = Set.fromList (Dict.keys operators)

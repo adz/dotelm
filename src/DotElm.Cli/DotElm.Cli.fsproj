@@ -52,6 +52,7 @@
     <Compile Include="MissingLines.fs" />
     <Compile Include="Messages.fs" />
     <Compile Include="Bind.fs" />
+    <Compile Include="InlineForeign.fs" />
     <Compile Include="Json.fs" />
     <Compile Include="Protocol.fs" />
     <Compile Include="Service.fs" />

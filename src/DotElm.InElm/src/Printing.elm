@@ -3,6 +3,7 @@ module Printing exposing (printExpression, textWith)
 {-| Expressions and declarations as Elm text, with parentheses wherever they make the tree clear.
 -}
 
+import ForeignSyntax
 import Letters
 import Numbers
 import Syntax exposing (..)
@@ -516,6 +517,13 @@ declarationText indent synthesized =
 
                 ConditionedValue head conditions body ->
                     conditionedValueText indent head conditions body
+
+                ForeignValue name lines ->
+                    let
+                        line entry =
+                            "\n" ++ pad (indent + 4) ++ ForeignSyntax.lineText (content entry)
+                    in
+                    content name ++ " =" ++ String.concat (List.map line lines)
 
                 InvariantDeclaration _ argument body ->
                     "invariant " ++ patternText argument ++ " -> " ++ expressionText (indent + 4) body

@@ -63,6 +63,7 @@ let check target =
             load path |> warnings
         with
         | :? OutOfMemoryException -> reraise ()
-        | problem -> [ $"warning {Purity.notKnownCode}: could not inspect the library ({problem.GetType().Name})." ]
+        | :? SystemException as problem ->
+            [ $"warning {Purity.notKnownCode}: could not inspect the library ({problem.GetType().Name})." ]
     finally
         context.Unload()

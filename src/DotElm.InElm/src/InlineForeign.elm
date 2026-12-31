@@ -1,0 +1,216 @@
+module InlineForeign exposing (bindings, claims)
+
+{-| The .NET reader gets resolved Elm types, so an alias or an import cannot change what type is compared.
+-}
+
+import Catalog exposing (Catalog)
+import Checked exposing (Type(..))
+import Dict exposing (Dict)
+import Editor.Json exposing (encodeArray, encodeFields, encodeString)
+import ForeignSyntax
+import Parsing
+import Project
+import Syntax exposing (DotnetKind(..), ForeignImport(..), ForeignLine(..), Located(..), Range(..))
+import TypeText
+
+
+type alias Source fields =
+    { fields | home : Checked.ModuleId, path : String, tree : Parsing.Report }
+
+
+type alias Member =
+    { member : String, operation : String, line : Int }
+
+
+bindings : Project.Analysis -> String
+bindings analysis =
+    analysis.pages |> List.concatMap bindingsIn |> encodeArray
+
+
+bindingsIn : Project.Page -> List String
+bindingsIn page =
+    if List.isEmpty page.errors then
+        case page.resolved of
+            Just resolved ->
+                ForeignSyntax.bindings page.tree.declarations
+                    |> List.filterMap (binding page resolved.statics)
+
+            Nothing ->
+                []
+
+    else
+        []
+
+
+binding : Source fields -> Dict String Checked.ValueInfo -> ForeignSyntax.Binding -> Maybe String
+binding source statics one =
+    let
+        (At _ name) =
+            one.name
+    in
+    Maybe.map2
+        (\target { scheme } ->
+            encodeFields
+                (identity source name target
+                    ++ [ ( "pure", bool (isPure one.lines) )
+                       , ( "signature", encodeString (TypeText.mono scheme.variables scheme.body) )
+                       , ( "types", encodeArray (List.map kind (arrowParts scheme.body)) )
+                       ]
+                )
+        )
+        (member source.tree one.lines)
+        (Dict.get (ForeignSyntax.privateName name) statics)
+
+
+identity : Source fields -> String -> Member -> List ( String, String )
+identity source name target =
+    [ ( "package", encodeString source.home.package )
+    , ( "module", encodeString (String.join "." source.home.name) )
+    , ( "function", encodeString name )
+    , ( "path", encodeString source.path )
+    , ( "line", String.fromInt target.line )
+    , ( "member", encodeString target.member )
+    , ( "operation", encodeString target.operation )
+    ]
+
+
+member : Parsing.Report -> List (Located ForeignLine) -> Maybe Member
+member tree lines =
+    let
+        alias (At _ entry) =
+            case entry of
+                DotnetImport (At _ parts) (At _ name) ->
+                    Just ( name, parts )
+
+                NativeImport _ _ ->
+                    Nothing
+
+        aliases =
+            tree.foreignImports |> List.filterMap alias |> Dict.fromList
+
+        expand parts =
+            case parts of
+                first :: rest ->
+                    (Dict.get first aliases |> Maybe.withDefault [ first ]) ++ rest
+
+                [] ->
+                    []
+
+        read (At (Range _ line _ _ _ _) entry) =
+            case entry of
+                DotnetMember operation (At _ parts) ->
+                    Just { operation = operationName operation, member = String.join "." (expand parts), line = line }
+
+                _ ->
+                    Nothing
+    in
+    List.filterMap read lines |> List.head
+
+
+operationName : DotnetKind -> String
+operationName operation =
+    case operation of
+        Method ->
+            "method"
+
+        New ->
+            "new"
+
+        Get ->
+            "get"
+
+
+isPure : List (Located ForeignLine) -> Bool
+isPure lines =
+    List.any (\(At _ entry) -> entry == PureClaim) lines
+
+
+bool : Bool -> String
+bool value =
+    if value then
+        "true"
+
+    else
+        "false"
+
+
+arrowParts : Type -> List Type
+arrowParts body =
+    case body of
+        Function argument result ->
+            argument :: arrowParts result
+
+        _ ->
+            [ body ]
+
+
+kind : Type -> String
+kind body =
+    let
+        nodes name package arguments =
+            encodeArray (encodeString name :: encodeString package :: List.map kind arguments)
+    in
+    case body of
+        Named name arguments ->
+            nodes (String.join "." (name.home.name ++ [ name.name ])) name.home.package arguments
+
+        Unit ->
+            nodes "()" "" []
+
+        Tuple arguments ->
+            nodes "tuple" "" arguments
+
+        _ ->
+            nodes "?" "" []
+
+
+claims : Catalog -> Bool -> List Project.Written -> List String
+claims catalog isLibrary files =
+    let
+        libraries =
+            Dict.values catalog.packages |> List.concatMap (.sources >> Dict.values)
+
+        own =
+            if isLibrary then
+                List.map ownSource files
+
+            else
+                []
+    in
+    List.concatMap claimsIn own ++ List.concatMap claimsIn libraries
+
+
+ownSource : Project.Written -> Source {}
+ownSource { name, path, text } =
+    { home = { package = "app", name = name }, path = path, tree = Parsing.parse text }
+
+
+claimsIn : Source fields -> List String
+claimsIn source =
+    let
+        one { name, lines } =
+            if isPure lines then
+                member source.tree lines
+                    |> Maybe.map
+                        (\target ->
+                            let
+                                (At _ shown) =
+                                    name
+
+                                function =
+                                    String.join "." (source.home.name ++ [ shown ])
+                            in
+                            encodeFields
+                                [ ( "kind", encodeString "pure" )
+                                , ( "name", encodeString target.member )
+                                , ( "function", encodeString function )
+                                , ( "owner", encodeString function )
+                                , ( "path", encodeString source.path )
+                                , ( "line", String.fromInt target.line )
+                                ]
+                        )
+
+            else
+                Nothing
+    in
+    ForeignSyntax.bindings source.tree.declarations |> List.filterMap one

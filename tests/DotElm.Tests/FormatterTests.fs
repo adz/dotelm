@@ -201,6 +201,37 @@ let private laidOut (untidy: string list) (tidy: string list) =
         Assert.Equal(expected, outcome.Text)
 
 [<Fact>]
+let ``a declaration keeps its .NET binding and claim on separate lines`` () =
+    laidOut [
+        "module A exposing (root, make, length)"
+        "import  dotnet  System.Math  as  Math"
+        "root : Float -> Float"
+        "root ="
+        "  pure"
+        "  dotnet  Math.Sqrt"
+        "make = dotnet new System.Object"
+        "length = dotnet get System.String.Length"
+    ] [
+        "module A exposing (length, make, root)"
+        ""
+        "import dotnet System.Math as Math"
+        ""
+        ""
+        "root : Float -> Float"
+        "root ="
+        "    pure"
+        "    dotnet Math.Sqrt"
+        ""
+        ""
+        "make ="
+        "    dotnet new System.Object"
+        ""
+        ""
+        "length ="
+        "    dotnet get System.String.Length"
+    ]
+
+[<Fact>]
 let ``the steps of a do stand under each other`` () =
     laidOut [
         "module A exposing (main)"

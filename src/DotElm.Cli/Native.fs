@@ -271,7 +271,7 @@ let private openAlone (path: string) : Flow<Host, string, FileStream> =
 
 /// Making the compiler takes a minute and much memory. When several programs want it for the first time, one makes it
 /// and the others wait.
-let private madeOnce program (make: Flow<Host, string, unit>) : Flow<Host, string, string> = flow {
+let internal madeOnce program (make: Flow<Host, string, unit>) : Flow<Host, string, string> = flow {
     let! there = FileSystem.fileExists program |> Flow.mapError string
     if not there then
         do! FileSystem.createDirectory (Path.GetDirectoryName program) |> Flow.mapError string

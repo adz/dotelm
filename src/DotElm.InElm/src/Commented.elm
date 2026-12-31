@@ -85,6 +85,9 @@ rangesOfDeclaration declaration =
         At _ (ValueDeclaration _ _) ->
             []
 
+        At _ (ForeignValue _ _) ->
+            []
+
         At _ (TypeAnnotation _ _) ->
             []
 
