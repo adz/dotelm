@@ -27,9 +27,9 @@ Each proof belongs to `mise run check`.
 While you work, use `mise run affected`. It builds, and runs only the tests that your changes can affect since the last
 pass. `tools/Affected` reads the built assemblies, finds all the code that each test can reach, and leaves a test out only
 when none of that code changed, and none of the files that it could read. A comment, or a line that moved, affects only
-the tests that read source files. What passed is remembered in the shared Git folder, so another worktree with the same
-code does not repeat it. A test that needs `DOTELM_CORPUS` is left out and named where that setting is missing. `mise run
-check` still fails there.
+the tests that read source files. What passed is remembered in the shared Git folder, also when another test failed, so
+neither the next run nor another worktree with the same code repeats it. A test that needs `DOTELM_CORPUS` is left out
+and named where that setting is missing. `mise run check` still fails there.
 
 Tests that go through every Elm file of the repository, or of the corpus, look only at files they have not seen pass
 (`SeenBefore.fs`). Everything else that the answer depends on counts too, such as the grammar or the parser.
@@ -38,7 +38,9 @@ Tests that go through every Elm file of the repository, or of the corpus, look o
 Tests share what takes long to start. One set of solvers and of processes that run rules serves all proofs
 (`Proofs.fs`), and the small programs of a group of tests are modules of a few projects (`Together.fs`). The slowest
 classes begin first, or one of them would go on alone at the end. What is shared ends after the last test
-(`WholeRun.fs`).
+(`WholeRun.fs`). Modules of tests run side by side, and in one with `SideBySide` its own tests do too. A test that goes
+through many seeds can do so with `Libraries.sideBySide`. In the collection `serial` a test runs alone, at the end, where
+every second counts for the whole run, so only what measures time or changes the whole process belongs there.
 
 Run `mise run check` before a release: only that covers the scores, local speed limits and installing.
 

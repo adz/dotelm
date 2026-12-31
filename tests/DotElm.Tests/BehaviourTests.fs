@@ -1,8 +1,8 @@
 /// What programs do: order, laziness, polymorphism, recursion and deep nesting.
-[<Xunit.Collection("serial")>]
 module DotElm.Tests.BehaviourTests
 
 open System
+open System.Threading
 open DotElm.Tests.Generated
 open Xunit
 
@@ -61,16 +61,33 @@ let rec private show value =
         "{ " + String.Join(", ", [ for KeyValue(name, item) in fields -> $"{name} = {show item}" ]) + " }"
     | Function _ -> "<function>"
 
+let private listening = AsyncLocal<ResizeArray<string>>()
+/// `Debug.log` has one place to write to. Other tests run beside these, and what they write goes where it went.
+let private place =
+    lazy
+        (let before = DotElm.Core.Debugging.Log
+         DotElm.Core.Debugging.Log <-
+             fun line ->
+                 match listening.Value with
+                 | null -> before.Invoke line
+                 | heard -> heard.Add line)
+
+/// Does the work, and gives with its result every line that `Debug.log` wrote in it.
+let private hearing (work: unit -> 'A) =
+    place.Force()
+    let heard = ResizeArray<string>()
+    listening.Value <- heard
+    try
+        let result = work ()
+        result, List.ofSeq heard
+    finally
+        listening.Value <- null
+
 /// Runs `it` in module M and hears every `Debug.log` as it happens.
 let private givesInOrders (expected: Value, _log: string, compiledLog: string) body =
-    let heard = ResizeArray<string>()
-    let before = DotElm.Core.Debugging.Log
-    try
-        DotElm.Core.Debugging.Log <- fun line -> heard.Add(line.Substring(0, line.IndexOf ':'))
-        let shown = (program body).Show("M", "it")
-        Assert.Equal((show expected, compiledLog), (shown, String.Join("", heard)))
-    finally
-        DotElm.Core.Debugging.Log <- before
+    let shown, lines = hearing (fun () -> (program body).Show("M", "it"))
+    let heard = lines |> List.map (fun line -> line.Substring(0, line.IndexOf ':'))
+    Assert.Equal((show expected, compiledLog), (shown, String.Join("", heard)))
 
 /// The order is the same too.
 let private gives (expected, log) body = givesInOrders (expected, log, log) body
@@ -125,17 +142,13 @@ it metadata =
     in
     List.foldl sibling "done" members
 """
-    let heard = ResizeArray<string>()
-    let before = DotElm.Core.Debugging.Log
-    try
-        DotElm.Core.Debugging.Log <- fun line -> heard.Add line
-        let image = running [ Libraries.source "Observe" body ]
-        let run = image.Assembly.GetType("Observe").GetMethod("it").MakeGenericMethod(typeof<bool>)
-        let answer = run.Invoke(null, [| true |]) :?> string
-        let logs = if log = "" then [] else [ log; log ]
-        Assert.Equal((expected, logs), (answer, List.ofSeq heard))
-    finally
-        DotElm.Core.Debugging.Log <- before
+    let answer, heard =
+        hearing (fun () ->
+            let image = running [ Libraries.source "Observe" body ]
+            let run = image.Assembly.GetType("Observe").GetMethod("it").MakeGenericMethod(typeof<bool>)
+            run.Invoke(null, [| true |]) :?> string)
+    let logs = if log = "" then [] else [ log; log ]
+    Assert.Equal((expected, logs), (answer, heard))
 
 [<Fact>]
 let ``a task working out a view logs the constructor in a nested record`` () =
@@ -181,14 +194,9 @@ main =
     Task.succeed ()
 """
     let image = finished [ Libraries.source "Main" main; Libraries.source "View" view ] "Main.main" |> Generated.Running
-    let heard = ResizeArray<string>()
-    let before = DotElm.Core.Debugging.Log
-    try
-        DotElm.Core.Debugging.Log <- fun line -> heard.Add line
-        Assert.Equal(0, DotElm.Host.Run(image.Program, DotElm.Services.None).GetAwaiter().GetResult())
-        Assert.Equal<string list>([ "label: Label 321"; "label: Label 321" ], List.ofSeq heard)
-    finally
-        DotElm.Core.Debugging.Log <- before
+    let code, heard = hearing (fun () -> DotElm.Host.Run(image.Program, DotElm.Services.None).GetAwaiter().GetResult())
+    Assert.Equal(0, code)
+    Assert.Equal<string list>([ "label: Label 321"; "label: Label 321" ], heard)
 
 let private logged = "t name x = Debug.log name x\n"
 

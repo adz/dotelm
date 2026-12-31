@@ -2,7 +2,6 @@
 module DotElm.Tests.InElmTests
 
 open System.IO
-open System.Linq
 open System.Text.Json
 open System.Text.Json.Nodes
 open System.Text.RegularExpressions
@@ -81,9 +80,7 @@ let ``small programs have the errors that they always had`` () =
             accepted["errors"] <- JsonArray errors
             let accepted = accepted.ToJsonString relaxed
             Some $"{files}\n expected\n  {text expected}\n found\n  {text found}", accepted
-    // Without a limit this takes every thread of the pool, and what other tests wait for comes seconds too late.
-    let atOnce = max 1 (System.Environment.ProcessorCount / 2)
-    let wrong = lines.AsParallel().AsOrdered().WithDegreeOfParallelism(atOnce).Select problemIn |> Array.ofSeq
+    let wrong = lines |> sideBySide problemIn |> Array.ofList
     if System.Environment.GetEnvironmentVariable "DOTELM_ACCEPT" = "1" then
         File.WriteAllLines(path, Array.map snd wrong)
     let wrong = Array.choose fst wrong

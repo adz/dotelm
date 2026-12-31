@@ -1,4 +1,5 @@
 /// `dotelm new` and `dotelm run`, as someone uses them in a folder of their own.
+[<DotElm.Tests.SideBySide>]
 module DotElm.Tests.NewTests
 
 open System

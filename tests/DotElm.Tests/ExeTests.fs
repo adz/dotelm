@@ -1,4 +1,5 @@
 /// `dotelm build --as exe`: programs that run where no .NET is. The .NET SDK makes them, so these take a while.
+[<DotElm.Tests.SideBySide>]
 module DotElm.Tests.ExeTests
 
 open System

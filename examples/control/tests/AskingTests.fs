@@ -1,4 +1,5 @@
 /// A slow device beside a fast scan: the logic says when to ask it, and the answer comes in a later scan.
+[<Xunit.Collection "real time">]
 module Example.Control.Tests.AskingTests
 
 open System

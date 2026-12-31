@@ -3,11 +3,19 @@ module DotElm.Tests.Libraries
 
 open System
 open System.IO
+open System.Linq
 open System.Reflection
 open System.Text.RegularExpressions
 open Axial
 open DotElm.Cli
 open DotElm.Cli.Sources
+
+/// Does the work for all of these side by side, and gives the results in their order. Not for more of them at once than
+/// half the processors: work that waits would take every thread of the pool, and what other tests wait for would come
+/// seconds too late.
+let sideBySide (work: 'A -> 'B) (items: 'A seq) : 'B list =
+    let atOnce = max 1 (Environment.ProcessorCount / 2)
+    items.AsParallel().AsOrdered().WithDegreeOfParallelism(atOnce).Select work |> List.ofSeq
 
 let root = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../.."))
 

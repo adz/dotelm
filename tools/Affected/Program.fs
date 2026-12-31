@@ -1,6 +1,7 @@
 /// Which tests can come out differently from when they last passed: those that reach code or files that changed.
 ///     affected show       says how many tests there are and how many are affected
-///     affected filter     prints them as a filter for dotnet test, "all" for every test, or nothing
+///     affected filter     prints them as a filter for dotnet test, "all" for every test, or nothing, and to the error
+///                         output what `show` says
 ///     affected why NAME   says what the tests with this in their name reach
 ///     affected passed     remembers that every test passes as it was at the last filter
 ///     affected passed F   the same for the tests that passed in F, the results of `dotnet test --logger trx`
@@ -185,14 +186,17 @@ let private run arguments =
         for name, now, _, _ in all do
             if isAffected (name, now) then name
     ]
-    match arguments with
-    | [| "show" |] ->
-        printfn $"{affected.Length} of {all.Length} tests are affected."
+    let tell (output: TextWriter) =
+        fprintfn output $"{affected.Length} of {all.Length} tests are affected."
         for name, _, _, missing in leftOut do
             let needed = String.concat " and " missing
-            printfn $"Left out: {name}. It needs the setting {needed}, which is missing here."
+            fprintfn output $"Left out: {name}. It needs the setting {needed}, which is missing here."
+    match arguments with
+    | [| "show" |] ->
+        tell stdout
         0
     | [| "filter" |] ->
+        tell stderr
         File.WriteAllText(running, JsonSerializer.Serialize(dict [ for name, now, _, _ in all -> name, now ]))
         let isLeft = Set.ofList affected
         printFilter affected [

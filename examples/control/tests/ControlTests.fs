@@ -1,4 +1,5 @@
 /// The tank's program against a pretend plant: whatever goes wrong, the outputs end up safe.
+[<Xunit.Collection "real time">]
 module Example.Control.Tests.ControlTests
 
 open System
@@ -15,9 +16,10 @@ open DotElm.Tests
 open DotElm.Tests.Libraries
 open Xunit
 
-// Some of them read what is written to the console, of which there is one.
-[<assembly: CollectionBehavior(DisableTestParallelization = true)>]
-do ()
+/// These wait for real time, or read what is written to the console, of which there is one. So each runs alone, after
+/// the ones with a clock of their own. Of those only LogicTests reads the console.
+[<CollectionDefinition("real time", DisableParallelization = true)>]
+type RealTime() = class end
 
 let private template = Path.Combine(root, "templates", "control")
 
@@ -56,11 +58,16 @@ type internal Pretend
     let mutable reads, writes, temperature, heater, inlet = 0, 0, 10L, true, true
     let mutable level = defaultArg filled 0L
     let mutable attempts = 0
-    let turn = new SemaphoreSlim(1)
+    let mutable isTaken = 0
+    /// Waits by the program's clock. With a lock of .NET's a simulated run takes real time and its order is chance.
+    let rec turn () = flow {
+        if Interlocked.Exchange(&isTaken, 1) = 1 then
+            do! Flow.sleep (TimeSpan.FromMilliseconds 1.)
+            do! turn ()
+    }
     let onLine (work: Flow<World, string, 'A>) : Flow<World, string, 'A> =
         if defaultArg oneLine false then
-            Flow.fromTask (fun stop -> task { do! turn.WaitAsync stop })
-            |> Flow.bind (fun () -> work |> Flow.ensuring (Flow.sync (fun () -> turn.Release() |> ignore)))
+            turn () |> Flow.bind (fun () -> work |> Flow.ensuring (Flow.sync (fun () -> Volatile.Write(&isTaken, 0))))
         else
             work
     let doing (work: (int -> Flow<World, string, unit>) option) count =

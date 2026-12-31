@@ -6,11 +6,17 @@ cd "$(dirname "$0")/.."
 # The build made it already. Without this the tests make their own, and some of them wait for it longer than they may.
 scripts/share-compiler.sh
 affected="dotnet tools/Affected/bin/Debug/net10.0/Affected.dll"
+results=$(mktemp -d)
+trap 'rm -rf "$results"' EXIT
 tests() {
 	dotnet test tests/DotElm.Tests --no-build -v q --logger "console;verbosity=minimal" "$@" \
-		-- "xUnit.MaxParallelThreads=$(scripts/tests-at-once.sh)"
+		--logger "trx;LogFileName=all.trx" --results-directory "$results" \
+		-- "xUnit.MaxParallelThreads=$(scripts/tests-at-once.sh)" || {
+		# What passed is remembered, so next time only the rest runs.
+		[ ! -e "$results/all.trx" ] || $affected passed "$results/all.trx"
+		exit 1
+	}
 }
-$affected show
 filter=$($affected filter)
 case "$filter" in
 "") ;;

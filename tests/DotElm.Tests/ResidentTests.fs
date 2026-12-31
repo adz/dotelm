@@ -1,4 +1,5 @@
 /// The checker that stays after `dotelm check`. These start the real tool, as only that leaves one behind.
+[<DotElm.Tests.SideBySide>]
 module DotElm.Tests.ResidentTests
 
 open System
@@ -41,6 +42,9 @@ let private inProject (work: string -> (string -> unit) -> unit) =
         work folder.FullName write
     finally
         folder.Delete true
+
+/// The name of a checker in this process. Its pipe has that name and the number of the process, so each has its own.
+let private nameFor (folder: string) = Path.GetFileName folder
 
 let private leaveOne folder =
     let exit, said = tool [ "check"; "--project"; folder ]
@@ -261,7 +265,7 @@ let private withSearch (first: TimeSpan) (work: string -> ManualResetEventSlim -
             (fun () -> true)
         Directory.CreateDirectory(Path.GetDirectoryName(Resident.noteOf folder)) |> ignore
         let staying =
-            Tasks.Task.Run(fun () -> Resident.stay folder "searching" (fun _ -> true) check |> Host.run |> ignore)
+            Tasks.Task.Run(fun () -> Resident.stay folder (nameFor folder) (fun _ -> true) check |> Host.run |> ignore)
         waitUntil "one that stays" (fun () -> File.Exists(Resident.noteOf folder))
         try
             work folder ends
@@ -272,7 +276,7 @@ let private withSearch (first: TimeSpan) (work: string -> ManualResetEventSlim -
 
 let private askedNow folder =
     let said = ResizeArray()
-    let code = Resident.ask folder "searching" false said.Add |> Host.get
+    let code = Resident.ask folder (nameFor folder) false said.Add |> Host.get
     code, List.ofSeq said
 
 /// With a slow first answer the question comes before there is a search.
@@ -310,7 +314,7 @@ let ``every text arrives as it was said`` () =
             { First = (fun () -> said); More = (fun _ -> None); Found = fun () -> None }, (fun () -> true)
         Directory.CreateDirectory(Path.GetDirectoryName(Resident.noteOf folder)) |> ignore
         let staying =
-            Tasks.Task.Run(fun () -> Resident.stay folder "searching" (fun _ -> true) check |> Host.run |> ignore)
+            Tasks.Task.Run(fun () -> Resident.stay folder (nameFor folder) (fun _ -> true) check |> Host.run |> ignore)
         waitUntil "one that stays" (fun () -> File.Exists(Resident.noteOf folder))
         let answer = askedNow folder
         File.Delete(Resident.noteOf folder)
@@ -338,7 +342,7 @@ let private withSlowSearches (work: string -> ManualResetEventSlim -> unit) =
             (fun () -> false)
         Directory.CreateDirectory(Path.GetDirectoryName(Resident.noteOf folder)) |> ignore
         let staying =
-            Tasks.Task.Run(fun () -> Resident.stay folder "searching" (fun _ -> true) check |> Host.run |> ignore)
+            Tasks.Task.Run(fun () -> Resident.stay folder (nameFor folder) (fun _ -> true) check |> Host.run |> ignore)
         try
             waitUntil "one that stays" (fun () -> File.Exists(Resident.noteOf folder))
             work folder begins
@@ -348,7 +352,7 @@ let private withSlowSearches (work: string -> ManualResetEventSlim -> unit) =
             File.Delete(Resident.noteOf folder)
         Assert.True(staying.Wait 30000, "It is still there."))
 
-let private asking folder = Tasks.Task.Run(fun () -> Resident.ask folder "searching" false ignore |> Host.get)
+let private asking folder = Tasks.Task.Run(fun () -> Resident.ask folder (nameFor folder) false ignore |> Host.get)
 
 let private answeredSoon (asked: Tasks.Task<int option>) =
     Assert.True(asked.Wait 20000, "The question still waits for the search.")

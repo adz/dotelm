@@ -8,6 +8,7 @@ open Axial
 open DotElm
 open DotElm.Control
 open DotElm.Core
+open DotElm.Tests.Libraries
 open Example.Control.Tests.ControlTests
 open Xunit
 
@@ -133,7 +134,7 @@ let private storm (seed: int64) =
 
 [<Fact>]
 let ``each device has one question at a time, each answer comes once, and a seed repeats it all`` () =
-    let runs = [ for seed in 1L .. 100L -> seed, storm seed ]
+    let runs = [ 1L .. 100L ] |> sideBySide (fun seed -> seed, storm seed)
     let wrong = [
         for seed, (found, _) in runs do
             for one in found -> $"seed {seed}: {one}"
@@ -148,14 +149,15 @@ let ``each device has one question at a time, each answer comes once, and a seed
         $"{answers} answers, {failures} failures, {ends} ends"
     )
     // Where a run first differs from the one before it with the same seed.
-    let differing = [
-        for seed, (_, story) in runs do
-            let _, again = storm seed
-            if again <> story then
-                let same = Seq.zip story again |> Seq.takeWhile (fun (one, other) -> one = other) |> Seq.length
-                let after = List.skip same >> List.truncate 3
-                $"seed {seed}, line {same} of {story.Length}: {after story} and {after again}"
-    ]
+    let difference (seed, (_, story)) =
+        let _, again = storm seed
+        if again <> story then
+            let same = Seq.zip story again |> Seq.takeWhile (fun (one, other) -> one = other) |> Seq.length
+            let after = List.skip same >> List.truncate 3
+            Some $"seed {seed}, line {same} of {story.Length}: {after story} and {after again}"
+        else
+            None
+    let differing = runs |> sideBySide difference |> List.choose id
     Assert.True(differing.IsEmpty, String.Join("\n", List.truncate 5 differing))
 
 /// The memory in use is that of all tests, so this one runs while no other does.

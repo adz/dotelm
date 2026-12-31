@@ -1,4 +1,5 @@
 /// Loops with rates of their own and jobs beside them, and what goes between them.
+[<Xunit.Collection "real time">]
 module Example.Control.Tests.JobsTests
 
 open System

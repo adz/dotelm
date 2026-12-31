@@ -1,3 +1,4 @@
+[<DotElm.Tests.SideBySide>]
 module DotElm.Tests.TestWorkerTests
 
 open System

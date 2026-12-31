@@ -1,4 +1,5 @@
 /// Programs that the compiler in Elm writes as C do what they do on .NET, and the compiler itself is one of them.
+[<DotElm.Tests.SideBySide>]
 module DotElm.Tests.ElmNativeTests
 
 open System
