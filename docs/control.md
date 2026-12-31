@@ -11,6 +11,7 @@ dotelm check --project . --watch
 ```
 
 This makes the example of this page and runs it with a pretend tank, which prints what is done to it. Ctrl+C stops it.
+The pretend tank is .NET code, so you need the .NET SDK for this, and not only the runtime.
 
 For the computer at the equipment, `dotelm build --project . --as exe --out tank` makes one file that needs neither
 dotelm nor .NET there. `dotelm build --help` has the other ways.

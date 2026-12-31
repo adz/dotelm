@@ -18,6 +18,8 @@ building it for .NET.
 ## Set up
 
 dotelm runs on Linux and Windows. All it needs there is .NET 10 or 11: the SDK, or at least its ASP.NET Core runtime.
+Take the SDK for a project with .NET code of its own, such as the example of a control program
+([what else you need](#what-else-you-need)).
 
 | System | From | Package |
 | --- | --- | --- |
@@ -123,10 +125,13 @@ What is different there:
 
 | To do this | You also need |
 | --- | --- |
-| Check, prove, test and run Elm | Nothing |
-| Build F# or C# code of your own | The .NET SDK |
+| Check, prove, test, run and build Elm | Nothing |
+| The same in a project with F# or C# code of its own, such as `dotelm new tank --template control_example` makes | The .NET SDK |
 | Make a program that runs without .NET installed: `dotelm build --as exe` | The .NET SDK; with `--aot` gcc or clang too |
 | Make one without any .NET: `dotelm build --target c` | gcc or clang on Linux, Zig for Windows |
+
+In such a project, `dotelm install` and `dotelm format` do without the SDK. Checking, proving, testing, running and
+building make its .NET code first, and keep it in `obj/`. Until that code changes, they then do without the SDK too.
 
 `dotelm` uses the .NET that `DOTNET_ROOT` names, or else the first one with version 10 or 11 on the PATH or in the usual
 folders. Where that one has both versions, it runs on 10.
@@ -258,8 +263,7 @@ This answers now and again whenever you save: the types, the rules and the tests
 
 ```text
 OK: 3 rules proved.
-src/Stock.elm:9:8: no rule or test notices if `(wanted >= onShelf)` becomes `((wanted >= onShelf) && False)`.
-src/Stock.elm:9:8: no rule or test notices if `(wanted >= onShelf)` becomes `(wanted == onShelf)`.
+src/Stock.elm:9:8: no rule or test notices if `wanted >= onShelf` becomes `(wanted >= onShelf) && False`.
 The program is not wrong for that, but nothing says what must be true there. If it matters, write
 that down as a rule or test: what must hold, and not what the code does now.
 ```
@@ -271,6 +275,16 @@ happen. Add the promise:
 ```elm
     ensures taken + left == onShelf
     ensures left >= 0
+```
+
+Now it finds nothing more, and that is no proof that nothing is missing. It tries small changes only, and a `take` that
+always gives `( 0, onShelf )` still keeps every rule. So ask yourself what the function is for: to take what is wanted,
+or all there is when that is less.
+
+```elm
+    ensures taken + left == onShelf
+    ensures left >= 0
+    ensures taken == min wanted onShelf
 ```
 
 Take a missing rule from what the program is for, not from the code. A rule that repeats the code is true whatever the
@@ -287,7 +301,7 @@ What it does again, and what not:
 A mistake such as `( wanted, onShelf - wanted + 1 )` is told with values that show it in compiled code:
 
 ```text
-src/Stock.elm:7:5: this rule is broken
+src/Stock.elm:8:5: this rule is broken
     fails: returned False in compiled code; arguments 0 1; ...
 ```
 

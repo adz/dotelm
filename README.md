@@ -31,6 +31,7 @@ take wanted onShelf =
     returns ( taken, left )
     ensures taken + left == onShelf
     ensures left >= 0
+    ensures taken == min wanted onShelf
     if wanted >= onShelf then
         ( onShelf, 0 )
 
@@ -160,7 +161,8 @@ Ten small programs, compared with C# ([running-speed.md](docs/running-speed.md))
 ## Starting a project
 
 - `dotelm new shop` makes a small program.
-- `dotelm new tank --template control_example` makes a program that controls equipment, with a pretend tank to try it on.
+- `dotelm new tank --template control_example` makes a program that controls equipment, with a pretend tank to try it
+  on. The tank is .NET code, so this one needs the .NET SDK.
 
 ## With an AI agent
 
