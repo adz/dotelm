@@ -1319,9 +1319,9 @@ bindValue tables scope name quantified build rest state =
             asked =
                 Dict.get number afterResult.wanted |> Maybe.withDefault { copies = [], shared = Nothing }
 
-            -- Unused, it is still evaluated, because that can fail.
+            -- Uses at types bound further in cannot supply the eager evaluation at this binding.
             ( wanted, ready ) =
-                if List.isEmpty asked.copies && asked.shared == Nothing then
+                if List.isEmpty asked.copies then
                     newLocal afterResult
                         |> Tuple.mapFirst
                             (\local -> { asked | copies = [ ( quantified |> List.map (settled tables), local ) ] })

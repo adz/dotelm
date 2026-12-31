@@ -284,66 +284,98 @@ let ``known answers are the same in C`` () =
     ]
     Assert.Equal("", String.Join("\n", wrong))
 
-/// Each of these would crash or never end, if it was worked out.
-let private unneeded =
-    """module Unneeded exposing (all, said)
-
-
-all : String
-all =
-    said 4
-
+/// `body` is what `said` does with its number.
+let private strictProgram body =
+    """module Strict exposing (said)
 
 said : Int -> String
-said n =
-    let
-        crash =
-            modBy 0 n
+said number =
+    """
+    + body
+    + """
 
-        ( left, right ) =
-            ( modBy 0 (n + 1), endless n )
+saved : { label : String }
+saved =
+    { label = "unused" }
 
-        inside x =
-            let
-                _ =
-                    crash + left + right
-            in
-            x + 1
-    in
-    [ ignoring (modBy 0 n) n, inLoop (n + 3) (endless n), List.map inside [ n ] |> List.sum ]
-        |> List.map String.fromInt
-        |> String.join ","
+field record =
+    record.label
 
+ignoring : Int -> Int -> String
+ignoring _ number =
+    if number > 1000 then
+        ignoring number (number - 1)
+    else
+        "returned"
+
+inLoop : Int -> Int -> String
+inLoop number unused =
+    if number <= 0 then
+        "returned"
+    else if number == 1 then
+        inLoop 0 (modBy 0 number)
+    else
+        inLoop (number - 1) unused
 
 endless : Int -> Int
-endless n =
-    endless (n + 1) + 1
-
-
-ignoring : Int -> Int -> Int
-ignoring _ n =
-    if n > 1000 then
-        ignoring n (n - 1)
-
-    else
-        n * 2
-
-
-inLoop : Int -> Int -> Int
-inLoop n other =
-    if n <= 0 then
-        7
-
-    else
-        inLoop (n - 1) other
+endless number =
+    endless (number + 1) + 1
 """
 
-[<Fact>]
-let ``a finished program leaves out work that nobody needs`` () =
-    Assert.Equal("8,7,5", saidInC "Unneeded.all" [ "src/Unneeded.elm", unneeded ])
-    let image = Generated.image [ Libraries.source "Unneeded" unneeded ]
-    let said = (Reflection.Assembly.Load image).GetType("Unneeded").GetMethod "said"
-    Assert.Equal("8,7,5", said.Invoke(null, [| 4L |]) :?> string)
+/// What `said 4` of that program ends with and writes as a C program.
+let private strictInC source =
+    let text =
+        match
+            answered "Strict.said" [ "src/Strict.elm", source; library, File.ReadAllText(Path.Combine(root, library)) ]
+        with
+        | true, made -> made
+        | false, faults -> failwith faults
+    let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "static int main_program")
+    let main =
+        "int run(int n, char** given) { start(); write_text(MAIN(4), stdout); return 0; }\n"
+        + "int main(int n, char** given) { return deeply(run, n, given); }\n"
+    inFolder (fun place ->
+        let info = ProcessStartInfo(built place text ("\n" + writing + main))
+        info.RedirectStandardOutput <- true
+        info.RedirectStandardError <- true
+        use started = Process.Start info
+        let errors = started.StandardError.ReadToEndAsync()
+        let output = started.StandardOutput.ReadToEnd()
+        started.WaitForExit()
+        started.ExitCode, output + errors.Result)
+
+[<Theory>]
+[<InlineData("let\n        _ = Debug.todo \"first\"\n    in\n    \"returned\"", "Debug.todo: first")>]
+[<InlineData("let\n        _ = modBy 0 number\n    in\n    \"returned\"", "modBy 0 4")>]
+[<InlineData("let\n        named = modBy 0 number\n        _ = Debug.todo \"second\"\n    in\n    \"returned\"",
+             "modBy 0 4")>]
+[<InlineData("let\n        ( left, right ) = ( modBy 0 number, Debug.todo \"second\" )\n    in\n    \"returned\"",
+             "modBy 0 4")>]
+[<InlineData("case modBy 0 number of\n        _ -> \"returned\"", "modBy 0 4")>]
+[<InlineData("let\n        problem = if number > 0 then Debug.todo \"first\" else []\n"
+             + "        read other = other :: problem\n    in\n    \"returned\"",
+             "Debug.todo: first")>]
+[<InlineData("ignoring (modBy 0 number) number", "modBy 0 4")>]
+[<InlineData("inLoop number (endless number)", "F007:")>]
+[<InlineData("inLoop number 0", "modBy 0 1")>]
+[<InlineData("let\n        _ = field saved\n    in\n    \"returned\"", "")>]
+let ``finished programs work out unused values in order`` body (fault: string) =
+    let source = strictProgram body
+    let nativeCode, native = strictInC source
+    let image = Generated.image [ Libraries.source "Strict" source ]
+    let said = (Reflection.Assembly.Load image).GetType("Strict").GetMethod "said"
+    let managed =
+        try
+            said.Invoke(null, [| 4L |]) :?> string
+        with :? Reflection.TargetInvocationException as error when (error.InnerException :? DotElm.ElmFault) ->
+            error.InnerException.Message
+    if fault = "" then
+        Assert.Equal(("returned", 0, "returned"), (managed, nativeCode, native))
+    else
+        Assert.True(
+            (managed.Contains fault && nativeCode = 3 && native.Contains fault),
+            $".NET: {managed}\nC ({nativeCode}): {native}"
+        )
 
 let private faulty =
     """module Faulty exposing (all)

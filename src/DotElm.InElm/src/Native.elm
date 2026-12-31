@@ -2393,6 +2393,9 @@ write request program =
                 |> List.map (\method -> ( method.id, method ))
                 |> Dict.fromList
 
+        values =
+            program.values |> List.filter (\id -> Dict.member id methods)
+
         env =
             { methods = methods
             , types = program.types
@@ -2418,7 +2421,7 @@ write request program =
 
         ( names, asked ) =
             afterRoots
-                |> define "start" [] (\before -> program.values |> List.foldl start before |> line "return 0")
+                |> define "start" [] (\before -> values |> List.foldl start before |> line "return 0")
                 |> each
                     (\( known, method ) -> instance method Dict.empty Dict.empty >> Tuple.mapFirst (Tuple.pair known))
                     (roots |> List.filterMap identity)
@@ -2429,7 +2432,7 @@ write request program =
                 |> (\( waiting, whole ) -> finishAll env waiting whole)
     in
     if List.isEmpty done.problems then
-        Ok (textOf program.values names done)
+        Ok (textOf values names done)
 
     else
         Err (List.reverse done.problems)

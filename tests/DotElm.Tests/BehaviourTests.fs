@@ -93,6 +93,103 @@ it =
 """
     Assert.Equal("(7,8,9)", (program body).Show("M", "it"))
 
+[<Theory>]
+[<InlineData("Int",
+             "999",
+             "let\n                    _ = Debug.log \"identity\" inner.identity\n"
+             + "                in\n                found",
+             "done",
+             "identity: Identity 999")>]
+[<InlineData("Int", "999", "Debug.toString inner.identity", "Identity 999", "")>]
+[<InlineData("Float", "0 / 0", "if inner.identity == inner.identity then \"same\" else \"different\"", "same", "")>]
+[<InlineData("Float", "0 / 0", "if inner.identity /= inner.identity then \"different\" else \"same\"", "same", "")>]
+let ``generic observers see the wrapper in a nested record taken from a tuple`` kind argument observe expected log =
+    let body =
+        $"""module Observe exposing (it)
+
+type Identity = Identity {kind}
+
+it : metadata -> String
+it metadata =
+    let
+        innerValue = {{ identity = Identity ({argument}) }}
+        outerValue = {{ name = "test", inner = innerValue, extra = metadata }}
+        members = [ ( 0, outerValue ), ( 1, outerValue ) ]
+
+        sibling entry found =
+            let
+                member = Tuple.second entry
+                inner = member.inner
+            in
+                {observe}
+    in
+    List.foldl sibling "done" members
+"""
+    let heard = ResizeArray<string>()
+    let before = DotElm.Core.Debugging.Log
+    try
+        DotElm.Core.Debugging.Log <- fun line -> heard.Add line
+        let image = running [ Libraries.source "Observe" body ]
+        let run = image.Assembly.GetType("Observe").GetMethod("it").MakeGenericMethod(typeof<bool>)
+        let answer = run.Invoke(null, [| true |]) :?> string
+        let logs = if log = "" then [] else [ log; log ]
+        Assert.Equal((expected, logs), (answer, List.ofSeq heard))
+    finally
+        DotElm.Core.Debugging.Log <- before
+
+[<Fact>]
+let ``a task working out a view logs the constructor in a nested record`` () =
+    let view =
+        """module View exposing (view)
+
+import Html
+
+
+type Label = Label Int
+
+
+view =
+    let
+        inner = { label = Label 321 }
+        outer = { name = "sample", inner = inner, size = 3 }
+        entries = [ ( 0, outer ), ( 1, outer ) ]
+
+        visit entry count =
+            let
+                member = Tuple.second entry
+                details = member.inner
+                _ = Debug.log "label" details.label
+            in
+            count + 1
+
+        countFound = List.foldl visit 0 entries
+    in
+    Html.text "done"
+"""
+    let main =
+        """module Main exposing (main)
+
+import Task exposing (Task)
+import View
+
+
+main : Task String ()
+main =
+    let
+        _ = View.view
+    in
+    Task.succeed ()
+"""
+    let image = finished [ Libraries.source "Main" main; Libraries.source "View" view ] "Main.main" |> Generated.Running
+    let heard = ResizeArray<string>()
+    let before = DotElm.Core.Debugging.Log
+    try
+        DotElm.Core.Debugging.Log <- fun line -> heard.Add line
+        Assert.Equal(0, DotElm.Host.Run(image.Program, DotElm.Services.None).GetAwaiter().GetResult())
+        Assert.Equal<string list>([ "label: Label 321"; "label: Label 321" ], List.ofSeq heard)
+    finally
+        DotElm.Core.Debugging.Log <- before
+
 let private logged = "t name x = Debug.log name x\n"
 
 [<Fact>]

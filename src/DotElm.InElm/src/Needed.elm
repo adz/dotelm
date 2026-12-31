@@ -1,26 +1,28 @@
 module Needed exposing (circular, only)
 
-{-| Leaves out work whose result nobody needs. Elm code has no effects, so nothing else can tell. A crash in such work
-does not happen any more.
-
-What goes: a name that is not used with its value, a value that is only taken apart for parts that are not used, a
-parameter that is not used with what its callers give for it, and the methods that nothing reaches after that.
-`Debug.log` stays, as showing something is what it is for.
-
+{-| Leaves out unused work only when it cannot fault, run forever or log. The order of the work that stays
+does not change.
 -}
 
+import Checked exposing (Type)
 import Core exposing (Tree(..))
 import Dict exposing (Dict)
 import Flat exposing (Code(..), Method, Op(..))
 import Graph
+import Numbers
 import Set exposing (Set)
 
 
-{-| `spare` has the locals of each method's parameters and captures that it does not need. `logging` has the methods
-that may get to a `Debug.log`. `whole` has those that are called by others than calls, which give all arguments.
+{-| `spare` has the parameters and captures that can go. `strict` has the parameters that some caller gives work
+that must stay. `whole` has the methods whose parameters cannot change because they are roots or function values.
 -}
 type alias Program =
-    { methods : Dict Int Method, spare : Dict Int (Set Int), logging : Set Int, whole : Set Int }
+    { methods : Dict Int Method
+    , spare : Dict Int (Set Int)
+    , safe : Set Int
+    , strict : Dict Int (Set Int)
+    , whole : Set Int
+    }
 
 
 {-| The same methods without that work. `roots` keep all their parameters.
@@ -31,16 +33,24 @@ only roots methods =
         uses =
             methods |> List.map (\method -> ( method.id, usesOf method ))
 
+        byId =
+            methods |> List.map (\method -> ( method.id, method )) |> Dict.fromList
+
+        safe =
+            uses
+                |> List.filter (Tuple.second >> .uncertain >> not)
+                |> List.map (Tuple.mapSecond .runs)
+                |> findSafe Set.empty
+
+        whole =
+            uses |> List.foldl (\( _, { closures } ) found -> Set.union closures found) (Set.fromList roots)
+
         start =
-            { methods = methods |> List.map (\method -> ( method.id, method )) |> Dict.fromList
+            { methods = byId
             , spare = Dict.empty
-            , logging =
-                uses
-                    |> List.filter (Tuple.second >> .logs)
-                    |> List.map Tuple.first
-                    |> Set.fromList
-                    |> reaching uses
-            , whole = uses |> List.foldl (\( _, { closures } ) found -> Set.union closures found) (Set.fromList roots)
+            , safe = safe
+            , strict = methods |> List.foldl (strictIn byId safe whole) Dict.empty
+            , whole = whole
             }
 
         callers =
@@ -115,30 +125,29 @@ circular methods =
 
 
 type alias Uses =
-    { logs : Bool, called : Set Int, closures : Set Int }
+    { uncertain : Bool, runs : Set Int, called : Set Int, closures : Set Int }
 
 
 usesOf : Method -> Uses
 usesOf method =
     let
-        visit (Code _ _ op) found =
+        visit (Code kind _ op) found =
             case op of
-                Call id _ _ ->
-                    { found | called = Set.insert id found.called }
-
-                Value id _ ->
-                    { found | called = Set.insert id found.called }
-
                 Closure id _ ->
                     { found | called = Set.insert id found.called, closures = Set.insert id found.closures }
 
-                External "Elm.Kernel.Debug.log" _ _ ->
-                    { found | logs = True }
-
                 _ ->
-                    found
+                    case workOf kind op of
+                        Runs id ->
+                            { found | called = Set.insert id found.called, runs = Set.insert id found.runs }
+
+                        Uncertain ->
+                            { found | uncertain = True }
+
+                        Harmless ->
+                            found
     in
-    Flat.fold visit method.body { logs = False, called = Set.empty, closures = Set.empty }
+    Flat.fold visit method.body { uncertain = False, runs = Set.empty, called = Set.empty, closures = Set.empty }
 
 
 withCallers : ( Int, Uses ) -> Dict Int (List Int) -> Dict Int (List Int)
@@ -150,26 +159,152 @@ withCallers ( caller, { called } ) callers =
     called |> Set.foldl add callers
 
 
-{-| These methods and all that may get to them.
--}
-reaching : List ( Int, Uses ) -> Set Int -> Set Int
-reaching uses found =
-    let
-        isNear ( _, { called } ) =
-            not (Set.isEmpty (Set.intersect called found))
+type Work
+    = Harmless
+    | Runs Int
+    | Uncertain
 
-        next =
-            if Set.isEmpty found then
+
+{-| What the operation itself does, not counting evaluation of its children.
+-}
+workOf : Type -> Op -> Work
+workOf kind op =
+    case op of
+        Constant (Core.Number digits) ->
+            case kind of
+                Checked.Variable _ ->
+                    if Numbers.fitsInt digits then
+                        Harmless
+
+                    else
+                        Uncertain
+
+                _ ->
+                    Harmless
+
+        Constant _ ->
+            Harmless
+
+        Local _ ->
+            Harmless
+
+        Closure _ _ ->
+            Harmless
+
+        Case _ _ ->
+            Harmless
+
+        Tuple _ ->
+            Harmless
+
+        ListOf _ ->
+            Harmless
+
+        Record _ ->
+            Harmless
+
+        Update _ _ ->
+            Harmless
+
+        Part _ _ ->
+            Harmless
+
+        If _ _ _ ->
+            Harmless
+
+        Let _ _ _ ->
+            Harmless
+
+        Match _ (Leaf _ _) _ ->
+            Harmless
+
+        Call id _ _ ->
+            Runs id
+
+        Value id _ ->
+            Runs id
+
+        _ ->
+            Uncertain
+
+
+{-| A method is safe once every method that it runs has been shown safe. Cycles never get a first proof.
+-}
+findSafe : Set Int -> List ( Int, Set Int ) -> Set Int
+findSafe safe pending =
+    let
+        ( ready, later ) =
+            pending |> List.partition (\( _, runs ) -> Set.foldl (\id all -> all && Set.member id safe) True runs)
+    in
+    if List.isEmpty ready then
+        safe
+
+    else
+        findSafe (ready |> List.foldl (Tuple.first >> Set.insert) safe) later
+
+
+canDrop : Set Int -> Code -> Bool
+canDrop safe ((Code kind _ op) as code) =
+    case workOf kind op of
+        Uncertain ->
+            False
+
+        Runs id ->
+            Set.member id safe && List.all (canDrop safe) (Flat.children code)
+
+        Harmless ->
+            List.all (canDrop safe) (Flat.children code)
+
+
+{-| An argument may go only if it is safe to skip at every call site, including calls that start the method over.
+-}
+strictIn : Dict Int Method -> Set Int -> Set Int -> Method -> Dict Int (Set Int) -> Dict Int (Set Int)
+strictIn methods safe whole method =
+    let
+        at id items found =
+            if Set.member id whole then
                 found
 
             else
-                uses |> List.filter isNear |> List.map Tuple.first |> List.foldl Set.insert found
-    in
-    if Set.size next == Set.size found then
-        found
+                case Dict.get id methods of
+                    Just target ->
+                        let
+                            locals =
+                                List.map2
+                                    (\parameter item ->
+                                        if canDrop safe item then
+                                            Nothing
 
-    else
-        reaching uses next
+                                        else
+                                            Just parameter.local
+                                    )
+                                    target.parameters
+                                    items
+                                    |> List.filterMap identity
+                        in
+                        if List.isEmpty locals then
+                            found
+
+                        else
+                            Dict.update id
+                                (\before -> Just (locals |> List.foldl Set.insert (Maybe.withDefault Set.empty before)))
+                                found
+
+                    Nothing ->
+                        found
+
+        visit (Code _ _ op) found =
+            case op of
+                Call id _ items ->
+                    at id items found
+
+                Again items ->
+                    at method.id items found
+
+                _ ->
+                    found
+    in
+    Flat.fold visit method.body
 
 
 {-| Looks at these methods, and then at the callers of those that turn out to need less.
@@ -210,8 +345,7 @@ spareOf program id =
     Dict.get id program.spare |> Maybe.withDefault Set.empty
 
 
-{-| A method keeps one parameter, because without any it would be a value. All stay in a program that logs, as what is
-given for one may log.
+{-| A method keeps one parameter, because without any it would be a value.
 -}
 spareIn : Program -> Method -> Set Int
 spareIn program method =
@@ -223,11 +357,15 @@ spareIn program method =
             locals |> List.map .local |> List.filter (\local -> not (Set.member local used))
 
         parameters =
-            if Set.member method.id program.whole || not (Set.isEmpty program.logging) then
+            if Set.member method.id program.whole then
                 []
 
             else
-                unused method.parameters
+                let
+                    strict =
+                        Dict.get method.id program.strict |> Maybe.withDefault Set.empty
+                in
+                unused method.parameters |> List.filter (\local -> not (Set.member local strict))
 
         spareParameters =
             if List.length parameters == List.length method.parameters then
@@ -256,7 +394,7 @@ needs program method code found =
                 after =
                     needs program method body found
             in
-            if Set.member parameter.local after || logs program value then
+            if Set.member parameter.local after || not (canDrop program.safe value) then
                 needs program method value after
 
             else
@@ -309,35 +447,10 @@ isNeeded : Program -> Tree -> List ( List Core.Parameter, Code ) -> Set Int -> C
 isNeeded program tree branches used subject =
     case ( tree, branches ) of
         ( Leaf _ _, [ ( parameters, _ ) ] ) ->
-            List.any (\parameter -> Set.member parameter.local used) parameters || logs program subject
+            List.any (\parameter -> Set.member parameter.local used) parameters || not (canDrop program.safe subject)
 
         _ ->
             True
-
-
-logs : Program -> Code -> Bool
-logs program =
-    let
-        visit (Code _ _ op) found =
-            found
-                || (case op of
-                        Call id _ _ ->
-                            Set.member id program.logging
-
-                        Value id _ ->
-                            Set.member id program.logging
-
-                        Closure id _ ->
-                            Set.member id program.logging
-
-                        External "Elm.Kernel.Debug.log" _ _ ->
-                            True
-
-                        _ ->
-                            False
-                   )
-    in
-    \code -> not (Set.isEmpty program.logging) && Flat.fold visit code False
 
 
 {-| What is given for the parameters that a method needs.
@@ -401,7 +514,7 @@ without program method used code =
     in
     case op of
         Let parameter value body ->
-            if Set.member parameter.local used || logs program value then
+            if Set.member parameter.local used || not (canDrop program.safe value) then
                 Let parameter (inside value) (inside body) |> same
 
             else

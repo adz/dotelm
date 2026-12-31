@@ -21,8 +21,9 @@ quantifies cannot matter to the result, so it becomes the simplest type that sat
   Several leaves can lead to one branch, so no body is copied. A part is read only below the test that proves it is there.
 - **Records** keep the order their fields are written in. A record's constructor, given all its arguments, is that record.
 - **A local value with type variables** is bound once for each set of types it is used at, and evaluated once for each. Only a
-  use at types that exist further in than the binding evaluates it again. An unused value
-  is still there; `Needed` leaves it out of a finished program, but never of tests and checks.
+  use at types that exist further in than the binding evaluates it again. If there is no instance at the binding,
+  lowering evaluates a default instance there. `Needed` can omit unused work only if no operation in it can fault,
+  run forever or log. A known call is safe only if its arguments and the called method have both been shown safe.
 - `Marks` lets a finished program change values in place. Its head says how: a value gets a mark with its second holder, and
   whoever has the last name of a value without one may write into it. `MarksTests` compares such programs with ones that
   copy. Each marking rule was taken out once, on 26 December 2026, and the test noticed each of the 16. A new rule needs a
@@ -51,6 +52,9 @@ One representation is used inside and at the boundary.
 | Type of a foreign module | the library's class that has its name |
 
 Two custom types are never the same because their layouts match. Constructors that Elm hides stay hidden from .NET.
+A finished .NET program can store a single-field, single-constructor wrapper as just its field. A wrapper stays when its
+representation can be seen by display, equality or the .NET boundary. Observations of type variables follow their types
+through calls, closures and polymorphic values before this choice is made.
 
 **Functions.** A saturated call of a known function is a direct call of a method with all its parameters. Function values
 exist only where a function is used as one. `Fn2` to `Fn5` are functions of two to five arguments, which a call with that many

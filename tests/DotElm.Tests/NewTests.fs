@@ -55,6 +55,33 @@ let ``a new program runs, checks, and may be released`` () =
         |> expect 0 "0 proved, 0 tested not proved"
         dotelm folder [ "new"; "shop" ] |> expect 2 "already there")
 
+[<Fact>]
+let ``a release still works out unused let values`` () =
+    inFolder (fun folder ->
+        dotelm folder [ "new"; "shop" ] |> expect 0 "Made shop"
+        let shop = Path.Combine(folder, "shop")
+        File.WriteAllText(
+            Path.Combine(shop, "src", "Strict.elm"),
+            """module Strict exposing (result)
+
+result : Int -> Int
+result number =
+    let
+        _ = modBy 0 number
+        _ = Debug.todo "second"
+    in
+    1
+"""
+        )
+        let destination = Path.Combine(shop, "out", "Released.dll")
+        dotelm shop [ "build"; "--project"; "."; "--release"; "--out"; destination ] |> expect 0 "0 proved"
+        let image = Generated.Running(File.ReadAllBytes destination)
+        image.Start()
+        let result = image.Assembly.GetType("Strict").GetMethod "result"
+        let call () = result.Invoke(null, Reflection.BindingFlags.DoNotWrapExceptions, null, [| 4L |], null) |> ignore
+        let fault = Assert.Throws<DotElm.ElmFault>(call)
+        Assert.Contains("modBy 0 4", fault.Message))
+
 let private kept project = Path.Combine(project, "obj", "dotelm", "Main.main.program")
 
 [<Fact>]

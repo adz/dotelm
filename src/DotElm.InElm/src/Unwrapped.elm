@@ -1,15 +1,16 @@
 module Unwrapped exposing (run)
 
 {-| Leaves out the object of a type with one case that has one value, as `type Id = Id Int` is: a finished program has
-the number itself. No Elm code can tell, but .NET code and what shows a value can, so a type that these may see stays.
+the number itself. A wrapper stays when .NET code, display or equality can see its representation.
 -}
 
-import Checked exposing (GlobalName, Type(..), TypeName, typeName)
+import Checked exposing (Type(..), TypeName, typeName)
 import Core exposing (Place(..), Step(..), Test(..), Tree(..))
 import Dict exposing (Dict)
 import Flat exposing (Code(..), Method, Op(..), substitute)
 import Flattening exposing (Layout)
 import Set exposing (Set)
+import Types
 
 
 {-| Each type to leave out, with the variables of its parameters and the type of its value.
@@ -106,17 +107,29 @@ within types starts =
     inside starts Set.empty
 
 
-{-| Whether the library function works on any value without looking at how it is made.
+{-| Equality can see the wrapper's identity: one object holding NaN equals itself, but a bare NaN does not.
 -}
 isBlind : String -> Bool
 isBlind view =
-    String.startsWith "Elm.Kernel." view && not (String.startsWith "Elm.Kernel.Debug." view)
+    String.startsWith "Elm.Kernel." view
+        && not (String.startsWith "Elm.Kernel.Debug." view)
+        && view /= "Elm.Kernel.Utils.equal"
+        && view /= "Elm.Kernel.Utils.notEqual"
 
 
-{-| The types that something other than Elm code may see.
--}
-seenOf : Set Int -> Flattening.Program -> Set TypeName
-seenOf roots program =
+type alias Seen =
+    { names : Set TypeName, variables : Set Int }
+
+
+observe : Type -> Seen -> Seen
+observe kind found =
+    { names = namesIn kind [] |> List.foldl Set.insert found.names
+    , variables = Types.mentioned kind found.variables
+    }
+
+
+observedIn : Set Int -> Method -> Seen
+observedIn roots method =
     let
         look (Code kind _ op) found =
             case op of
@@ -126,22 +139,69 @@ seenOf roots program =
 
                     else
                         (kind :: types ++ List.map (\(Code given _ _) -> given) items)
-                            |> List.foldl namesIn found
+                            |> List.foldl observe found
 
                 _ ->
                     found
 
-        inMethod method =
-            (if Set.member method.id roots then
-                (method.result :: List.map .kind method.parameters) |> List.foldl namesIn []
-
-             else
-                []
-            )
-                |> Flat.fold look method.body
-                |> Set.fromList
+        empty =
+            { names = Set.empty, variables = Set.empty }
     in
-    program.methods |> List.map inMethod |> List.foldl Set.union Set.empty |> Set.toList |> within program.types
+    (if Set.member method.id roots then
+        (method.result :: List.map .kind method.parameters) |> List.foldl observe empty
+
+     else
+        empty
+    )
+        |> Flat.fold look method.body
+
+
+{-| An observer may only know a variable. Follow each instantiation of it through calls, closures and values,
+including through a caller that is itself generic.
+-}
+seenOf : Set Int -> Flattening.Program -> Set TypeName
+seenOf roots program =
+    let
+        methods =
+            program.methods |> List.map (\method -> ( method.id, method )) |> Dict.fromList
+
+        seen =
+            program.methods |> List.map (\method -> ( method.id, observedIn roots method )) |> Dict.fromList
+
+        waiting =
+            seen
+                |> Dict.toList
+                |> List.filter (Tuple.second >> .variables >> Set.isEmpty >> not)
+                |> List.map Tuple.first
+
+        step called ( caller, given ) known =
+            case ( Dict.get called known, Dict.get caller known ) of
+                ( Just inner, Just outer ) ->
+                    let
+                        after =
+                            inner.variables
+                                |> Set.foldl (\id -> observe (substitute given (Variable id))) outer
+
+                        sizes observed =
+                            ( Set.size observed.names, Set.size observed.variables )
+                    in
+                    if sizes after == sizes outer then
+                        Nothing
+
+                    else
+                        Just (Dict.insert caller after known)
+
+                _ ->
+                    Nothing
+
+        found =
+            if List.isEmpty waiting then
+                seen
+
+            else
+                Flattening.propagate (Flattening.callersOf methods) step waiting seen
+    in
+    found |> Dict.foldl (\_ one -> Set.union one.names) Set.empty |> Set.toList |> within program.types
 
 
 bare : Wrapped -> Type -> Type

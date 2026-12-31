@@ -341,14 +341,9 @@ Deep recursion must not end the process. Self-recursive tail calls become loops,
 `+`, `-`, `*`, `^`, `negate`, `abs` and `//` on `Int` crash when the result does not fit in 64 bits, as `modBy 0` does.
 They never give a wrong number. What a crash means for a running program is its interpreter's decision.
 
-A program that `dotelm build` or `dotelm run` makes leaves out work whose result nobody uses:
-
-- names that are not used
-- what is given for a parameter that is ignored
-- functions that nothing reaches
-
-A crash or an endless loop in such work does not happen there. Tests and checks do all work, so they still find it.
-`Debug.log` always shows its value.
+A `let` works out its values even when nobody uses the result. A call works out its arguments even when it ignores them.
+Compiled programs may leave out such work only when it cannot crash, run forever or log. The work that stays runs in the
+same order, in release builds too. Functions that nothing calls need not run.
 
 - The check may be left out only where the compiler has proved the result fits.
 - Code that wants wrapping, such as a hash, calls separately named functions.

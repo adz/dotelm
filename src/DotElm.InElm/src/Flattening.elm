@@ -1,4 +1,4 @@
-module Flattening exposing (Layout, Program, flatten)
+module Flattening exposing (Layout, Program, callersOf, flatten, propagate)
 
 {-| The whole of a program as plain methods: what each captures, what it is generic in, and in what order its values
 are worked out.

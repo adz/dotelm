@@ -1,4 +1,4 @@
-module Numbers exposing (decimal, isFloatZero, isWhole)
+module Numbers exposing (decimal, fitsInt, isFloatZero, isWhole)
 
 {-| Numbers as the source writes them. They are kept as texts, because an Int can be too small for them.
 -}
@@ -7,6 +7,24 @@ module Numbers exposing (decimal, isFloatZero, isWhole)
 isWhole : String -> Bool
 isWhole digits =
     String.startsWith "0x" digits || String.all Char.isDigit digits
+
+
+{-| Whether a signed decimal literal fits an Int.
+-}
+fitsInt : String -> Bool
+fitsInt digits =
+    let
+        ( magnitude, largest ) =
+            if String.startsWith "-" digits then
+                ( String.dropLeft 1 digits, "9223372036854775808" )
+
+            else
+                ( digits, "9223372036854775807" )
+
+        length =
+            String.length magnitude
+    in
+    String.all Char.isDigit magnitude && (length < 19 || (length == 19 && magnitude <= largest))
 
 
 {-| Whether this is zero, written with a point or an exponent.

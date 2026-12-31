@@ -30,6 +30,7 @@ import Flat exposing (Code(..), Given, Method, Op(..))
 import Flattening
 import Marks
 import Naming exposing (Names, caseText, generic, homeName, labelText, typeText)
+import Numbers
 import Set
 import Syntax exposing (Range(..))
 
@@ -959,7 +960,7 @@ number env kind at digits state =
     else if self == "float64" then
         state |> emit ("ldc.r8 " ++ digits)
 
-    else if isWhole digits && isInt digits then
+    else if Numbers.fitsInt digits then
         state |> emitAll [ "ldc.i8 " ++ digits, "ldc.r8 " ++ digits, "call DotElm.Number::Literal<" ++ self ++ ">" ]
 
     else
@@ -980,21 +981,6 @@ number env kind at digits state =
 isWhole : String -> Bool
 isWhole digits =
     digits |> String.all (\digit -> Char.isDigit digit || digit == '-')
-
-
-{-| Whether a whole number has a place in 64 bits.
--}
-isInt : String -> Bool
-isInt digits =
-    let
-        ( size, largest ) =
-            if String.startsWith "-" digits then
-                ( String.dropLeft 1 digits, "9223372036854775808" )
-
-            else
-                ( digits, "9223372036854775807" )
-    in
-    String.length size < 19 || (String.length size == 19 && size <= largest)
 
 
 stored : Env -> Int -> Given -> State -> State
