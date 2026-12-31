@@ -34,8 +34,7 @@ Tests that go through every Elm file of the repository, or of the corpus, look o
 (`SeenBefore.fs`). Everything else that the answer depends on counts too, such as the grammar or the parser.
 `scripts/forget-seen.sh` makes them look at all files again, and `mise run check` begins its tests with that.
 
-Run `mise run check` before a release: only that covers the scores, the speed and
-installing.
+Run `mise run check` before a release: only that covers the scores, local speed limits and installing.
 
 ### A release
 
@@ -44,7 +43,8 @@ Give `Directory.Build.props`, `Mcp.fs` and the lock files the new version, write
 `.github/workflows/release.yml` then runs the tests, but for the one that needs the corpus. It makes the packages for
 Linux and Windows, unpacks each on its own system, asks all of them the same (`scripts/answers.sh`), and upgrades them.
 It wraps the same packages as a .NET tool (`scripts/wrap-nuget.sh`), and installs and runs that on each system too.
-It publishes them when the tests pass and the answers are the same. Started by hand on GitHub, or by
+It publishes them when the tests and [release speed checks](../docs/running-speed.md#release-speed-checks) pass
+and the answers are the same. Started by hand on GitHub, or by
 `git push origin HEAD:try-release`, it does all that and publishes nothing.
 
 ### Trying things on Windows

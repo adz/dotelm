@@ -40,64 +40,66 @@ let private timed work =
     GC.WaitForPendingFinalizers()
     GC.Collect()
     let before = GC.GetAllocatedBytesForCurrentThread()
-    let clock = Stopwatch.StartNew()
+    let started = Stopwatch.GetTimestamp()
     let result = work ()
-    clock.Stop()
-    result, clock.Elapsed.TotalMilliseconds, GC.GetAllocatedBytesForCurrentThread() - before
+    let elapsed = Stopwatch.GetElapsedTime started
+    result, elapsed.TotalMilliseconds, GC.GetAllocatedBytesForCurrentThread() - before
 
 let private assemble folder (sources: SourceFile list) =
     let texts = sources |> List.map (fun item -> item.Path, item.Text)
     Assembled.withTexts "Program" folder own sources texts |> Result.defaultWith (Diagnostics.text >> failwith)
 
-/// Times one program and those in C# by hand that do the same, taking turns, and prints a line.
-let private compare (image: System.Reflection.Assembly) (name: string) (answer: int64) =
+type Measurement = { Name: string; Elm: (float * int64) array; Hand: (float * int64) array; Changing: float array }
+
+let median (items: float array) = (Array.sort items)[items.Length / 2]
+
+/// Times one program and those in C# by hand that do the same, taking turns.
+let private compare includeHand rounds (image: System.Reflection.Assembly) (name, answer) =
     let compiled = image.GetType("Programs").GetMethod(name).CreateDelegate<Func<DotElm.Unit, int64>>()
     let byHand (kind: System.Type) =
         let name = if name = "runListWithCore" then "runList" else name
         match kind.GetMethod(string (Char.ToUpperInvariant name[0]) + name.Substring 1) with
         | null -> None
         | found -> Some(found.CreateDelegate<Func<int64>>())
-    let reference = byHand typeof<Reference.Programs>
+    let reference = if includeHand then byHand typeof<Reference.Programs> else None
     let changing = byHand typeof<Reference.Changing>
-    let mine = ResizeArray<float>()
-    let theirs = ResizeArray<float>()
-    let inPlace = ResizeArray<float>()
-    let mutable myBytes, theirBytes = 0L, 0L
-    for round in -3 .. 20 do
+    let mine, theirs, inPlace = ResizeArray<_>(), ResizeArray<_>(), ResizeArray<_>()
+    let measure label work =
+        let found, time, bytes = timed work
+        if found <> answer then failwith $"{name} ({label}) gave {found}, not {answer}."
+        time, bytes
+    for round in -3 .. rounds do
         let ours () =
-            let found, time, bytes = timed (fun () -> compiled.Invoke(DotElm.Unit()))
-            if found <> answer then failwith $"{name} gave {found}, not {answer}."
-            if round > 0 then mine.Add time
-            myBytes <- bytes
-        let hand () =
-            match reference with
-            | Some reference ->
-                let found, time, bytes = timed reference.Invoke
-                if found <> answer then failwith $"{name} in C# gave {found}, not {answer}."
-                if round > 0 then theirs.Add time
-                theirBytes <- bytes
-            | None -> ()
-        match changing with
-        | Some changing ->
-            let found, time, _ = timed changing.Invoke
-            if found <> answer then failwith $"{name} in C# that changes in place gave {found}, not {answer}."
-            if round > 0 then inPlace.Add time
-        | None -> ()
-        if round % 2 = 0 then
-            ours ()
-            hand ()
-        else
-            hand ()
-            ours ()
-    let median (items: ResizeArray<float>) = (items |> Seq.sort |> Array.ofSeq)[items.Count / 2]
-    let other, ratio =
-        if theirs.Count = 0 then "-", "-" else summary (List.ofSeq theirs), $"%.2f{median mine / median theirs}"
-    let fastest, distance =
-        if inPlace.Count = 0 then "-", "-" else $"%.2f{median inPlace}", $"%.1f{median mine / median inPlace}"
-    let compared = $"%-18s{name} %-32s{summary (List.ofSeq mine)} %-32s{other} %-5s{ratio}"
-    printfn $"{compared} %8s{fastest} %6s{distance} %d{myBytes} %d{theirBytes}"
+            let found = measure "Elm" (fun () -> compiled.Invoke(DotElm.Unit()))
+            if round > 0 then mine.Add found
+        let hand label (work: Func<int64> option) keep =
+            work
+            |> Option.iter (fun work ->
+                let found = measure label work.Invoke
+                if round > 0 then keep found)
+        if round % 2 = 0 then ours ()
+        hand "C# in place" changing (fst >> inPlace.Add)
+        if round % 2 <> 0 then ours ()
+        hand "C#" reference theirs.Add
+    { Name = name; Elm = mine.ToArray(); Hand = theirs.ToArray(); Changing = inPlace.ToArray() }
 
-let run (application: SourceFile list) =
+let private showComparison found =
+    let mine = Array.map fst found.Elm
+    let other, ratio, theirBytes =
+        if Array.isEmpty found.Hand then
+            "-", "-", 0L
+        else
+            let times = Array.map fst found.Hand
+            summary (List.ofArray times), $"%.2f{median mine / median times}", snd (Array.last found.Hand)
+    let fastest, distance =
+        if Array.isEmpty found.Changing then
+            "-", "-"
+        else
+            $"%.2f{median found.Changing}", $"%.1f{median mine / median found.Changing}"
+    let compared = $"%-18s{found.Name} %-32s{summary (List.ofArray mine)} %-32s{other} %-5s{ratio}"
+    printfn $"{compared} %8s{fastest} %6s{distance} %d{snd (Array.last found.Elm)} %d{theirBytes}"
+
+let private withAssembly work =
     let home = { Package = "app"; Name = [ "Programs" ] }
     let text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Programs.elm"))
     let source: SourceFile = { Id = home; Path = "Programs.elm"; Text = text }
@@ -105,8 +107,20 @@ let run (application: SourceFile list) =
     try
         let image = assemble folder [ source ]
         let context = AssemblyLoadContext("programs", true)
-        let assembly = context.LoadFromStream(new MemoryStream(image))
-        (Activator.CreateInstance(assembly.GetType "Image") :?> DotElm.ElmImage).Start()
+        use stream = new MemoryStream(image)
+        try
+            let assembly = context.LoadFromStream(stream)
+            (Activator.CreateInstance(assembly.GetType "Image") :?> DotElm.ElmImage).Start()
+            work folder assembly
+        finally
+            context.Unload()
+    finally
+        Directory.Delete(folder, true)
+
+let steady () = withAssembly (fun _ assembly -> List.map (compare false 12 assembly) expected)
+
+let run (application: SourceFile list) =
+    withAssembly (fun folder assembly ->
         printfn
             "%-18s%-32s %-32s %-5s %8s %6s bytes"
             "milliseconds"
@@ -116,7 +130,7 @@ let run (application: SourceFile list) =
             "in place"
             "ratio"
         for name, answer in expected do
-            compare assembly name answer
+            compare true 20 assembly (name, answer) |> showComparison
         let rounds = [
             for _ in 0..5 ->
                 let watch = Stopwatch.StartNew()
@@ -128,6 +142,4 @@ let run (application: SourceFile list) =
             printfn $"%-18s{name} {summary (List.tail times)}, first time %.0f{times.Head}"
         let _, size = rounds.Head
         printfn $"\nAll 100,000 lines as one assembly of {size / 1024} KB"
-        show "to .NET" fst
-    finally
-        Directory.Delete(folder, true)
+        show "to .NET" fst)

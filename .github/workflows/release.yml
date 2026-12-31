@@ -46,16 +46,6 @@ jobs:
           global-json-file: global.json
       - name: z3
         run: scripts/restore-z3.sh
-      - name: ICU, from which .NET has its letters
-        # letters.h has those of Unicode 16, and Ubuntu's ICU is older.
-        run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/icu.tgz" \
-            https://github.com/unicode-org/icu/releases/download/release-77-1/icu4c-77_1-Ubuntu22.04-x64.tgz
-          echo "80383a0c1fdab88783d20851e7ec942236b6cca97b793b1edd156b73ef7a582d  $RUNNER_TEMP/icu.tgz" |
-            sha256sum --check
-          tar -xzf "$RUNNER_TEMP/icu.tgz" -C "$RUNNER_TEMP"
-          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/icu/usr/local/lib" >>"$GITHUB_ENV"
-          echo "CLR_ICU_VERSION_OVERRIDE=77.1" >>"$GITHUB_ENV"
       - name: Build
         run: |
           dotnet build DotElm.slnx -v q -nr:false -p:UseSharedCompilation=false -warnaserror
@@ -74,6 +64,28 @@ jobs:
           failed="${failed//'%'/'%25'}"
           [ "$code" = 0 ] || echo "::error title=Tests that failed::${failed//$'\n'/'%0A'}"
           exit "$code"
+
+  speed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The very SDK of global.json
+        run: |
+          sed -i 's/"rollForward": "latestFeature"/"rollForward": "disable"/' global.json
+          grep -q '"rollForward": "disable"' global.json
+          echo "DOTNET_INSTALL_DIR=$RUNNER_TEMP/dotnet" >>"$GITHUB_ENV"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Build
+        run: dotnet build tests/DotElm.Speed -c Release -v q -nr:false -p:UseSharedCompilation=false -warnaserror
+      - name: Speed limits
+        env:
+          DOTNET_TieredCompilation: '0'
+        run: |
+          set -o pipefail
+          dotnet tests/DotElm.Speed/bin/Release/net10.0/DotElm.Speed.dll steady | tee -a "$GITHUB_STEP_SUMMARY"
 
   packages:
     strategy:
@@ -272,7 +284,7 @@ jobs:
 
   publish:
     if: github.ref_type == 'tag'
-    needs: [tests, same]
+    needs: [tests, speed, same]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

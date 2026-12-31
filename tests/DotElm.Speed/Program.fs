@@ -336,10 +336,12 @@ let private run (arguments: string array) =
 let main arguments =
     // Not `exit`, which would leave the compiler that was started here running.
     try
-        if arguments = [| "memory" |] then
+        match arguments with
+        | [| "steady" |] -> Steady.run own
+        | [| "steady-server"; file |] -> Steady.serve file
+        | [| "memory" |] ->
             Memory.run own noneProject [ for name, text in Workload.application -> $"src/{name}.elm", text ]
-        else
-            run arguments
+        | _ -> run arguments
     with Failed message ->
         eprintfn "%s" message
         1

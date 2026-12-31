@@ -12,8 +12,9 @@
     <Compile Include="Folder.fs" />
     <Compile Include="Opened.fs" />
     <Compile Include="Memory.fs" />
+    <Compile Include="Steady.fs" />
     <Compile Include="Program.fs" />
-    <Content Include="Programs.elm" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Programs.elm;Steady.elm" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/DotElm.Cli/DotElm.Cli.fsproj" />
     <ProjectReference Include="../../src/DotElm.Core/DotElm.Core.csproj" />
     <ProjectReference Include="Reference/Reference.csproj" />

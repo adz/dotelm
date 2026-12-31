@@ -5,8 +5,8 @@ using System.Text;
 namespace DotElm.Core;
 
 /// <summary>
-/// Unicode's full casing of strings, where one character can become several. .NET only has the simple one, and what that
-/// knows depends on the language data of the computer.
+/// Unicode's full casing of strings, where one character can become several. .NET only has the simple one, and its
+/// answers depend on the language data of the computer.
 /// </summary>
 static class Casing
 {
