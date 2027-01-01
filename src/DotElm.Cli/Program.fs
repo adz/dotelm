@@ -490,7 +490,8 @@ let private effects (options: Options) =
             for effect in found do
                 let text (name: string) = effect[name].ToString()
                 if text "kind" = "pure" then
-                    Say.line $"""pure: {text "function"} calls {text "name"} at {text "path"}:{text "line"}"""
+                    let calls = if text "name" = text "function" then "" else $""" calls {text "name"}"""
+                    Say.line $"""pure: {text "function"}{calls} at {text "path"}:{text "line"}"""
                 else
                     let kind = if text "kind" = "service" then "service " else ""
                     let site = $"""{text "path"}:{text "line"}"""

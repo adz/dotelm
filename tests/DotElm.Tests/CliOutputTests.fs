@@ -156,6 +156,8 @@ answer =
         Assert.True((code = 0), errors)
         Assert.Contains("\"kind\":\"pure\"", effects)
         Assert.Contains("Spec.larger", effects)
+        // dotelm's own packages say pure too, but this program has nothing of them.
+        Assert.DoesNotContain("Terminal", effects)
         Assert.Contains("Spec.unused", effects))
 
 /// The types of a library, and the .NET code that says what they are.
@@ -282,6 +284,17 @@ later one other =
             loaded.Start()
             Assert.Equal("True", loaded.Show("Main", "answer"))
             loaded.Context.Unload()))
+
+[<Fact>]
+let ``effects lists what a foreign module says is pure`` () =
+    foreignLibrary
+        ("foreign module Spec exposing (later, total)\n\nimport Task exposing (Task)\n\n"
+         + "total : Int -> Int\ntotal =\n    pure\n\nlater : Task x Int\n")
+        (fun folder ->
+            let code, effects, errors = invoke [ "effects"; "--project"; folder ]
+            Assert.True((code = 0), errors)
+            Assert.Contains("pure: Spec.total at src/Spec.elm:7", effects)
+            Assert.DoesNotContain("pure: Spec.later", effects))
 
 let private buildErrors folder =
     let out = Path.Combine(folder, "Spec.dll")

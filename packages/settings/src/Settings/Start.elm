@@ -25,27 +25,45 @@ type Values
 {-| Reads the settings with these names and kinds, such as `stopPort : Int`, and runs what is made from them.
 -}
 program : List String -> (Values -> program) -> Program
+program =
+    pure
 
 
 int : String -> Values -> Int
+int =
+    pure
 
 
 float : String -> Values -> Float
+float =
+    pure
 
 
 bool : String -> Values -> Bool
+bool =
+    pure
 
 
 string : String -> Values -> String
+string =
+    pure
 
 
 maybeInt : String -> Values -> Maybe Int
+maybeInt =
+    pure
 
 
 maybeFloat : String -> Values -> Maybe Float
+maybeFloat =
+    pure
 
 
 maybeBool : String -> Values -> Maybe Bool
+maybeBool =
+    pure
 
 
 maybeString : String -> Values -> Maybe String
+maybeString =
+    pure

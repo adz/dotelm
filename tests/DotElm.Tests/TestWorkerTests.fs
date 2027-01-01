@@ -22,12 +22,19 @@ let private writeForeign (library: string) =
         Path.Combine(library, "src/Verification.elm"),
         """foreign module Verification exposing (..)
 crash : () -> Bool
+crash = pure
 die : () -> Bool
+die = pure
 hang : () -> Bool
+hang = pure
 flood : () -> Bool
+flood = pure
 memory : () -> Bool
+memory = pure
 environment : () -> Bool
+environment = pure
 children : String -> Bool
+children = pure
     """
     )
 

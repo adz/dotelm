@@ -317,7 +317,7 @@ let ``the names for the rules have a layout`` () =
 
 [<Fact>]
 let ``a foreign module has the same layout as others`` () =
-    laidOut [ "foreign module M exposing (T,f)"; "type T"; "f:T->Int"; "{-| g -}"; "g : Int" ] [
+    laidOut [ "foreign module M exposing (T,f)"; "type T"; "f:T->Int"; "{-| g -}"; "g : Int"; "g=pure" ] [
         "foreign module M exposing (T, f)"
         ""
         ""
@@ -330,6 +330,8 @@ let ``a foreign module has the same layout as others`` () =
         "{-| g"
         "-}"
         "g : Int"
+        "g ="
+        "    pure"
     ]
 
 [<Fact>]

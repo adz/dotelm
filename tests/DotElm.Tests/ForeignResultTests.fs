@@ -13,7 +13,11 @@ let private reportOf text =
             """
 
 details : Int -> Maybe ( ( Int, Bool ), ( List String, String, Meter ) )
+details =
+    pure
 numbers : Int -> List Int
+numbers =
+    pure
 """
         let addDeclarations (text: string) =
             text.Replace("slowly, refuse)", "slowly, refuse, details, numbers)") + declarations

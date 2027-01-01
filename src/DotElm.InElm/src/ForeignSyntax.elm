@@ -1,8 +1,20 @@
-module ForeignSyntax exposing (Binding, bindings, importText, isPrivate, lineText, privateName, replace, reportProblems)
+module ForeignSyntax exposing
+    ( Binding
+    , afterClaim
+    , bindings
+    , claims
+    , importText
+    , isPrivate
+    , lineText
+    , privateName
+    , replace
+    , reportProblems
+    )
 
 {-| Source spelling shared by formatting and its check that nothing changed.
 -}
 
+import Dict exposing (Dict)
 import Reports exposing (Reports, advise, report)
 import Set
 import Syntax exposing (..)
@@ -36,6 +48,57 @@ bindings declarations =
 
         [] ->
             []
+
+
+{-| The functions of a foreign module that say `pure`, each with the place of that word. It stands alone in a definition
+right below the signature.
+-}
+claims : List (Located Declaration) -> Dict String Range
+claims declarations =
+    case declarations of
+        (At _ (TypeAnnotation name _)) :: next :: rest ->
+            case claimOf name next of
+                Just range ->
+                    Dict.insert (textOf name) range (claims rest)
+
+                Nothing ->
+                    claims (next :: rest)
+
+        _ :: rest ->
+            claims rest
+
+        [] ->
+            Dict.empty
+
+
+{-| What follows a signature in a foreign module, without the definition that only says `pure`.
+-}
+afterClaim : Name -> List (Located Declaration) -> List (Located Declaration)
+afterClaim name declarations =
+    case declarations of
+        next :: rest ->
+            if claimOf name next == Nothing then
+                declarations
+
+            else
+                rest
+
+        [] ->
+            []
+
+
+claimOf : Name -> Located Declaration -> Maybe Range
+claimOf name (At _ declaration) =
+    case declaration of
+        ValueDeclaration (Named defined []) (At range (Reference (At _ [ "pure" ]))) ->
+            if textOf defined == textOf name then
+                Just range
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
 
 
 textOf : Name -> String

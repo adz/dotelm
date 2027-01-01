@@ -9,18 +9,28 @@ type Value
 
 
 int : Int -> Value
+int =
+    pure
 
 
 text : String -> Value
+text =
+    pure
 
 
 null : Value
+null =
+    pure
 
 
 asInt : Value -> Maybe Int
+asInt =
+    pure
 
 
 asText : Value -> Maybe String
+asText =
+    pure
 
 
 {-| The rows of a query. SQLite's own message becomes the error.

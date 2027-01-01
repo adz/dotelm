@@ -11,7 +11,18 @@ import ForeignCases exposing (Handed)
 import ForeignSyntax
 import Parsing
 import Project
-import Syntax exposing (DotnetKind(..), ForeignImport(..), ForeignLine(..), Located(..), Range(..))
+import Set exposing (Set)
+import Syntax
+    exposing
+        ( DotnetKind(..)
+        , ForeignImport(..)
+        , ForeignLine(..)
+        , Header(..)
+        , Import(..)
+        , Located(..)
+        , ModuleKind(..)
+        , Range(..)
+        )
 import TypeText
 
 
@@ -176,20 +187,52 @@ kind body =
             nodes "?" "" []
 
 
+{-| Each function that says `pure` in the modules that the project's own ones lead to.
+-}
 claims : Catalog -> Bool -> List Project.Written -> List String
 claims catalog isLibrary files =
     let
+        written =
+            List.map ownSource files
+
         libraries =
             Dict.values catalog.packages |> List.concatMap (.sources >> Dict.values)
 
+        add source =
+            Dict.update source.home.name (Maybe.withDefault [] >> (++) (importedBy source) >> Just)
+
+        reached =
+            reachedFrom (List.foldl add Dict.empty libraries) (List.concatMap importedBy written) Set.empty
+
         own =
             if isLibrary then
-                List.map ownSource files
+                List.concatMap claimsIn written
 
             else
                 []
     in
-    List.concatMap claimsIn own ++ List.concatMap claimsIn libraries
+    own ++ (libraries |> List.filter (\{ home } -> Set.member home.name reached) |> List.concatMap claimsIn)
+
+
+importedBy : Source fields -> List (List String)
+importedBy { tree } =
+    List.map (\(At _ (Import (At _ name) _ _)) -> name) tree.imports
+
+
+reachedFrom : Dict (List String) (List (List String)) -> List (List String) -> Set (List String) -> Set (List String)
+reachedFrom imports left found =
+    case left of
+        name :: rest ->
+            if Set.member name found then
+                reachedFrom imports rest found
+
+            else
+                reachedFrom imports
+                    ((Dict.get name imports |> Maybe.withDefault []) ++ rest)
+                    (Set.insert name found)
+
+        [] ->
+            found
 
 
 ownSource : Project.Written -> Source {}
@@ -200,29 +243,41 @@ ownSource { name, path, text } =
 claimsIn : Source fields -> List String
 claimsIn source =
     let
+        claim name target line =
+            let
+                function =
+                    String.join "." (source.home.name ++ [ name ])
+            in
+            encodeFields
+                [ ( "kind", encodeString "pure" )
+                , ( "name", encodeString (Maybe.withDefault function target) )
+                , ( "function", encodeString function )
+                , ( "owner", encodeString function )
+                , ( "path", encodeString source.path )
+                , ( "line", String.fromInt line )
+                ]
+
+        byHand =
+            case source.tree.header of
+                Just (At _ (Header Foreign _ _)) ->
+                    ForeignSyntax.claims source.tree.declarations
+                        |> Dict.toList
+                        |> List.map (\( name, Range _ line _ _ _ _ ) -> claim name Nothing line)
+
+                _ ->
+                    []
+
         one { name, lines } =
             if isPure lines then
                 member source.tree lines
-                    |> Maybe.map
-                        (\target ->
-                            let
-                                (At _ shown) =
-                                    name
-
-                                function =
-                                    String.join "." (source.home.name ++ [ shown ])
-                            in
-                            encodeFields
-                                [ ( "kind", encodeString "pure" )
-                                , ( "name", encodeString target.member )
-                                , ( "function", encodeString function )
-                                , ( "owner", encodeString function )
-                                , ( "path", encodeString source.path )
-                                , ( "line", String.fromInt target.line )
-                                ]
-                        )
+                    |> Maybe.map (\target -> claim (nameOf name) (Just target.member) target.line)
 
             else
                 Nothing
     in
-    ForeignSyntax.bindings source.tree.declarations |> List.filterMap one
+    byHand ++ (ForeignSyntax.bindings source.tree.declarations |> List.filterMap one)
+
+
+nameOf : Syntax.Name -> String
+nameOf (At _ name) =
+    name

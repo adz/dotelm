@@ -795,6 +795,9 @@ let private names call =
 let private header (source: string) =
     $"Written by `dotelm bind` from {source}. Change the list and run it again instead of editing this file."
 
+/// What gives no `Task` says that it is pure, below its signature.
+let private claimOf (name: string) = $"{name} =\n    pure\n"
+
 /// The foreign module, with what was left out and why in its documentation.
 let private unformatted source (request: Request) (bound: Bound) =
     let exposed =
@@ -816,7 +819,8 @@ let private unformatted source (request: Request) (bound: Bound) =
     let functions =
         bound.Calls
         |> List.map (fun call ->
-            $"{{-| {described call.Wanted.Method}{names call} -}}\n{call.Wanted.Elm} : {signature call}\n")
+            let claim = if call.Wanted.Pure then claimOf call.Wanted.Elm else ""
+            $"{{-| {described call.Wanted.Method}{names call} -}}\n{call.Wanted.Elm} : {signature call}\n{claim}")
     String.concat "" [
         $"""foreign module {request.Module} exposing
     ( {String.Join("\n    , ", exposed)}
@@ -835,7 +839,8 @@ type Failure
 
 """
         String.concat "" types
-        "failureName : Failure -> String\nfailureCode : Failure -> Int\nfailureMessage : Failure -> String\n\n\n"
+        for name, answer in [ "failureName", "String"; "failureCode", "Int"; "failureMessage", "String" ] do
+            $"{name} : Failure -> {answer}\n{claimOf name}\n\n"
         String.concat "\n\n" functions
     ]
 

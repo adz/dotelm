@@ -150,7 +150,8 @@ port-declaration ::= "port" <lower-name> ":" type-expression
 
 value-declaration ::= <lower-name> ":" type-expression
                     | <lower-name> pattern-atom+ "=" definition-body
-                    | <lower-name> "=" (ensures-body | foreign-body)
+                    | <lower-name> "=" (ensures-body | foreign-body | pure-claim)
+pure-claim ::= "pure"
 foreign-body ::= ("pure" @foreign-below)? platform-binding (@foreign-below platform-binding)*
 platform-binding ::= "dotnet" @same-line ("new" @same-line qualified-upper-name | foreign-member)
                    | "native" @same-line foreign-member
@@ -330,7 +331,9 @@ and `in` may stand in the column itself. A `do-expression` is no
 L10 (foreign bindings). A `foreign-body` counts only as the complete body of a top-level definition in a library.
 `@foreign-below` starts a new, indented line; `@same-line` stays on the previous token's line. `pure` stands before the
 platform bindings. Outside this form `dotnet`, `native` and `pure` are ordinary names, including in applications.
-Foreign imports have their own aliases and do not import any Elm names.
+Foreign imports have their own aliases and do not import any Elm names. A `pure-claim` stands only in a foreign module,
+right below the signature of a function that gives no `Task`, `Cmd` or `Sub`, and has to stand there. Elsewhere the same
+text is an ordinary definition with the value `pure`.
 
 ## Operator precedence and associativity
 
@@ -376,6 +379,7 @@ type inference or interface checking:
 | `effect`, `port` or `foreign` module in an ordinary application | R010 |
 | A `port` outside a port module, or with an unsupported shape or payload | R011 |
 | A value definition or a constructor in a foreign module, or a record inside an argument there | R016 |
+| A function in a foreign module with neither a `Task`, `Cmd` or `Sub` nor `pure`, or with both | R016 |
 | An annotation not immediately before its matching definition, or a foreign binding without its annotation | R007 |
 | A .NET import outside a library | R010 |
 | A `native` binding or import, or more than one `dotnet` binding in a body | R016 |

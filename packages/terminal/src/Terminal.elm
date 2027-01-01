@@ -13,6 +13,8 @@ type Command
 its message to standard error and exits with 1. A closed output pipe exits quietly.
 -}
 command : Task String Int -> Command
+command =
+    pure
 
 
 {-| Arguments after the executable name, unchanged.

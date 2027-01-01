@@ -18,3 +18,5 @@ serve :
 
 
 toString : Html Never -> String
+toString =
+    pure

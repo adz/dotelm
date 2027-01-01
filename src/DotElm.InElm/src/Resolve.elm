@@ -408,6 +408,14 @@ declaredNames context ((At _ (Header _ (At range _) _)) as header) declarations 
                     else
                         now
 
+                -- Any other definition has been told as a mistake.
+                ValueDeclaration (Syntax.Named name []) _ ->
+                    if isForeign header then
+                        now |> global name ValueKey
+
+                    else
+                        now
+
                 InfixDeclaration _ _ name _ ->
                     now |> global name OperatorKey
 

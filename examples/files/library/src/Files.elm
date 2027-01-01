@@ -54,32 +54,46 @@ type Names
 
 
 failureName : Failure -> String
+failureName =
+    pure
 
 
 failureCode : Failure -> Int
+failureCode =
+    pure
 
 
 failureMessage : Failure -> String
+failureMessage =
+    pure
 
 
 {-| System.IO.Path.Combine(System.String, System.String)
 -}
 combine : String -> String -> Result Failure String
+combine =
+    pure
 
 
 {-| System.IO.Path.GetExtension(System.String)
 -}
 extension : Maybe String -> Result Failure (Maybe String)
+extension =
+    pure
 
 
 {-| Example.Files.DecimalInteger.Parse(System.String)
 -}
 toInt : String -> Result Failure Int
+toInt =
+    pure
 
 
 {-| System.Math.Max(System.Int64, System.Int64)
 -}
 larger : Int -> Int -> Int
+larger =
+    pure
 
 
 {-| System.IO.File.ReadAllTextAsync(System.String, System.Threading.CancellationToken)
@@ -105,6 +119,8 @@ files : String -> Task Failure (List String)
 {-| System.String.Join(System.String, System.Collections.Generic.IEnumerable<System.String>)
 -}
 join : Maybe String -> List (Maybe String) -> Result Failure String
+join =
+    pure
 
 
 {-| System.IO.File.GetAttributes(System.String)
@@ -132,12 +148,16 @@ same : Maybe String -> Maybe String -> String -> Task Failure Bool
 {-| System.Linq.Enumerable.Distinct<System.String>(System.Collections.Generic.IEnumerable<System.String>)
 -}
 distinct : List (Maybe String) -> Result Failure (List String)
+distinct =
+    pure
 
 
 {-| System.Linq.Enumerable.ToDictionary<System.String, System.Int32>(
   System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<System.String, System.Int32>>)
 -}
 merged : List ( String, Int ) -> Result Failure (List ( String, Int ))
+merged =
+    pure
 
 
 {-| System.Collections.Generic.CollectionExtensions.GetValueOrDefault<System.String, System.Int64>(
@@ -145,6 +165,8 @@ merged : List ( String, Int ) -> Result Failure (List ( String, Int ))
    System.String)
 -}
 lookUp : List ( String, Int ) -> String -> Result Failure Int
+lookUp =
+    pure
 
 
 {-| System.Collections.Generic.Stack<System.String>..ctor(System.Collections.Generic.IEnumerable<System.String>)

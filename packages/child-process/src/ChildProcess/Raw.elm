@@ -47,3 +47,5 @@ whileRunning :
 {-| What is no UTF-8 becomes the replacement character.
 -}
 textOf : Bytes -> String
+textOf =
+    pure

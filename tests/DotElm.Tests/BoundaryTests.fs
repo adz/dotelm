@@ -23,10 +23,16 @@ import Task exposing (Task)
 type Meter
 
 meter : Int -> Meter
+meter =
+    pure
 read : Meter -> Task x Int
 note : String -> Task x ()
 area : { width : Int, height : Int } -> Int
+area =
+    pure
 apply : (a -> b) -> a -> b
+apply =
+    pure
 slowly : a -> Task x a
 refuse : x -> Task x a
 """
@@ -36,9 +42,13 @@ let private cycle =
 type Cycle state
 
 controller : { initial : state, step : Float -> state -> state, period : Float, show : state -> String } -> Cycle state
+controller =
+    pure
 """
 let private wrong =
-    "foreign module Wrong exposing (number, missing, limited, placed)\n\nnumber : Int -> Int\n\nlimited : a -> a\n\nplaced : Int -> Int\n\nmissing : Int -> Int\n"
+    "foreign module Wrong exposing (number, missing, limited, placed)\n\n"
+    + "number : Int -> Int\nnumber =\n    pure\n\nlimited : a -> a\nlimited =\n    pure\n\n"
+    + "placed : Int -> Int\nplaced =\n    pure\n\nmissing : Int -> Int\nmissing =\n    pure\n"
 let internal library =
     Map.ofList [ "elm.json", manifest; "src/Things.elm", things; "src/Cycle.elm", cycle; "src/Wrong.elm", wrong ]
 
@@ -117,17 +127,45 @@ let ``a foreign module has types and signatures only`` () =
                 (library.Add("src/Wrong.elm", "foreign module Wrong exposing (..)\n" + text))
                 "module Main exposing (..)\nimport Wrong\nx = 1\n"
         )
-    says [] "type Handle a\ntype alias Pair = ( Int, Int )\nopen : Pair -> Handle a\n"
+    says [] "type Handle a\ntype alias Pair = ( Int, Int )\nopen : Pair -> Handle a\nopen = pure\n"
     says
-        [ "things/src/Wrong.elm:3:1 R016 type or signature without a definition / definition" ]
-        "f : Int -> Int\nf x = x\n"
+        [ "things/src/Wrong.elm:4:1 R016 type or signature without a definition / definition" ]
+        "f : Int -> Int\nf = pure\nf x = x\n"
     says
         [ "things/src/Wrong.elm:2:15 R016 type or signature without a definition / constructor 'Closed'" ]
         "type Handle = Closed | Open Int\n"
-    says [ "things/src/Wrong.elm:2:5 R016 type with a .NET form / { x : Int }" ] "f : List { x : Int } -> Int\n"
-    says [ "things/src/Wrong.elm:2:5 R016 type with a .NET form / { x : Int }" ] "f : Int -> { x : Int }\n"
-    says [ "things/src/Wrong.elm:3:1 R004 unique top-level name / duplicate 'f'" ] "f : Int\nf : Int\n"
+    says
+        [ "things/src/Wrong.elm:2:5 R016 type with a .NET form / { x : Int }" ]
+        "f : List { x : Int } -> Int\nf = pure\n"
+    says [ "things/src/Wrong.elm:2:5 R016 type with a .NET form / { x : Int }" ] "f : Int -> { x : Int }\nf = pure\n"
+    says
+        [ "things/src/Wrong.elm:4:1 R004 unique top-level name / duplicate 'f'" ]
+        "f : Int\nf = pure\nf : Int\nf = pure\n"
     says [ "things/src/Wrong.elm:2:5 R001 type in scope / unknown type 'Thing'" ] "f : Thing\n"
+
+/// Elm calls it wherever it likes, so the claim has to be there to be seen and checked.
+[<Fact>]
+let ``a function of a foreign module gives a Task or says that it is pure`` () =
+    let told text =
+        problems
+            (library.Add("src/Wrong.elm", "foreign module Wrong exposing (..)\nimport Task exposing (Task)\n" + text))
+            "module Main exposing (..)\nimport Wrong\nx = 1\n"
+    Assert.Empty(told "f : Int -> Int\nf =\n    pure\ng : Int -> Task x Int\nh : Int -> Cmd a\ni : Sub a\n")
+    let neither = "R016 a Task, or pure below the signature / 'f' with neither"
+    for answer in [ "Int"; "Int -> Int"; "Int -> a"; "Int -> Maybe (Task x a)"; "(Int -> Task x a) -> Int" ] do
+        Assert.Equal<string list>([ $"things/src/Wrong.elm:3:1 {neither}" ], told $"f : {answer}\n")
+    Assert.Equal<string list>(
+        [ "things/src/Wrong.elm:4:5 R016 only a signature, as this function describes work / pure" ],
+        told "f : Int -> Task x Int\nf = pure\n"
+    )
+    // The claim belongs to the signature right above it.
+    Assert.Equal<string list>(
+        [
+            $"things/src/Wrong.elm:3:1 {neither}"
+            "things/src/Wrong.elm:5:1 R016 type or signature without a definition / definition"
+        ],
+        told "f : Int\ng : Task x Int\nf = pure\n"
+    )
 
 [<Fact>]
 let ``an application cannot have one, and can still use the word`` () =

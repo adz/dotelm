@@ -235,6 +235,27 @@ A foreign module has only these (R016):
 - aliases
 - types without constructors
 - signatures without definitions
+- a definition with only `pure`, right below the signature of a function that gives no `Task`
+
+```elm
+foreign module Money exposing (Money, add, load)
+
+import Task exposing (Task)
+
+
+type Money
+
+
+add : Money -> Money -> Money
+add =
+    pure
+
+
+load : String -> Task String Money
+```
+
+A function that gives no `Task`, `Cmd` or `Sub` has to say `pure`. Elm calls it where it evaluates it, or not at all, so
+it may do nothing to the world. `dotelm effects` lists what says so.
 
 Only a library may have one (R010). Put Elm code that belongs to it in an ordinary module of the same library, which is
 usually the one to expose.
@@ -261,8 +282,8 @@ type Clocks =
 When a program is made, every foreign function it can reach is compared with its method. A missing method, or one with
 another type, is an error that shows both types.
 
-Elm calls a function without a `Task` where it evaluates it, or not at all, so it may do nothing to the world. When
-`dotelm` builds the .NET project of a library, it reads the compiled code of each hand-written method:
+When `dotelm` builds the .NET project of a library, it reads the compiled code of each hand-written method, and so
+checks what says `pure`:
 
 | It finds | Then |
 | --- | --- |

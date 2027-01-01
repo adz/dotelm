@@ -52,8 +52,16 @@ dotted parts =
 
 headerAndPorts : Context -> Declared -> Located Header -> List (Located Declaration) -> Statics -> Statics
 headerAndPorts context declared (At range (Header kind _ _)) declarations ( statics, reports ) =
+    let
+        claims =
+            if kind == Foreign then
+                ForeignSyntax.claims declarations
+
+            else
+                Dict.empty
+    in
     declarations
-        |> List.foldl (external context declared kind) ( statics, reports |> reportKind context kind range )
+        |> List.foldl (external context declared kind claims) ( statics, reports |> reportKind context kind range )
 
 
 reportKind : Context -> ModuleKind -> Range -> Reports -> Reports
@@ -84,8 +92,8 @@ reportKind context kind range reports =
             reports
 
 
-external : Context -> Declared -> ModuleKind -> Located Declaration -> Statics -> Statics
-external context declared kind (At range declaration) (( statics, reports ) as before) =
+external : Context -> Declared -> ModuleKind -> Dict String Range -> Located Declaration -> Statics -> Statics
+external context declared kind claims (At range declaration) (( statics, reports ) as before) =
     case ( declaration, kind ) of
         ( TypeAnnotation ((At _ text) as name) written, Foreign ) ->
             let
@@ -93,7 +101,7 @@ external context declared kind (At range declaration) (( statics, reports ) as b
                     reports |> ResolveTypes.annotation declared written
 
                 ( problems, last ) =
-                    next |> foreignProblems written made
+                    next |> claimProblems context name (Dict.get text claims) made |> foreignProblems written made
             in
             ( statics, last )
                 |> add context
@@ -171,6 +179,45 @@ add context (At range text) view scheme problems ( statics, reports ) =
       else
         reports
     )
+
+
+{-| A function that describes no work is called wherever Elm likes, so its author has to say that it does nothing else.
+-}
+claimProblems : Context -> Name -> Maybe Range -> ResolveTypes.Annotation -> Reports -> Reports
+claimProblems context (At range text) claim made reports =
+    -- Outside a library the whole module is a mistake, which has been told.
+    case ( List.isEmpty made.problems && context.allowForeign, claim, describesWork made.scheme.body ) of
+        ( True, Nothing, False ) ->
+            reports
+                |> tell "R016" range "a Task, or pure below the signature" ("'" ++ text ++ "' with neither")
+                |> Reports.advise
+                    ("If this function has no effects, write two lines below its signature: '"
+                        ++ text
+                        ++ " =' and, indented, 'pure'. Otherwise let it give a Task."
+                    )
+
+        ( True, Just place, True ) ->
+            reports
+                |> tell "R016" place "only a signature, as this function describes work" "pure"
+                |> Reports.advise "Remove the definition. What the work does when it runs may have effects."
+
+        _ ->
+            reports
+
+
+{-| The types of Platform describe what happens outside the program, when it is run.
+-}
+describesWork : Type -> Bool
+describesWork kind =
+    case kind of
+        Function _ result ->
+            describesWork result
+
+        Named { home } _ ->
+            List.head home.name == Just "Platform"
+
+        _ ->
+            False
 
 
 foreignProblems : Located TypeSyntax -> ResolveTypes.Annotation -> Reports -> ( List String, Reports )

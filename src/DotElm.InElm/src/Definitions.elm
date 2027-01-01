@@ -19,6 +19,7 @@ import Checked
         )
 import Context exposing (Context, damaged)
 import Dict exposing (Dict)
+import ForeignSyntax
 import Graph
 import Imports exposing (Imported)
 import Lookup exposing (Answer(..))
@@ -1600,7 +1601,7 @@ open env isGlobal declarations opening =
 
         (At _ (TypeAnnotation name kind)) :: rest ->
             if isGlobal && env.isForeign then
-                opening |> open env isGlobal rest
+                opening |> open env isGlobal (ForeignSyntax.afterClaim name rest)
 
             else
                 openAnnotated env isGlobal name kind rest opening

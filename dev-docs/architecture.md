@@ -88,6 +88,8 @@ foreign module Decimal exposing (Decimal, add)
 type Decimal
 
 add : Decimal -> Decimal -> Decimal
+add =
+    pure
 ```
 
 An attribute on a .NET method says which signature it implements, and the compiler compares the two when it makes a program. Elm is

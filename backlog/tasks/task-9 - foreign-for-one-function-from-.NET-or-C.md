@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - Duo
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2026-12-31T14:13:41Z'
+updated_date: '2027-01-01T13:16:08Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T12:24:25.914Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2026-12-31T14:13:41.178Z'
+  content: '2027-01-01T13:16:08.628Z'
 labels:
   - language
   - native
@@ -30,6 +30,8 @@ workflow_history:
     status: In Progress
   - at: '2026-12-31T13:58:38Z'
     checked: {ac: [2, 3, 5]}
+  - at: '2027-01-01T13:16:08Z'
+    checked: {ac: [4]}
 ---
 
 ## Description
@@ -73,7 +75,7 @@ exists =
 - [x] #1 The owner has agreed to the design
 - [x] #2 One .NET function is called through foreign
 - [x] #3 The compiler checks the declared type against the type .NET has
-- [ ] #4 A foreign function that gives no Task is an error, unless its declaration says pure
+- [x] #4 A foreign function that gives no Task is an error, unless its declaration says pure
 - [x] #5 dotelm effects lists every function that says pure
 <!-- AC:END -->
 
@@ -92,11 +94,12 @@ The .NET part is on main since 31 Dec: `dotnet`, `dotnet new`, `import dotnet â€
 
 A `dotnet` line can also name a function of Axial. Its `Flow` becomes a `Task` that can be stopped. The error is a custom type of the same module with the cases of the F# union: Elm hands the cases to the made C# as functions, and dotelm compares them when it builds, so nothing is looked up at run time. The environment is a service of the host, and `dotelm/filesystem` gives its disk as `IHasFileSystem`. The first use is `examples/axial`, a library without .NET code of its own, with tests on Axial's pretend disk.
 
+A function in a `foreign module` written by hand says `pure` too (question 9): a definition with only that word, right below the signature. Without it, and without an answer that describes work (`Task`, `Cmd` or `Sub`), it is an error, and so is `pure` on one that describes work. `dotelm bind` writes the claims, and `dotelm effects` lists them for the modules that a program has.
+
 Left to do:
 
-1. The word `pure` in a `foreign module` written by hand (question 9). Until then criterion 4 holds for `dotnet` lines only.
-2. A place for the reason when the check cannot tell whether a function is pure (question 10).
-3. `native` for C comes later. Today it says that it is not built yet.
+1. A place for the reason when the check cannot tell whether a function is pure (question 10).
+2. `native` for C comes later. Today it says that it is not built yet.
 <!-- SECTION:NOTES:END -->
 
 ## Questions & answers
@@ -307,6 +310,10 @@ Asked 2026-12-31T12:51:16Z
 >
 > load : String -> Task String Money
 > ```
+
+Answered 2027-01-01T13:16:08Z
+
+> Yes, require it
 
 ### Q10
 

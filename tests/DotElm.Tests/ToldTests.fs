@@ -83,7 +83,7 @@ let ``the settings of a project count`` () =
     ]
     Assert.NotEmpty(same files)
     Assert.Empty(same (("dotelm.json", "{ \"repeatedImports\": \"warn\" }") :: files))
-    let foreign = [ "src/Out.elm", "foreign module Out exposing (..)\n\nx : Int\n" ]
+    let foreign = [ "src/Out.elm", "foreign module Out exposing (..)\n\nx : Int\nx = pure\n" ]
     let library =
         "elm.json", """{ "type": "package", "name": "a/b", "version": "1.0.0", "exposed-modules": [ "Out" ] }"""
     Assert.NotEqual<string list>(same foreign, same (library :: foreign))

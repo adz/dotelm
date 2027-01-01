@@ -14,6 +14,7 @@ let private files =
             "read : String -> Task String String"
             "write : String -> String -> Task String ()"
             "label : String -> String"
+            "label = pure"
         ]
     )
 

@@ -485,7 +485,7 @@ let ``no .NET type of a generated module is in what a library exposes`` () =
 
 [<Fact>]
 let ``the effects a program can reach are listed with a place that uses them, and no others`` () =
-    let effects text =
+    let listed text =
         withExposingFiles (fun libraryOwn ->
             let mainSource = source "Main" text
             match
@@ -499,16 +499,16 @@ let ``the effects a program can reach are listed with a place that uses them, an
             with
             | Error problem -> failwith problem
             | Ok(Error _) -> failwith "The program has errors."
-            | Ok(Ok(answer, _)) ->
-                let found = (JsonNode.Parse answer).AsArray()
-                [
-                    for item in found ->
-                        item["name"].GetValue<string>(),
-                        item["kind"].GetValue<string>() = "service",
-                        item["function"].GetValue<string>(),
-                        item["owner"].GetValue<string>(),
-                        item["line"].GetValue<int>()
-                ])
+            | Ok(Ok(answer, _)) -> List.ofSeq ((JsonNode.Parse answer).AsArray()))
+    let isClaim (item: JsonNode) = item["kind"].GetValue<string>() = "pure"
+    let effects text = [
+        for item in listed text |> List.filter (isClaim >> not) ->
+            item["name"].GetValue<string>(),
+            item["kind"].GetValue<string>() = "service",
+            item["function"].GetValue<string>(),
+            item["owner"].GetValue<string>(),
+            item["line"].GetValue<int>()
+    ]
     let header = "module Main exposing (main)\n\nimport Files\nimport Task\nimport Time\n\n\n"
     let unused = "\n\n\nunused =\n    Files.variable \"HOME\"\n"
     let main =
@@ -525,6 +525,12 @@ let ``the effects a program can reach are listed with a place that uses them, an
         [ "IClock", true ],
         timed |> List.map (fun (name, isService, _, _, _) -> name, isService)
     )
+    // What the library says is pure is no effect, and is listed as what it is.
+    let claimed = [
+        for item in listed (header + main + unused) |> List.filter isClaim -> item["function"].GetValue<string>()
+    ]
+    Assert.Contains("Files.larger", claimed)
+    Assert.DoesNotContain("Files.reader", claimed)
 
 [<Fact>]
 let ``a pure method cannot be given an effect`` () =
