@@ -303,6 +303,255 @@ trueFilter limit items =
     items |> List.filter (\number -> number < limit) |> List.all (\number -> number < limit)
 """
 
+/// Promises that are broken where the function does not call itself. Taken for granted there, each would prove itself.
+let private neverCalled =
+    """module NeverCalled exposing (..)
+
+
+type Tree
+    = Leaf
+    | Node Tree Int Tree
+
+
+falseNothing : List Int -> Bool
+falseNothing values =
+    ensures False
+    case values of
+        [] ->
+            True
+
+        _ :: later ->
+            falseNothing later
+
+
+falseNumber : Int -> List Int -> Int
+falseNumber least values =
+    ensures result == least && least <= 1000
+    case values of
+        [] ->
+            least
+
+        _ :: later ->
+            falseNumber least later
+
+
+falseTree : Tree -> Bool
+falseTree tree =
+    ensures result && False
+    case tree of
+        Leaf ->
+            True
+
+        Node left _ right ->
+            falseTree left && falseTree right
+
+
+falseIf : Int -> List Int -> Bool
+falseIf number values =
+    ensures number /= 5
+    case values of
+        [] ->
+            True
+
+        first :: later ->
+            if first == 7 then
+                falseIf number later
+
+            else
+                True
+
+
+falseAnd : Int -> List Int -> Bool
+falseAnd number values =
+    ensures number /= 5
+    case values of
+        [] ->
+            True
+
+        first :: later ->
+            first == 7 && falseAnd number later
+
+
+falseOr : Int -> List Int -> Bool
+falseOr number values =
+    ensures number /= 5
+    case values of
+        [] ->
+            True
+
+        first :: later ->
+            first == 7 || falseOr number later
+
+
+falseLet : Int -> List Int -> Bool
+falseLet number values =
+    ensures number /= 5
+    case values of
+        [] ->
+            True
+
+        first :: later ->
+            let
+                others =
+                    falseLet number later
+            in
+            first == 7 || others
+
+
+falseLambda : Int -> List Int -> Bool
+falseLambda number values =
+    ensures number /= 5
+    case values of
+        [] ->
+            True
+
+        first :: later ->
+            let
+                others _ =
+                    falseLambda number later
+            in
+            first == 7 || others ()
+
+
+falseHanded : Int -> List Int -> Bool
+falseHanded number values =
+    ensures number /= 5
+    case values of
+        [] ->
+            True
+
+        _ :: later ->
+            List.all (\_ -> falseHanded number later) [ 1, 2 ]
+
+
+changed : (Bool -> Bool) -> Bool -> Bool
+changed change value =
+    change value
+
+
+falseInPlace : Int -> List Int -> Bool
+falseInPlace number values =
+    ensures number /= 5
+    case values of
+        [] ->
+            True
+
+        first :: later ->
+            changed (\isSeven -> isSeven && falseInPlace number later) (first == 7)
+
+
+falseSecond : Int -> List Int -> Bool
+falseSecond number values =
+    ensures number /= 5
+    case values of
+        _ :: _ :: later ->
+            falseSecond number later
+
+        _ ->
+            True
+
+
+falseRequired : Int -> List Int -> Bool
+falseRequired number values =
+    requires number > 3
+    ensures number /= 5
+    case values of
+        [] ->
+            True
+
+        first :: later ->
+            first == 7 || falseRequired number later
+
+
+falseMaybe : Int -> List (Maybe Int) -> Int
+falseMaybe number values =
+    ensures result >= 0 && number /= 5
+    case values of
+        (Just _) :: later ->
+            falseMaybe number later
+
+        _ ->
+            0
+
+
+falseList : Int -> List Int -> List Int
+falseList number values =
+    ensures number /= 5 || result == [ 1 ]
+    case values of
+        [] ->
+            []
+
+        first :: later ->
+            first :: falseList number later
+
+
+falseEven : Int -> List Int -> Bool
+falseEven number values =
+    ensures number /= 5
+    case values of
+        [] ->
+            True
+
+        _ :: later ->
+            falseOdd number later
+
+
+falseOdd : Int -> List Int -> Bool
+falseOdd number values =
+    ensures number /= 5
+    case values of
+        [] ->
+            False
+
+        _ :: later ->
+            falseEven number later
+
+
+falseCountdown : Int -> Int -> Bool
+falseCountdown number left =
+    requires left >= 0
+    ensures number /= 5
+    if left == 0 then
+        True
+
+    else
+        falseCountdown number (left - 1)
+
+
+trueRequired : Int -> List Int -> Bool
+trueRequired number values =
+    requires number > 5
+    ensures number /= 5 && result
+    case values of
+        [] ->
+            True
+
+        first :: later ->
+            first == 7 || trueRequired (number - 0) later
+
+
+trueTree : Int -> Tree -> Bool
+trueTree number tree =
+    ensures result || number < 3
+    case tree of
+        Leaf ->
+            True
+
+        Node left _ right ->
+            number < 2 || (trueTree number left && trueTree 3 right)
+
+
+trueSecond : Int -> List Int -> Int
+trueSecond least values =
+    ensures result >= least
+    case values of
+        _ :: second :: later ->
+            max second (trueSecond least later)
+
+        _ ->
+            least
+"""
+
 let private bad = source "Bad" code
 let private badChecks = { source "BadChecks" rules with Path = "checks/BadChecks.elm" }
 
@@ -351,6 +600,18 @@ let ``a function that is written in place is known by what it is made of`` () =
     for name in names |> List.filter (fun name -> name.StartsWith "false") do
         Assert.True(Proofs.verdict report name <> Checks.Verdict.Proved, Checks.text report)
     Assert.Equal(11, names |> List.filter (fun name -> name <> "implies") |> List.length)
+
+[<Fact>]
+let ``a promise is not taken for granted where the function does not call itself`` () =
+    let report = Proofs.run [ source "NeverCalled" neverCalled ]
+    let promises = report.Answers |> List.filter (fun answer -> answer.Property.Name.EndsWith "/ensures1")
+    Assert.Equal(20, promises.Length)
+    for promise in promises do
+        let isProved = promise.Verdict = Checks.Verdict.Proved
+        Assert.True(
+            (isProved = promise.Property.Name.StartsWith "true"),
+            promise.Property.Name + ": " + promise.Diagnostic.Found
+        )
 
 // ---- rules made at random, judged by the compiled program
 
@@ -530,6 +791,35 @@ type private Writer(seed: int) =
             let items = this.Items(depth - 1)
             $"(not (List.all {this.Test()} {items}) || List.all {this.Test()} {items})"
         | _ -> $"(xor {this.Truth(depth - 1)} {this.Truth(depth - 1)})"
+    /// Calls `name` on the rest of a list, often only after a test.
+    member this.Walk (name: string) (depth: int) : string =
+        let test () =
+            let sign = pick [ "<"; ">="; "=="; "/=" ]
+            $"""({pick [ "x"; "first" ]} {sign} ({pick numbers}))"""
+        let further () = this.Walk name (depth - 1)
+        match (if depth <= 0 then 0 else random.Next 7) with
+        | 0 -> $"""({name} {pick [ "x"; "x"; "first"; "2" ]} later)"""
+        | 1 -> $"(if {test ()} then {further ()} else {further ()})"
+        | 2 -> $"({test ()} && {further ()})"
+        | 3 -> $"({test ()} || {further ()})"
+        | 4 -> $"(let others{depth} = {further ()} in {test ()} || others{depth})"
+        | 5 -> $"(List.any (\\_ -> {further ()}) [ 1 ])"
+        | _ -> $"(not {further ()})"
+    /// What it gives for an empty list.
+    member this.Start() : string = pick [ "True"; "False"; "(x < 3)"; "(x == 7)" ]
+    /// What such a function promises, which is often wrong.
+    member this.Promise() : string =
+        let about () =
+            let sign = pick [ "<"; ">="; "=="; "/=" ]
+            $"""(x {sign} {pick [ "0"; "2"; "3"; "7" ]})"""
+        let other = pick [ "result"; "(not result)"; "(items == [])"; "(has x items)" ]
+        pick [
+            about ()
+            $"({about ()} && {other})"
+            $"({about ()} || {other})"
+            $"({about ()} || {about ()} || {other})"
+            $"(items == [] || {about ()} || {other})"
+        ]
     member this.Rule() : string =
         let truth () = this.Truth(1 + random.Next 2)
         match random.Next 6 with
@@ -538,6 +828,21 @@ type private Writer(seed: int) =
         | 2 -> $"(let same = {this.Items 2} in without x (join same items) == join (without x same) (without x items))"
         | 3 -> $"({truth ()} || not {truth ()})"
         | _ -> $"(x /= ({pick numbers}) || y /= ({pick numbers}) || {truth ()})"
+
+/// Functions that call themselves and promise something, and for each a rule that says the same of what it gives.
+let private promising seed count =
+    let writer = Writer seed
+    let made = [
+        for number in 1..count ->
+            let name = $"promising{number}"
+            let promise = writer.Promise()
+            let text =
+                $"{name} : Int -> List Int -> Bool\n{name} x items =\n    ensures {promise}\n    case items of\n"
+                + $"        [] ->\n            {writer.Start()}\n\n"
+                + $"        first :: later ->\n            {writer.Walk name 2}\n\n\n"
+            text, ($"rule{number}", $"(let result = {name} x items in {promise})")
+    ]
+    made |> List.map fst |> String.concat "", made |> List.map snd
 
 let private written seed count =
     let writer = Writer seed
@@ -593,11 +898,11 @@ let private provedOf rules =
     rules |> List.filter (fun (name, _) -> Proofs.verdict report name = Checks.Verdict.Proved)
 
 /// Those that are False or a fault for some case in the compiled program.
-let private brokenOf (rules: (string * string) list) =
+let private brokenWith (functions: string) (rules: (string * string) list) =
     let tries = [
         for name, _ in rules -> $"try_{name} : Int -> Bool\ntry_{name} number =\n    caseOf {name} number\n\n\n"
     ]
-    let text = "module Written exposing (..)\n\n\n" + writtenOut rules + samples + String.concat "" tries
+    let text = "module Written exposing (..)\n\n\n" + writtenOut rules + functions + samples + String.concat "" tries
     let program = Generated.running [ source "Written" text ]
     let holds (name: string) (number: int) =
         let rule = program.Assembly.GetType("Written").GetMethod("try_" + name)
@@ -606,6 +911,8 @@ let private brokenOf (rules: (string * string) list) =
         with :? DotElm.ElmFault ->
             false
     rules |> List.filter (fun (name, _) -> not (List.forall (holds name) [ 0..999 ]))
+
+let private brokenOf = brokenWith ""
 
 [<Theory>]
 [<InlineData(2)>]
@@ -618,3 +925,19 @@ let ``nothing is proved that the compiled program shows to be wrong`` seed =
     Assert.True(proved.Length > 10, $"only {proved.Length} proved")
     let broken = brokenOf proved |> List.map (fun (name, body) -> name + ": " + body)
     Assert.True(broken.IsEmpty, $"{broken.Length} of {proved.Length}:\n" + String.concat "\n" broken)
+
+[<Theory>]
+[<InlineData(4)>]
+[<InlineData(5)>]
+let ``no promise is proved that the compiled program breaks`` seed =
+    let functions, rules = promising seed 120
+    let broken = brokenWith functions rules |> List.map fst |> Set.ofList
+    Assert.True(broken.Count > 20)
+    let text = "module Promising exposing (..)\n\n\n" + helpers + functions
+    let report = Proofs.run [ source "Promising" text ]
+    let isProved (name: string) =
+        Proofs.verdict report (name.Replace("rule", "promising") + "/ensures1") = Checks.Verdict.Proved
+    let proved = rules |> List.filter (fst >> isProved)
+    Assert.True(proved.Length > 10, $"only {proved.Length} proved")
+    let wrong = proved |> List.filter (fun (name, _) -> broken.Contains name)
+    Assert.True(wrong.IsEmpty, $"{wrong.Length} of {proved.Length}:\n" + String.concat "\n" (List.map snd wrong))

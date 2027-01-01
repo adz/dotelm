@@ -133,6 +133,7 @@ type alias Pending =
     , ends : String
     , depth : Int
     , isSmaller : Bool
+    , smallerWhen : String
     , isOpened : Bool
     }
 
@@ -162,6 +163,7 @@ type alias State =
     , depth : Int
     , nesting : Int
     , smallerCallsOf : Maybe GlobalName
+    , openedWhen : String
     }
 
 

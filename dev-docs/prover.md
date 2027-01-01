@@ -110,6 +110,9 @@ induction are left out.
 - All questions of a round go to z3 in a few scripts, with a check after each step. Promises come first, in rounds, and
   a promise is used only after an earlier round has proved it. Then come the rules, and by induction those still open.
   What a call requires is a rule too, and so is that a `requires` never faults.
+- While a promise is proved, it is taken for granted for the calls that the function makes on a part of its argument. That
+  is said together with the tests on the way to such a call (`smallerWhen`). Without them it is also said of the rest of
+  an empty list, which is any value, and a promise that holds for nothing proves itself.
 - `Dict`, `Set` and `Array` are the trees that elm/core has for them (`World.listed`). So what comes out of
   `Dict.values` is known by the rule that was asked of `Dict.values`. Their `==` is left out: it compares the items, and
   two trees with the same items can differ.

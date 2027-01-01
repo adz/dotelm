@@ -20,6 +20,7 @@ module Proof.Opened.Values exposing
     , merge
     , negate
     , nowhere
+    , orHere
     , part
     , primitive
     , sameDescribed
@@ -408,6 +409,32 @@ nowhere work state =
                     stop.state
             in
             Err { stop | state = { afterStop | known = beforeKnown, cases = beforeCases } }
+
+
+{-| `before`, or what holds at this place: the tests on the way, and those on the way to the call that is being opened.
+-}
+orHere : String -> State -> ( String, State )
+orHere before state =
+    let
+        add condition holds ( found, current ) =
+            if holds then
+                both found condition current
+
+            else
+                let
+                    ( negated, afterNegate ) =
+                        negate condition current
+                in
+                both found negated afterNegate
+
+        -- What is known would leave out exactly what has to be said.
+        ( here, afterHere ) =
+            Dict.foldl add ( state.openedWhen, { state | known = Dict.empty } ) state.known
+
+        ( together, afterEither ) =
+            either before here afterHere
+    in
+    ( together, { afterEither | known = state.known } )
 
 
 claim : String -> State -> State

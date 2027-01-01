@@ -54,6 +54,7 @@ initialState library proved goal =
     , depth = 0
     , nesting = 0
     , smallerCallsOf = Nothing
+    , openedWhen = "true"
     }
 
 
@@ -395,8 +396,8 @@ promiseNeeded pending requires state =
     List.foldl step (Ok ( "true", state )) requires
 
 
-promiseStep : Pending -> Promise -> State -> Result Stop State
-promiseStep pending item state =
+promiseStep : String -> Pending -> Promise -> State -> Result Stop State
+promiseStep when pending item state =
     let
         work =
             Proof.Opened.Values.nowhere
@@ -418,7 +419,11 @@ promiseStep pending item state =
                                     Err stop
 
                                 Ok ( holds, afterHolds ) ->
-                                    case Proof.Opened.Values.negate needed afterHolds of
+                                    let
+                                        ( assumed, afterAssumed ) =
+                                            Proof.Opened.Values.both when needed afterHolds
+                                    in
+                                    case Proof.Opened.Values.negate assumed afterAssumed of
                                         ( negated, afterNegate ) ->
                                             let
                                                 ( bothText, afterBoth ) =
@@ -455,7 +460,7 @@ openPendingStep key state =
 
                 withSmaller =
                     if pending.isSmaller then
-                        { marked | smallerCallsOf = Just pending.function }
+                        { marked | smallerCallsOf = Just pending.function, openedWhen = pending.smallerWhen }
 
                     else
                         marked
@@ -494,14 +499,14 @@ openPendingStep key state =
             in
             case work of
                 Ok ( (), after ) ->
-                    Ok { after | smallerCallsOf = before }
+                    Ok { after | smallerCallsOf = before, openedWhen = "true" }
 
                 Err stop ->
                     let
                         afterStop =
                             stop.state
                     in
-                    Ok { afterStop | smallerCallsOf = before }
+                    Ok { afterStop | smallerCallsOf = before, openedWhen = "true" }
 
 
 promisesForProved : Pending -> List Promise -> State -> Result Stop State
@@ -512,7 +517,7 @@ promisesForProved pending promises state =
 
         item :: rest ->
             if sameName item.function pending.function then
-                case promiseStep pending item state of
+                case promiseStep "true" pending item state of
                     Err stop ->
                         Err stop
 
@@ -533,7 +538,7 @@ promisesFor pending state =
             case state.goal of
                 PromiseGoal item ->
                     if pending.isSmaller && sameName item.function pending.function then
-                        promiseStep pending item afterProved
+                        promiseStep pending.smallerWhen pending item afterProved
 
                     else
                         Ok afterProved

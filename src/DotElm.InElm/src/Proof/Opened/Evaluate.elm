@@ -1311,21 +1311,36 @@ remember name types items value ends state =
             let
                 isSmaller =
                     state.smallerCallsOf == Just name
+
+                -- Only where the function really makes the call is its argument a part of what came in.
+                ( smallerWhen, afterHere ) =
+                    if isSmaller then
+                        Proof.Opened.Values.orHere
+                            (Dict.get key afterText.calls |> Maybe.map .smallerWhen |> Maybe.withDefault "false")
+                            afterText
+
+                    else
+                        ( "false", afterText )
             in
-            case Dict.get key afterText.calls of
+            case Dict.get key afterHere.calls of
                 Just found ->
                     if isSmaller then
                         Ok
                             ( ()
-                            , { afterText | calls = Dict.insert key { found | isSmaller = True } afterText.calls }
+                            , { afterHere
+                                | calls =
+                                    Dict.insert key
+                                        { found | isSmaller = True, smallerWhen = smallerWhen }
+                                        afterHere.calls
+                              }
                             )
 
                     else
-                        Ok ( (), afterText )
+                        Ok ( (), afterHere )
 
                 Nothing ->
-                    if List.length afterText.order >= maximumCalls then
-                        fail "too many different calls" afterText
+                    if List.length afterHere.order >= maximumCalls then
+                        fail "too many different calls" afterHere
 
                     else
                         let
@@ -1335,15 +1350,16 @@ remember name types items value ends state =
                                 , arguments = items
                                 , result = value
                                 , ends = ends
-                                , depth = afterText.depth
+                                , depth = afterHere.depth
                                 , isSmaller = isSmaller
+                                , smallerWhen = smallerWhen
                                 , isOpened = False
                                 }
 
                             next =
-                                { afterText
-                                    | calls = Dict.insert key pending afterText.calls
-                                    , order = afterText.order ++ [ key ]
+                                { afterHere
+                                    | calls = Dict.insert key pending afterHere.calls
+                                    , order = afterHere.order ++ [ key ]
                                 }
                         in
                         Ok ( (), next )
