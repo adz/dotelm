@@ -16,6 +16,7 @@ open System.IO
 open System.Security.Cryptography
 open System.Text
 open System.Text.Json
+open System.Text.RegularExpressions
 open System.Xml.Linq
 open Affected.Code
 
@@ -42,6 +43,10 @@ let private isCode (path: string) =
     (path.StartsWith "src/" || path.StartsWith "tests/" || path.StartsWith "tools/")
     && (path.EndsWith ".fs" || path.EndsWith ".cs")
 
+/// The examples' own tests, which are programs apart from these. Whatever reads them has to name their folder.
+let private isExampleTest (path: string) =
+    path.StartsWith "examples/" && path.Contains "/tests/" && (path.EndsWith ".fs" || path.EndsWith ".cs")
+
 /// The compiler in Elm. Whatever uses it has to name its folder: here, or among the files of the installed tool.
 let private isInElm (path: string) = path.StartsWith "src/DotElm.InElm/"
 let private namesInElm (text: string) = text.Contains "DotElm.InElm" || text.Contains "native"
@@ -52,6 +57,55 @@ let private isMissing (setting: string) = String.IsNullOrEmpty(Environment.GetEn
 
 let private isDocument (path: string) = path.EndsWith ".md" && not (path.Contains "/fixtures/")
 
+/// What answers a command and nothing else. One that is missing here only makes more tests count as affected.
+let private commands = [
+    for command, name in
+        [
+            "run", "run"
+            "serve", "serve"
+            "language-server", "serveEditor"
+            "mcp", "serveAgent"
+            "--release", "releaseGate"
+            "effects", "effects"
+            "prove", "proveRules"
+            "prove", "explainRules"
+            "mutate", "mutate"
+            "approve", "approve"
+            "test", "test"
+            "check", "checkEverything"
+            "inspect", "runInspect"
+        ] do
+        command, "DotElm.Cli.Program", name
+    "new", "DotElm.Cli.NewProject", "run"
+    "install", "DotElm.Cli.Install", "run"
+    "upgrade", "DotElm.Cli.Upgrade", "run"
+    "docs", "DotElm.Cli.Docs", "answer"
+    "derived", "DotElm.Cli.Docs", "derived"
+    "replay", "DotElm.Cli.Replay", "run"
+    "format", "DotElm.Cli.Format", "run"
+    "convert", "DotElm.Cli.Format", "convert"
+    "bind", "DotElm.Cli.Bind", "run"
+    "messages", "DotElm.Cli.Messages", "run"
+    // These two start it, and nobody else does.
+    "inspect", "DotElm.Cli.Evaluate", "serve"
+    "mcp", "DotElm.Cli.Evaluate", "serve"
+]
+
+/// A command can also come from a page or a script that a test reads.
+let private canName = [ ".md"; "docs"; "README"; ".sh"; "scripts" ]
+
+let private wordsOf (texts: string seq) =
+    texts |> Seq.collect (fun text -> Regex.Matches(text, "[a-z-]+") |> Seq.map _.Value) |> HashSet
+
+/// What tests reach that start the tool, given what they reach without it. Commands can also be in their attributes.
+let private withTool (program: Program) tool starts (first: Reached) (attributes: byte array) =
+    let isAbout (text: string) = canName |> List.exists (fun (part: string) -> text.Contains part)
+    if Seq.exists isAbout first.TestTexts then
+        program.From starts tool
+    else
+        let words = wordsOf (Seq.append [ Encoding.UTF8.GetString attributes ] first.TestTexts)
+        program.Starting starts tool words.Contains
+
 let private tests () =
     let files = files ()
     let assembly name = Path.Combine(folder, name + ".dll")
@@ -61,16 +115,21 @@ let private tests () =
             [
                 "--internal-check-replay", "DotElm.Cli.RuleRuns", "worker"
                 "--internal-value-replay", "DotElm.Cli.TestWorker", "serve"
-            ]
+            ],
+            ("DotElm.Cli.Program", "answer"),
+            commands
         )
     // Compiled Elm programs find these by name, so nobody can say which part of them a test uses.
     let libraries = [ for name in [ "DotElm.Core"; "DotElm.Runtime"; "DotElm.Tasks" ] -> assembly name ]
     let everywhere =
         combined [
-            (let found = Program(libraries, []) in (found.From [] found.Types).Fingerprint)
-            files |> Array.filter (fun path -> not (isCode path || isDocument path || isInElm path)) |> contents
+            (let found = Program(libraries, [], ("", ""), []) in (found.From [] found.Types).Fingerprint)
+            files
+            |> Array.filter (fun path -> not (isCode path || isDocument path || isInElm path || isExampleTest path))
+            |> contents
         ]
     let sources = lazy (files |> Array.filter isCode |> contents)
+    let exampleTests = lazy (files |> Array.filter isExampleTest |> contents)
     let inElm = lazy (files |> Array.filter isInElm |> contents)
     let documents = lazy (files |> Array.filter isDocument |> contents)
     let tool = program.Types |> List.filter (fun item -> item.Module.Assembly.Name.Name = "dotelm")
@@ -90,7 +149,7 @@ let private tests () =
                 let starts = Seq.append [ code ] cases
                 let first = program.From starts []
                 // The program that it starts can be the tool itself.
-                let found = if first.Starts then program.From starts tool else first
+                let found = if first.Starts then withTool program tool starts first attributes else first
                 let reads (part: string) = found.TestTexts |> Seq.exists (fun text -> text.Contains part)
                 item.FullName.Replace('/', '+') + "." + code.Name,
                 combined [
@@ -100,6 +159,8 @@ let private tests () =
                     if first.Starts then client.Value
                     if found.Texts |> Seq.exists namesInElm then inElm.Value
                     if reads ".fs" || reads ".cs" then sources.Value
+                    if reads ".fs" || reads ".cs" || found.Texts |> Seq.exists _.Contains("examples") then
+                        exampleTests.Value
                     if reads ".md" || reads "docs" || reads "README" then documents.Value
                 ],
                 found.Methods,

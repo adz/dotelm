@@ -25,11 +25,13 @@ The open work is in [../backlog/](../backlog/). These are the requirements for w
 Each proof belongs to `mise run check`.
 
 While you work, use `mise run affected`. It builds, and runs only the tests that your changes can affect since the last
-pass. `tools/Affected` reads the built assemblies, finds all the code that each test can reach, and leaves a test out only
-when none of that code changed, and none of the files that it could read. A comment, or a line that moved, affects only
-the tests that read source files. What passed is remembered in the shared Git folder, also when another test failed, so
-neither the next run nor another worktree with the same code repeats it. A test that needs `DOTELM_CORPUS` is left out
-and named where that setting is missing. `mise run check` still fails there.
+pass. `tools/Affected` reads the built assemblies, finds all the code that each test can reach, and leaves a test out
+only when none of that code changed, and none of the files that it could read. One that starts the tool reaches what
+answers the commands that it names (`commands` in `tools/Affected/Program.fs`), and everything when it reads a page or a
+script, which can name others. A comment, or a line that moved, affects only the tests that read source files. What
+passed is remembered in the shared Git folder, also when another test failed, so neither the next run nor another
+worktree with the same code repeats it. A test that needs `DOTELM_CORPUS` is left out and named where that setting is
+missing. `mise run check` still fails there.
 
 Tests that go through every Elm file of the repository, or of the corpus, look only at files they have not seen pass
 (`SeenBefore.fs`). Everything else that the answer depends on counts too, such as the grammar or the parser.

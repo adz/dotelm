@@ -29,7 +29,15 @@ type Reached = {
 
 /// `own` are the assemblies that are looked into. What they use of others is by name.
 /// `answers` say which function a process of the tool runs when it is started with a text: the text, type and function.
-type Program(own: string list, answers: (string * string * string) list) =
+/// `commands` say the same of what someone writes after the tool's name. `dispatch` is the function that looks at that,
+/// with its type.
+type Program
+    (
+        own: string list,
+        answers: (string * string * string) list,
+        dispatch: string * string,
+        commands: (string * string * string) list
+    ) =
     let resolver = new DefaultAssemblyResolver()
     do
         for folder in own |> List.map Path.GetDirectoryName |> List.distinct do
@@ -189,10 +197,30 @@ type Program(own: string list, answers: (string * string * string) list) =
                 if List.contains text said[place] then
                     next[place] <- Array.append next[place] [| for code in functions -> number code |]
 
-    member _.Types = types
+    /// The commands for which the dispatch goes from one place to another.
+    let commandsOf = Dictionary<struct (int * int), string list>()
+    do
+        let home, name = dispatch
+        let isDispatch (code: MethodDefinition) =
+            code.DeclaringType.FullName = home && code.Name = name
+            || code.DeclaringType.FullName.StartsWith $"{home}/{name}@"
+        let places = [
+            for item in types do
+                for code in item.Methods |> Seq.filter isDispatch do
+                    number code
+        ]
+        for command, home, name in commands do
+            let steps = [
+                for code in byName[home] |> Seq.collect _.Methods |> Seq.filter (fun code -> code.Name = name) do
+                    for place in places do
+                        if Array.contains (number code) next[place] then struct (place, number code)
+            ]
+            if steps.IsEmpty then
+                failwith $"{command} is not answered by {home}.{name} any more: correct tools/Affected."
+            for step in steps do
+                commandsOf[step] <- command :: (if commandsOf.ContainsKey step then commandsOf[step] else [])
 
-    /// `whole` are types of which every method counts.
-    member _.From (starts: MethodDefinition seq) (whole: TypeDefinition seq) : Reached =
+    let reached (starts: MethodDefinition seq) (whole: TypeDefinition seq) (isNamed: string -> bool) : Reached =
         let seen, waiting = Array.zeroCreate<bool> next.Count, Stack<int>()
         let inTests, everywhere = HashSet<string>(), HashSet<string>()
         let mutable started = false
@@ -215,5 +243,19 @@ type Program(own: string list, answers: (string * string * string) list) =
             started <- started || launches[place]
             if ofTests[place] then inTests.UnionWith said[place]
             everywhere.UnionWith said[place]
-            Array.iter reach next[place]
+            for after in next[place] do
+                match commandsOf.TryGetValue(struct (place, after)) with
+                | true, commands when not (List.exists isNamed commands) -> ()
+                | _ -> reach after
         { Fingerprint = sum.ToString "x32"; Starts = started; TestTexts = inTests; Texts = everywhere; Methods = count }
+
+    member _.Types = types
+
+    /// `whole` are types of which every method counts.
+    member _.From starts whole = reached starts whole (fun _ -> true)
+
+    /// The same with the tool, which these start. What answers only commands that are not named is left out. When it
+    /// starts, the tool works out the values of every module. A mistake in those shows in the tests that reach them.
+    member _.Starting (starts: MethodDefinition seq) (tool: TypeDefinition list) isNamed =
+        let begins = tool |> Seq.collect _.Methods |> Seq.filter (fun code -> code.Name = "main")
+        reached (Seq.append starts begins) [] isNamed
