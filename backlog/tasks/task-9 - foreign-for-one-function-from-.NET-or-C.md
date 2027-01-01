@@ -1,16 +1,16 @@
 ---
 id: TASK-9
 title: foreign for one function from .NET or C
-status: In Progress
+status: Done
 assignee:
   - Duo
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2027-01-01T14:21:14Z'
+updated_date: '2027-01-01T21:39:43Z'
 field_updated_at:
-  status: '2026-12-31T08:43:51.569Z'
+  status: '2027-01-01T21:39:43.301Z'
   assignee: '2026-12-31T12:24:25.914Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2027-01-01T14:21:14.375Z'
+  content: '2027-01-01T21:39:43.302Z'
 labels:
   - language
   - native
@@ -18,6 +18,7 @@ milestone: m-1
 dependencies: []
 references:
   - TASK-126
+  - TASK-151
 priority: high
 ordinal: 9000
 workflow_history:
@@ -32,6 +33,9 @@ workflow_history:
     checked: {ac: [2, 3, 5]}
   - at: '2027-01-01T13:16:08Z'
     checked: {ac: [4]}
+  - at: '2027-01-01T21:39:43Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -98,8 +102,14 @@ A function in a `foreign module` written by hand says `pure` too (question 9): a
 
 When the check cannot tell whether a function is pure, that is an error (B003) until the reason stands behind the word (question 10): `pure "It only reads its text"`. Only to silence the warning would have hidden real effects: `Dns.GetHostName`, `Environment.CurrentManagedThreadId` and `Thread.GetCurrentProcessorId` gave no more than B003. They are effects that the check knows now (B002). A reason allows no effect that was found, and `dotelm effects` shows a function with one as unchecked. It holds for `dotnet` lines, for foreign modules written by hand and for `pureBecause` in a list for `dotelm bind`.
 
-Left to do: `native` for C comes later. Today it says that it is not built yet.
+`native` for C is TASK-151. Until then the compiler refuses such a line and says that it is not built yet.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A library calls one member of .NET from an Elm function: `dotnet`, `dotnet new` and `import dotnet … as`, with the declared type compared with the one .NET has. A function of Axial works too. What gives no `Task` has to say `pure`, which is checked in the compiled code, and needs a reason where the check cannot tell. `dotelm effects` lists every such claim. The part for C is TASK-151.
+<!-- SECTION:FINAL_SUMMARY:END -->
 
 ## Questions & answers
 
