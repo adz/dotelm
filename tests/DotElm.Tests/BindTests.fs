@@ -120,6 +120,8 @@ let ``the example's files are what its list makes`` () =
     let elm, code = Bind.files library request
     Assert.Equal(elmOf request, File.ReadAllText elm)
     Assert.Equal(Bind.csharpFile "files.bind.json" request bound, File.ReadAllText code)
+    // The command looks at the claims as well, and wants a reason where the code shows nothing.
+    Assert.Equal(0, Bind.run [ list; "--library"; library; "--check" ])
 
 /// What .NET itself does not have comes from what the library's project refers to, such as a NuGet package.
 [<Fact>]

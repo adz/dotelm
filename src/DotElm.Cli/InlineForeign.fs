@@ -29,6 +29,7 @@ type private Binding = {
     Member: string
     Operation: string
     Pure: bool
+    Reason: string option
     Signature: string
     Types: ElmType list
     Cases: ElmCase list
@@ -60,6 +61,7 @@ let private read (element: JsonElement) =
         Member = text "member"
         Operation = text "operation"
         Pure = element.GetProperty("pure").GetBoolean()
+        Reason = text "reason" |> Option.ofObj
         Signature = text "signature"
         Types = elmTypes element "types"
         Cases = element.GetProperty("cases").EnumerateArray() |> Seq.map elmCase |> List.ofSeq
@@ -111,11 +113,14 @@ let private checkPurity binding (call: Bind.Call) =
         Ok call
     else
         match Purity.inspect call.Member with
-        | Purity.Answer.Pure -> Ok call
-        | Purity.Answer.NotKnown(path, reason) ->
-            let details = Purity.describe path reason
-            Say.asideLine $"{label binding}: warning {Purity.notKnownCode}: purity is not known: {details}."
+        | Purity.Answer.Pure ->
+            // Who only uses the library can't change it.
+            if binding.Reason.IsSome && binding.Package = "app" then
+                Say.asideLine $"{label binding}: warning: {Purity.needless}"
             Ok call
+        | Purity.Answer.NotKnown _ when binding.Reason.IsSome -> Ok call
+        | Purity.Answer.NotKnown(path, reason) ->
+            Error(Purity.notKnown (Purity.describe path reason) "remove pure and declare a Task")
         | Purity.Answer.NotPure(path, reason) ->
             let details = Purity.describe path reason
             Error $"{Purity.notPureCode}: not pure: {details}. Remove pure and declare a Task."
@@ -386,7 +391,7 @@ let private declaredTypes (assemblies: Assembly list) rootPackage =
 let private makeAll project (library: Native.Own) regular (requests: Binding list) = flow {
     let inProject = requests |> List.exists (fun request -> request.Package = "app")
     let! own = if inProject then packageId project else Flow.succeed None
-    let! ownCode = if inProject then Libraries.assembly project else Flow.succeed None
+    let! ownCode = if inProject then ForeignPurity.assembly project else Flow.succeed None
     let! packages = library.Folders |> Flow.traverse packageId
     let byPackage =
         List.zip packages library.Folders

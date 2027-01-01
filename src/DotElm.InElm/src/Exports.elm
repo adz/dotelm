@@ -92,7 +92,14 @@ reportKind context kind range reports =
             reports
 
 
-external : Context -> Declared -> ModuleKind -> Dict String Range -> Located Declaration -> Statics -> Statics
+external :
+    Context
+    -> Declared
+    -> ModuleKind
+    -> Dict String ForeignSyntax.Claim
+    -> Located Declaration
+    -> Statics
+    -> Statics
 external context declared kind claims (At range declaration) (( statics, reports ) as before) =
     case ( declaration, kind ) of
         ( TypeAnnotation ((At _ text) as name) written, Foreign ) ->
@@ -183,23 +190,26 @@ add context (At range text) view scheme problems ( statics, reports ) =
 
 {-| A function that describes no work is called wherever Elm likes, so its author has to say that it does nothing else.
 -}
-claimProblems : Context -> Name -> Maybe Range -> ResolveTypes.Annotation -> Reports -> Reports
-claimProblems context (At range text) claim made reports =
+claimProblems : Context -> Name -> Maybe ForeignSyntax.Claim -> ResolveTypes.Annotation -> Reports -> Reports
+claimProblems context (At place text) claim made reports =
     -- Outside a library the whole module is a mistake, which has been told.
     case ( List.isEmpty made.problems && context.allowForeign, claim, describesWork made.scheme.body ) of
         ( True, Nothing, False ) ->
             reports
-                |> tell "R016" range "a Task, or pure below the signature" ("'" ++ text ++ "' with neither")
+                |> tell "R016" place "a Task, or pure below the signature" ("'" ++ text ++ "' with neither")
                 |> Reports.advise
                     ("If this function has no effects, write two lines below its signature: '"
                         ++ text
                         ++ " =' and, indented, 'pure'. Otherwise let it give a Task."
                     )
 
-        ( True, Just place, True ) ->
+        ( True, Just { range }, True ) ->
             reports
-                |> tell "R016" place "only a signature, as this function describes work" "pure"
+                |> tell "R016" range "only a signature, as this function describes work" "pure"
                 |> Reports.advise "Remove the definition. What the work does when it runs may have effects."
+
+        ( True, Just { range, reason }, False ) ->
+            ForeignSyntax.emptyReason range reason reports
 
         _ ->
             reports

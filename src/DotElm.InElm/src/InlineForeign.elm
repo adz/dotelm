@@ -1,4 +1,4 @@
-module InlineForeign exposing (bindings, claims)
+module InlineForeign exposing (bindings, claims, claimsByHand)
 
 {-| The .NET reader gets resolved Elm types, so an alias or an import cannot change what type is compared.
 -}
@@ -65,6 +65,7 @@ binding source handed one =
             encodeFields
                 (identity source name target
                     ++ [ ( "pure", bool (isPure one.lines) )
+                       , ( "reason", optional (reasonOf one.lines) )
                        , ( "signature", encodeString (TypeText.mono scheme.variables scheme.body) )
                        , ( "types", encodeArray (List.map kind (arrowParts scheme.body)) )
                        , ( "cases", encodeArray (List.map oneCase cases) )
@@ -145,7 +146,31 @@ operationName operation =
 
 isPure : List (Located ForeignLine) -> Bool
 isPure lines =
-    List.any (\(At _ entry) -> entry == PureClaim) lines
+    not (List.isEmpty (reasons lines))
+
+
+reasonOf : List (Located ForeignLine) -> Maybe String
+reasonOf lines =
+    reasons lines |> List.head |> Maybe.withDefault Nothing
+
+
+reasons : List (Located ForeignLine) -> List (Maybe String)
+reasons lines =
+    let
+        reason (At _ entry) =
+            case entry of
+                PureClaim text ->
+                    Just text
+
+                _ ->
+                    Nothing
+    in
+    List.filterMap reason lines
+
+
+optional : Maybe String -> String
+optional text =
+    Maybe.map encodeString text |> Maybe.withDefault "null"
 
 
 bool : Bool -> String
@@ -243,39 +268,57 @@ ownSource { name, path, text } =
 claimsIn : Source fields -> List String
 claimsIn source =
     let
-        claim name target line =
-            let
-                function =
-                    String.join "." (source.home.name ++ [ name ])
-            in
-            encodeFields
-                [ ( "kind", encodeString "pure" )
-                , ( "name", encodeString (Maybe.withDefault function target) )
-                , ( "function", encodeString function )
-                , ( "owner", encodeString function )
-                , ( "path", encodeString source.path )
-                , ( "line", String.fromInt line )
-                ]
-
-        byHand =
-            case source.tree.header of
-                Just (At _ (Header Foreign _ _)) ->
-                    ForeignSyntax.claims source.tree.declarations
-                        |> Dict.toList
-                        |> List.map (\( name, Range _ line _ _ _ _ ) -> claim name Nothing line)
-
-                _ ->
-                    []
-
         one { name, lines } =
             if isPure lines then
                 member source.tree lines
-                    |> Maybe.map (\target -> claim (nameOf name) (Just target.member) target.line)
+                    |> Maybe.map
+                        (\target -> claim source (nameOf name) (Just target.member) (reasonOf lines) target.line)
 
             else
                 Nothing
     in
-    byHand ++ (ForeignSyntax.bindings source.tree.declarations |> List.filterMap one)
+    byHand source ++ (ForeignSyntax.bindings source.tree.declarations |> List.filterMap one)
+
+
+{-| The claims for functions whose .NET code is the library's own.
+-}
+claimsByHand : List Project.Written -> String
+claimsByHand files =
+    List.concatMap (ownSource >> byHand) files |> encodeArray
+
+
+byHand : Source fields -> List String
+byHand source =
+    case source.tree.header of
+        Just (At _ (Header Foreign _ _)) ->
+            ForeignSyntax.claims source.tree.declarations
+                |> Dict.toList
+                |> List.map (\( name, { range, reason } ) -> claim source name Nothing reason (lineOf range))
+
+        _ ->
+            []
+
+
+claim : Source fields -> String -> Maybe String -> Maybe String -> Int -> String
+claim source name target reason line =
+    let
+        function =
+            String.join "." (source.home.name ++ [ name ])
+    in
+    encodeFields
+        [ ( "kind", encodeString "pure" )
+        , ( "name", encodeString (Maybe.withDefault function target) )
+        , ( "function", encodeString function )
+        , ( "owner", encodeString function )
+        , ( "reason", optional reason )
+        , ( "path", encodeString source.path )
+        , ( "line", String.fromInt line )
+        ]
+
+
+lineOf : Range -> Int
+lineOf (Range _ line _ _ _ _) =
+    line
 
 
 nameOf : Syntax.Name -> String

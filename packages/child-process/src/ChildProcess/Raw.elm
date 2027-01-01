@@ -48,4 +48,4 @@ whileRunning :
 -}
 textOf : Bytes -> String
 textOf =
-    pure
+    pure "Nobody writes to the memory of Bytes after it is made"

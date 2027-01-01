@@ -105,7 +105,8 @@ dotelm effects --project DIR [--main Main.main] [--library DIR]... [--assembly F
     [--format text|json]
     Lists what the program can do to the world outside, each with the .NET function and a place that uses it, and the
     services its host must give it. Without --main it covers everything the modules expose. It also lists every
-    function that says pure in the modules that it has, even one that it doesn't reach. It only informs.
+    function that says pure in the modules that it has, even one that it doesn't reach, and calls it unchecked when it
+    has a reason. It only informs.
 ```
 
 ## format

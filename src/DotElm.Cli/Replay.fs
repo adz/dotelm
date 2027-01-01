@@ -176,7 +176,7 @@ let private moduleErrors (state: Inspect.State) (diagnostics: Diagnostic list) =
     |> String.concat "\n"
 
 let private assemblyOf (folder: string) : Flow<Host, string, Reflection.Assembly option> = flow {
-    let! built = Libraries.assembly folder
+    let! built = ForeignPurity.assembly folder
     match built with
     | None -> return None
     | Some path ->

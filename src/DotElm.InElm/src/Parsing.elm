@@ -1248,7 +1248,12 @@ namesPlatform state =
             line after == line state && (isUpperName after || text after == "new")
 
         ( "pure", Done _ after ) ->
-            line after > line state && column after > 1 && text after == "dotnet" && sharesLine after
+            case reasonOn (line state) after of
+                Done _ next ->
+                    line next > line state && column next > 1 && text next == "dotnet" && sharesLine next
+
+                Failed _ _ _ ->
+                    False
 
         _ ->
             False
@@ -1268,7 +1273,12 @@ sharesLine state =
 
 isPlatform : Located ForeignLine -> Bool
 isPlatform (At _ entry) =
-    entry /= PureClaim
+    case entry of
+        PureClaim _ ->
+            False
+
+        _ ->
+            True
 
 
 foreignLines : List (Located ForeignLine) -> State -> Parsed (List (Located ForeignLine))
@@ -1293,7 +1303,7 @@ foreignLine first state =
                 case text here of
                     "pure" ->
                         if first then
-                            take here |> map (\_ -> PureClaim)
+                            take here |> andThen (\_ -> reasonOn (line here)) |> map PureClaim
 
                         else
                             fail "platform binding" "Put pure before the platform lines." here
@@ -1304,6 +1314,17 @@ foreignLine first state =
                     _ ->
                         take here |> andThen (\_ -> memberOn (line here) 2) |> map NativeMember
             )
+
+
+{-| The text behind `pure`, on the same line.
+-}
+reasonOn : Int -> State -> Parsed (Maybe String)
+reasonOn onLine state =
+    if kind state == Text_ && line state == onLine then
+        take state |> map (literal >> Just)
+
+    else
+        Done Nothing state
 
 
 dotnetMember : Int -> State -> Parsed ForeignLine

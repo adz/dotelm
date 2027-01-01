@@ -211,6 +211,9 @@ let ``a declaration keeps its .NET binding and claim on separate lines`` () =
         "  dotnet  Math.Sqrt"
         "make = dotnet new System.Object"
         "length = dotnet  System.String.Length"
+        "escape ="
+        "  pure   \"It reads a \\\"table\\\"\""
+        "  dotnet  System.Uri.EscapeDataString"
     ] [
         "module A exposing (length, make, root)"
         ""
@@ -229,6 +232,11 @@ let ``a declaration keeps its .NET binding and claim on separate lines`` () =
         ""
         "length ="
         "    dotnet System.String.Length"
+        ""
+        ""
+        "escape ="
+        "    pure \"It reads a \\\"table\\\"\""
+        "    dotnet System.Uri.EscapeDataString"
     ]
 
 [<Fact>]

@@ -50,7 +50,7 @@ let private withLibraries (options: Options) : Result<Options, string> =
             let! settings = Settings.read project
             let folders = (several "--library" options @ settings.Libraries) |> List.distinct
             let! isLibrary = Catalogs.isLibrary project
-            let! assemblies = settings.Libraries |> Flow.traverse Libraries.assembly |> Flow.map (List.choose id)
+            let! assemblies = settings.Libraries |> Flow.traverse ForeignPurity.assembly |> Flow.map (List.choose id)
             let! listed = Catalogs.listed project settings.Libraries
             let library: Native.Own = {
                 RepeatedImports = settings.RepeatedImports
@@ -491,7 +491,11 @@ let private effects (options: Options) =
                 let text (name: string) = effect[name].ToString()
                 if text "kind" = "pure" then
                     let calls = if text "name" = text "function" then "" else $""" calls {text "name"}"""
-                    Say.line $"""pure: {text "function"}{calls} at {text "path"}:{text "line"}"""
+                    let unchecked =
+                        match effect["reason"] with
+                        | null -> ""
+                        | reason -> $", unchecked: {reason.GetValue<string>()}"
+                    Say.line $"""pure: {text "function"}{calls} at {text "path"}:{text "line"}{unchecked}"""
                 else
                     let kind = if text "kind" = "service" then "service " else ""
                     let site = $"""{text "path"}:{text "line"}"""

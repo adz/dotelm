@@ -1,8 +1,10 @@
 module ForeignSyntax exposing
     ( Binding
+    , Claim
     , afterClaim
     , bindings
     , claims
+    , emptyReason
     , importText
     , isPrivate
     , lineText
@@ -50,16 +52,22 @@ bindings declarations =
             []
 
 
-{-| The functions of a foreign module that say `pure`, each with the place of that word. It stands alone in a definition
-right below the signature.
+{-| Where a function says `pure`, and the reason behind the word.
 -}
-claims : List (Located Declaration) -> Dict String Range
+type alias Claim =
+    { range : Range, reason : Maybe String }
+
+
+{-| The functions of a foreign module that say `pure`. The word stands in a definition right below the signature, alone
+or with a reason.
+-}
+claims : List (Located Declaration) -> Dict String Claim
 claims declarations =
     case declarations of
         (At _ (TypeAnnotation name _)) :: next :: rest ->
             case claimOf name next of
-                Just range ->
-                    Dict.insert (textOf name) range (claims rest)
+                Just claim ->
+                    Dict.insert (textOf name) claim (claims rest)
 
                 Nothing ->
                     claims (next :: rest)
@@ -87,18 +95,43 @@ afterClaim name declarations =
             []
 
 
-claimOf : Name -> Located Declaration -> Maybe Range
+claimOf : Name -> Located Declaration -> Maybe Claim
 claimOf name (At _ declaration) =
     case declaration of
-        ValueDeclaration (Named defined []) (At range (Reference (At _ [ "pure" ]))) ->
+        ValueDeclaration (Named defined []) (At range body) ->
             if textOf defined == textOf name then
-                Just range
+                reasonIn body |> Maybe.map (Claim range)
 
             else
                 Nothing
 
         _ ->
             Nothing
+
+
+reasonIn : Expression -> Maybe (Maybe String)
+reasonIn body =
+    case body of
+        Reference (At _ [ "pure" ]) ->
+            Just Nothing
+
+        Application (At _ (Reference (At _ [ "pure" ]))) [ At _ (StringLiteral reason) ] ->
+            Just (Just reason)
+
+        _ ->
+            Nothing
+
+
+{-| A reason of nothing but spaces tells a reader nothing.
+-}
+emptyReason : Range -> Maybe String -> Reports -> Reports
+emptyReason range reason =
+    if Maybe.map String.trim reason == Just "" then
+        tell "R016" range "a reason behind pure" "an empty text"
+            >> advise "Say why the function is pure although the check can't tell, or write only pure."
+
+    else
+        identity
 
 
 textOf : Name -> String
@@ -196,8 +229,8 @@ checkBinding allowed binding reports =
                         before
                     )
 
-                PureClaim ->
-                    ( hasDotnet, before )
+                PureClaim reason ->
+                    ( hasDotnet, emptyReason range reason before )
 
         checked =
             List.foldl one ( False, reports ) binding.lines |> Tuple.second
@@ -253,8 +286,11 @@ escaped text =
 lineText : ForeignLine -> String
 lineText entry =
     case entry of
-        PureClaim ->
+        PureClaim Nothing ->
             "pure"
+
+        PureClaim (Just reason) ->
+            "pure \"" ++ escaped reason ++ "\""
 
         DotnetMember kind (At _ parts) ->
             let

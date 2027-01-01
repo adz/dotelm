@@ -116,7 +116,7 @@ type Declaration
 
 
 type ForeignLine
-    = PureClaim
+    = PureClaim (Maybe String)
     | DotnetMember DotnetKind QualifiedName
     | NativeMember QualifiedName
 

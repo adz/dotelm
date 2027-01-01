@@ -16,6 +16,14 @@ type Answer =
 
 let internal notPureCode = "B002"
 let internal notKnownCode = "B003"
+
+/// An author who knows more than the check can say so, and otherwise does as the last sentence says.
+let internal notKnown (details: string) (otherwise: string) =
+    $"{notKnownCode}: purity is not known: {details}. If it is pure, say why behind the word: pure \"the reason\". "
+    + $"Otherwise {otherwise}."
+
+/// A reason that the check has no need for, so that those left are the claims that nobody has checked.
+let internal needless = "the check sees that it is pure. Remove the reason behind pure."
 let internal describe path (why: string) = String.concat " → " path + $": {why}"
 
 let private uses (methods: string list) name = List.contains name methods
@@ -291,12 +299,13 @@ let private callbacksIn =
     | FreshWithCallbacks(_, callbacks) -> callbacks
     | _ -> []
 
+let private isSequence (kind: Type) =
+    typeof<System.Collections.IEnumerator>.IsAssignableFrom kind
+    && kind.IsDefined(typeof<CompilerGeneratedAttribute>, false)
+
 /// An object that is still there after the call that made it. What it keeps for itself is not local to a call of its
 /// methods then, but for a sequence that a compiler makes, which begins again for everybody who reads it.
 let private livingOn value =
-    let isSequence (kind: Type) =
-        typeof<System.Collections.IEnumerator>.IsAssignableFrom kind
-        && kind.IsDefined(typeof<CompilerGeneratedAttribute>, false)
     match value with
     | Local(Some kind)
     | FreshWithCallbacks(kind, _) when isSequence kind -> value
@@ -492,7 +501,7 @@ let private callResult (method: MethodInfo) (selected: (MethodBase * Value list)
             ResultFrom(target, values)
         | _ -> Unknown
 
-let private callStep caller instruction constrained take push rememberCallback packageCallback tell =
+let private callStep (caller: MethodBase) instruction constrained take push rememberCallback packageCallback tell =
     let target = methodAt caller instruction.Token
     let code = instruction.Code
     let arguments = [ for _ in target.GetParameters() -> take () ] |> List.rev
@@ -505,6 +514,11 @@ let private callStep caller instruction constrained take push rememberCallback p
         false
     elif workDescription target then
         arguments |> List.iter packageCallback
+        push Unknown
+        true
+    // A sequence asks for the thread only to know whether it has to copy itself. Its author did not write that.
+    elif isSequence caller.DeclaringType && PurityEffects.isThreadNumber target then
+        tell (Unresolved(target, "has no .NET code to read"))
         push Unknown
         true
     elif makes && typeof<Delegate>.IsAssignableFrom target.DeclaringType then

@@ -227,6 +227,7 @@ let private table: (string * (Call -> bool) list) list = [
             "DeleteAsync"
             "PatchAsync"
         ]
+        memberAt typeof<Net.Dns> [ "GetHostAddresses"; "GetHostAddressesAsync"; "GetHostEntry"; "GetHostEntryAsync" ]
         memberAt typeof<Net.Sockets.Socket> [
             "Connect"
             "ConnectAsync"
@@ -299,6 +300,7 @@ let private table: (string * (Call -> bool) list) list = [
             "get_RuntimeIdentifier"
             "IsOSPlatform"
         ]
+        memberAt typeof<Net.Dns> [ "GetHostName" ]
         memberAt typeof<Path> [ "GetTempPath"; "GetTempFileName" ]
         fun call -> memberAt typeof<Path> [ "GetFullPath" ] call && call.Parameters.Length = 1
     ]
@@ -358,7 +360,15 @@ let private table: (string * (Call -> bool) list) list = [
     ]
     "uses threads",
     [
-        memberAt typeof<Threading.Thread> [ "Start"; "Sleep"; "Yield"; "get_CurrentThread"; "Join" ]
+        memberAt typeof<Environment> [ "get_CurrentManagedThreadId" ]
+        memberAt typeof<Threading.Thread> [
+            "Start"
+            "Sleep"
+            "Yield"
+            "get_CurrentThread"
+            "GetCurrentProcessorId"
+            "Join"
+        ]
         memberAt typeof<Threading.ThreadPool> [ "QueueUserWorkItem"; "UnsafeQueueUserWorkItem" ]
         memberAt typeof<Threading.Tasks.Task> [ "Run"; "Start"; "Delay" ]
     ]
@@ -551,6 +561,9 @@ let isNumberText (method: MethodBase) =
        |> Array.forall (fun parameter ->
            let kind = parameter.ParameterType
            kind = typeof<IFormatProvider> || isData (if kind.IsByRef then kind.GetElementType() else kind))
+
+let isThreadNumber (method: MethodBase) =
+    method.DeclaringType = typeof<Environment> && method.Name = "get_CurrentManagedThreadId"
 
 let find (method: MethodBase) arguments =
     let call = callOf method arguments

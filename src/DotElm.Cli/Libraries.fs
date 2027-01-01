@@ -183,26 +183,26 @@ let references (folder: string) : Flow<Host, string, string list> = flow {
             return files
 }
 
-/// The assembly with a library's .NET code, or nothing when it is Elm alone.
-let assembly (folder: string) : Flow<Host, string, string option> = flow {
-    match! projectIn folder with
-    | None -> return None
-    | Some project ->
-        // Where the last build put it, so that MSBuild need not start to say so.
-        let note = Path.Combine(folder, "obj", "dotelm.txt")
-        let failed (problem: FileSystemError) = $"{project} could not be built: {problem}"
-        match! noted folder note |> Flow.mapError failed with
-        | Some [ target ] -> return Some target
-        | _ ->
-            let! started = Clock.now
-            do! givePlatform project |> Flow.mapError failed
-            let! target = build project folder
-            let purity = ForeignPurity.check target
-            for warning in purity.Warnings do
-                Say.asideLine $"{project}: {warning}"
-            if not purity.Mistakes.IsEmpty then
-                return!
-                    Error(purity.Mistakes |> List.map (fun mistake -> $"{project}: {mistake}") |> String.concat "\n")
-            do! takeNote note started [ target ] |> Flow.mapError failed
-            return Some target
-}
+/// The assembly with a library's .NET code, or nothing when it is Elm alone. One that was just built is taken only when
+/// `accept` has no fault to find in it, and otherwise built again the next time.
+let assembly
+    (accept: string -> string -> Flow<Host, string, unit>)
+    (folder: string)
+    : Flow<Host, string, string option> =
+    flow {
+        match! projectIn folder with
+        | None -> return None
+        | Some project ->
+            // Where the last build put it, so that MSBuild need not start to say so.
+            let note = Path.Combine(folder, "obj", "dotelm.txt")
+            let failed (problem: FileSystemError) = $"{project} could not be built: {problem}"
+            match! noted folder note |> Flow.mapError failed with
+            | Some [ target ] -> return Some target
+            | _ ->
+                let! started = Clock.now
+                do! givePlatform project |> Flow.mapError failed
+                let! target = build project folder
+                do! accept project target
+                do! takeNote note started [ target ] |> Flow.mapError failed
+                return Some target
+    }

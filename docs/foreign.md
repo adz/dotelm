@@ -29,6 +29,7 @@ larger =
 | `dotnet Math.Max` | A method, or a property that is read. The signature decides between overloads |
 | `dotnet new System.Version` | A new object of this class |
 | `pure` | The function has no effects. It has to stand there when it gives no `Task`, right below the `=` |
+| `pure "It only reads its text"` | The same, with the reason for it when the check can't tell |
 | `native Math.sqrt`, `import native "math.h" as Math` | The same for C. Not built yet, and refused |
 
 Only a library may have these lines, and each such function needs a signature. Everywhere else `dotnet`, `native` and
@@ -54,9 +55,19 @@ parse =
 A `pure` function that .NET throws from ends the program. One that gives a `Result DotnetError` answers with `Err`
 instead.
 
-What says `pure` is [checked in the compiled code](bind.md): an effect is an error (B002), and a warning says when the
-check can't tell (B003). An object that can change afterwards, such as a new `StringBuilder`, is no pure answer.
-`dotelm effects` lists every function that says `pure`, also those that the program does not use.
+What says `pure` is [checked in the compiled code](bind.md), and an effect is an error (B002). When the check can't tell,
+that is an error too (B003), until the reason stands behind the word:
+
+```elm
+escape : String -> String
+escape =
+    pure "It only reads its text"
+    dotnet System.Text.RegularExpressions.Regex.Escape
+```
+
+Nobody checks the reason, and a wrong one can make a proof false. It allows no effect that was found. An object that can
+change afterwards, such as a new `StringBuilder`, is no pure answer. `dotelm effects` lists every function that says
+`pure`, also those that the program does not use, and shows those with a reason as unchecked.
 
 The code for these lines is built for .NET 8, or for a newer .NET when the library's own .NET project is. It needs the
 .NET SDK and is kept in the library's `obj` folder. `dotelm build --out FILE` puts it beside the file too, as
@@ -235,7 +246,7 @@ A foreign module has only these (R016):
 - aliases
 - types without constructors
 - signatures without definitions
-- a definition with only `pure`, right below the signature of a function that gives no `Task`
+- a definition with only `pure`, or `pure "the reason"`, right below the signature of a function that gives no `Task`
 
 ```elm
 foreign module Money exposing (Money, add, load)
@@ -255,7 +266,8 @@ load : String -> Task String Money
 ```
 
 A function that gives no `Task`, `Cmd` or `Sub` has to say `pure`. Elm calls it where it evaluates it, or not at all, so
-it may do nothing to the world. `dotelm effects` lists what says so.
+it may do nothing to the world. When the check of its .NET code can't tell, the reason stands behind the word, as
+[above](#one-elm-function).
 
 Only a library may have one (R010). Put Elm code that belongs to it in an ordinary module of the same library, which is
 usually the one to expose.
@@ -289,7 +301,7 @@ checks what says `pure`:
 | --- | --- |
 | An effect in a method that gives no `Task`, `Cmd` or `Sub` | The library is refused (B002), with the path of calls to the effect |
 | An effect before a `Task` is handed over, instead of in its work | Refused too (B002) |
-| Something that it cannot follow in a method that gives no `Task` | A warning (B003) |
+| Something that it cannot follow in a method that gives no `Task` | Refused (B003), unless the foreign module has a reason behind `pure` |
 
 [bind.md](bind.md) says what counts as an effect. Throwing doesn't, and neither does setting up a class's own static
 fields. A library that did not change is not read again.

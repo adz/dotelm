@@ -66,7 +66,7 @@ This is how a method or class is written:
 | Option | Write it when | Without it |
 | --- | --- | --- |
 | `"pure": true` | the same arguments always give the same answer, and nothing else happens | the function is a `Task` |
-| `"pureBecause": "…"` | you can explain a claim the code cannot show | an unknown claim gives a warning |
+| `"pureBecause": "…"` | you can explain a claim that the check cannot confirm | such a claim is an error (B003) |
 | `"total": true`, beside `pure` | it can never throw | the answer is a `Result Failure` |
 | `"neverNull": true` | the answer is never null, though the library does not say so | such an answer is a `Maybe` |
 | `"effect": "files"` | `dotelm effects` should show a better word than the .NET class | it shows the class |
@@ -77,8 +77,8 @@ This is how a method or class is written:
   | The check finds | `dotelm bind` | Such as |
   | --- | --- | --- |
   | An effect | gives an error with the path of calls (B002), and writes nothing | a file, the clock, chance, the console, a write to what the caller gave or to a static field |
-  | Neither | warns (B003), unless `pureBecause` says why it is pure | reflection, an object whose class is not known, a static array, an effect in a function that is only made |
-  | That it is pure | says nothing | |
+  | Neither | gives an error too (B003), unless `pureBecause` says why it is pure | reflection, an object whose class is not known, a static array, an effect in a function that is only made |
+  | That it is pure | says nothing, or that a `pureBecause` is not needed | |
 
   Code inside .NET and dotelm can show that a method is pure, and never that it is not. An answer that can change
   afterwards, such as a new `StringBuilder`, is no pure answer.

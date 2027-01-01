@@ -382,7 +382,7 @@ let private withAssembly (source: string) inspect =
     try
         File.WriteAllText(Path.Combine(folder.FullName, "Prices.csproj"), project)
         File.WriteAllText(Path.Combine(folder.FullName, "Prices.cs"), source)
-        let built = Libraries.assembly folder.FullName |> Host.run |> Result.defaultWith failwith |> Option.get
+        let built = ForeignPurity.assembly folder.FullName |> Host.run |> Result.defaultWith failwith |> Option.get
         use stream = File.OpenRead built
         inspect (context.LoadFromStream stream)
     finally
@@ -686,11 +686,23 @@ public static class Catalog {
         Assert.Equal("uses the console", why)
     | other -> failwithf "The module initializer uses the console: %A" other
 
-/// The examples show what a library may do. DotElm.Core is left out: `Debug.log` is there.
+/// No command builds the packages that come with the tool, so nothing else would say it of them. DotElm.Core is left
+/// out: `Debug.log` is there.
 [<Fact>]
-let ``no package and no example has an effect outside a task`` () =
-    let libraries = typeof<Example.Files.FilesBindings>.Assembly :: Libraries.officialCode
+let ``no package has an effect outside a task, and what nobody can check has its reason`` () =
+    let claims =
+        Libraries.official @ Libraries.officialForTests
+        |> List.collect (ForeignPurity.claimsOf >> Host.run >> Result.defaultWith failwith >> Map.toList)
+        |> Map.ofList
+    Assert.Contains("Web.Raw.toString", claims.Keys)
     Assert.Empty [
-        for library in libraries do
-            yield! (ForeignPurity.check library.Location).Mistakes
+        for library in Libraries.officialCode do
+            let found = ForeignPurity.check claims library.Location
+            yield! found.Mistakes @ found.Warnings
     ]
+
+/// The example shows what a library may do.
+[<Fact>]
+let ``the example of a bound library has no effect outside a task`` () =
+    let found = ForeignPurity.check Map.empty typeof<Example.Files.FilesBindings>.Assembly.Location
+    Assert.Empty(found.Mistakes @ found.Warnings)

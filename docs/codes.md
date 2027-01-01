@@ -74,7 +74,7 @@ names, fuller missing cases and others) improved on it, so none was kept.
 | F010 | a condition or invariant that holds |
 | B001 | a service of the type the host needs |
 | B002 | a pure function without effects, or a task that works only when it runs |
-| B003 | a pure function whose compiled code shows that it is |
+| B003 | a pure function whose compiled code shows that it is, or a reason behind `pure` |
 | Q001 | Proved |
 | Q002 | Fails |
 | Q003 | Prover bug |

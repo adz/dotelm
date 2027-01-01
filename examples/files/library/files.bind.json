@@ -18,7 +18,8 @@
     {
       "elm": "join",
       "method": "System.String.Join(System.String, System.Collections.Generic.IEnumerable<System.String>)",
-      "pure": true
+      "pure": true,
+      "pureBecause": "It only reads the list and the texts in it"
     },
     { "elm": "attributes", "effect": "files", "method": "System.IO.File.GetAttributes(System.String)" },
     { "elm": "same", "method": "System.String.Equals(System.String, System.String, System.StringComparison)" },
@@ -26,17 +27,20 @@
       "elm": "distinct",
       "method": "System.Linq.Enumerable.Distinct<System.String>(System.Collections.Generic.IEnumerable<System.String>)",
       "pure": true,
+      "pureBecause": "The names are read at once, into a list of Elm",
       "neverNull": true
     },
     {
       "elm": "merged",
       "method": "System.Linq.Enumerable.ToDictionary<System.String, System.Int32>(System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<System.String, System.Int32>>)",
-      "pure": true
+      "pure": true,
+      "pureBecause": "The new dictionary is read at once, into a list of Elm"
     },
     {
       "elm": "lookUp",
       "method": "System.Collections.Generic.CollectionExtensions.GetValueOrDefault<System.String, System.Int64>(System.Collections.Generic.IReadOnlyDictionary<System.String, System.Int64>, System.String)",
-      "pure": true
+      "pure": true,
+      "pureBecause": "The dictionary is made from a list of Elm for this call alone"
     },
     { "elm": "names", "method": "System.Collections.Generic.Stack<System.String>..ctor(System.Collections.Generic.IEnumerable<System.String>)" },
     { "elm": "topName", "method": "System.Collections.Generic.Stack<System.String>.Peek", "neverNull": true },

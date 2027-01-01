@@ -121,6 +121,9 @@ compiled wanted libraries files =
                                         |> InlineForeign.bindings
                                         |> Ok
 
+                                [ "claims-by-hand" ] ->
+                                    List.map written files |> InlineForeign.claimsByHand |> Ok
+
                                 "derived" :: names ->
                                     derived settings catalog files names
 

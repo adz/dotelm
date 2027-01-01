@@ -796,7 +796,11 @@ let private header (source: string) =
     $"Written by `dotelm bind` from {source}. Change the list and run it again instead of editing this file."
 
 /// What gives no `Task` says that it is pure, below its signature.
-let private claimOf (name: string) = $"{name} =\n    pure\n"
+let private claimOf (name: string) (reason: string option) =
+    let quoted (text: string) =
+        let written = text.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r")
+        " \"" + written + "\""
+    $"{name} =\n    pure{reason |> Option.map quoted |> Option.toObj}\n"
 
 /// The foreign module, with what was left out and why in its documentation.
 let private unformatted source (request: Request) (bound: Bound) =
@@ -819,7 +823,7 @@ let private unformatted source (request: Request) (bound: Bound) =
     let functions =
         bound.Calls
         |> List.map (fun call ->
-            let claim = if call.Wanted.Pure then claimOf call.Wanted.Elm else ""
+            let claim = if call.Wanted.Pure then claimOf call.Wanted.Elm call.Wanted.PureBecause else ""
             $"{{-| {described call.Wanted.Method}{names call} -}}\n{call.Wanted.Elm} : {signature call}\n{claim}")
     String.concat "" [
         $"""foreign module {request.Module} exposing
@@ -840,7 +844,7 @@ type Failure
 """
         String.concat "" types
         for name, answer in [ "failureName", "String"; "failureCode", "Int"; "failureMessage", "String" ] do
-            $"{name} : Failure -> {answer}\n{claimOf name}\n\n"
+            $"{name} : Failure -> {answer}\n{claimOf name None}\n\n"
         String.concat "\n\n" functions
     ]
 
@@ -1257,11 +1261,17 @@ let private checkPurity (source: string) assemblies request =
                 let details = Purity.describe path why
                 Say.asideLine $"{label}: {Purity.notPureCode}: not pure: {details}. Remove the pure (or total) claim."
             | Ok(Purity.Answer.NotKnown(path, why)) when wanted.PureBecause.IsNone ->
+                hasError <- true
                 let details = Purity.describe path why
-                Say.asideLine $"{label}: warning {Purity.notKnownCode}: purity is not known: {details}."
+                Say.asideLine $"{label}: {Purity.notKnownCode}: purity is not known: {details}."
                 Say.asideLine "Remove the pure claim or explain why it holds with pureBecause."
+            | Ok Purity.Answer.Pure when wanted.PureBecause.IsSome ->
+                Say.asideLine $"{label}: warning: the check sees that it is pure. Remove pureBecause."
             | _ -> ()
-    if hasError then Error "Bindings were not written because a method is not pure." else Ok()
+    if hasError then
+        Error "Bindings were not written because a method is not pure, or nothing shows that it is."
+    else
+        Ok()
 
 /// Writes both files, or only says whether they are current. Gives the exit code.
 let private make check (list: string) library (request: Request) : Flow<Host, string, int> = flow {

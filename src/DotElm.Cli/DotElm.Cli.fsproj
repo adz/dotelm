@@ -37,12 +37,12 @@
     <Compile Include="PurityEffects.fs" />
     <Compile Include="PurityStorage.fs" />
     <Compile Include="Purity.fs" />
-    <Compile Include="ForeignPurity.fs" AxialCapability="filesystem" />
     <Compile Include="Libraries.fs" />
     <Compile Include="KeptProgram.fs" />
     <Compile Include="Provided.fs" />
     <Compile Include="Told.fs" />
     <Compile Include="Native.fs" />
+    <Compile Include="ForeignPurity.fs" AxialCapability="filesystem" />
     <Compile Include="Staying.fs" />
     <Compile Include="Assembled.fs" />
     <Compile Include="Install.fs" />

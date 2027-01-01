@@ -212,7 +212,7 @@ parse =
 
 unknown : Int
 unknown =
-    pure
+    pure "The members of a class are always the same"
     dotnet Fixture.Token.Members
 
 nullable : Maybe String
@@ -227,7 +227,7 @@ failed =
         let out = Path.Combine(folder, "Spec.dll")
         let code, output, errors = invoke [ "build"; "--project"; folder; "--out"; out ]
         Assert.True((code = 0), output + errors)
-        Assert.Contains("warning B003", errors)
+        Assert.DoesNotContain("B003", errors)
         let loaded = DotElm.Tests.Generated.Running(File.ReadAllBytes out)
         try
             loaded.Start()
@@ -310,6 +310,11 @@ let private buildErrors folder =
 [<InlineData("Int",
              "pure\n    dotnet System.Environment.TickCount64",
              "B002: not pure: Environment.get_TickCount64: reads the clock. Remove pure and declare a Task.")>]
+[<InlineData("String",
+             "pure\n    dotnet System.Net.Dns.GetHostName",
+             "B002: not pure: Dns.GetHostName: uses the process")>]
+[<InlineData("Int", "pure\n    dotnet System.Environment.CurrentManagedThreadId", "uses threads. Remove pure")>]
+[<InlineData("Int", "pure\n    dotnet System.Threading.Thread.GetCurrentProcessorId", "uses threads. Remove pure")>]
 [<InlineData("Float -> Float", "pure\n    dotnet System.Math.Sqr", "System.Math has no public Sqr")>]
 [<InlineData("Float -> Float", "pure\n    dotnet System.Math.sqrt", "System.Math has no public sqrt, but Sqrt")>]
 [<InlineData("Float -> Float", "pure\n    dotnet System.Maths.Sqrt", "there is no type System.Maths")>]
@@ -457,7 +462,7 @@ let ``a command says which options it still needs`` (written: string, expected: 
 [<Theory>]
 [<InlineData(false)>]
 [<InlineData(true)>]
-let ``pureBecause silences only an unknown purity warning`` explain =
+let ``pureBecause is needed when the purity is not known, and allows no effect that was found`` explain =
     let folder = Directory.CreateTempSubdirectory "dotelm-purity"
     try
         let list = Path.Combine(folder.FullName, "type.bind.json")
@@ -467,13 +472,15 @@ let ``pureBecause silences only an unknown purity warning`` explain =
                 "functions":[{"elm":"lookup","method":"System.Type.GetType(System.String)","pure":true"""
         File.WriteAllText(list, json + reason + "}]}")
         let code, _, errors = invoke [ "bind"; list; "--library"; folder.FullName ]
-        Assert.Equal(0, code)
+        Assert.Equal((if explain then 0 else 1), code)
+        Assert.Equal(explain, File.Exists(Path.Combine(folder.FullName, "Types.Bound.cs")))
         if explain then
             Assert.DoesNotContain("B003", errors)
+            let made = File.ReadAllText(Path.Combine(folder.FullName, "src/Types.elm"))
+            Assert.Contains("lookup =\n    pure \"the caller only passes names from its own assembly\"\n", made)
         else
-            Assert.Contains("B003", errors)
-            Assert.Contains("Type.GetType: uses reflection", errors)
-        Assert.True(File.Exists(Path.Combine(folder.FullName, "Types.Bound.cs")))
+            Assert.Contains("B003: purity is not known: Type.GetType: uses reflection", errors)
+            Assert.Contains("explain why it holds with pureBecause", errors)
         File.WriteAllText(
             list,
             """{"package":"demo/types@1.0.0","module":"Types","functions":[
@@ -487,7 +494,7 @@ let ``pureBecause silences only an unknown purity warning`` explain =
         folder.Delete true
 
 /// A library with one hand-written method for each of these, built with what it says on the error output.
-let private handWritten (methods: string) action =
+let private handWrittenWith elm (methods: string) action =
     let folder = Directory.CreateTempSubdirectory "dotelm-purity"
     let previous = Console.Error
     use errors = new StringWriter()
@@ -503,31 +510,90 @@ let private handWritten (methods: string) action =
             + "\n}\n"
         File.WriteAllText(Path.Combine(folder.FullName, "Prices.csproj"), project)
         File.WriteAllText(Path.Combine(folder.FullName, "Prices.cs"), source)
+        let say (text: string) =
+            Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
+            File.WriteAllText(Path.Combine(folder.FullName, "src", "Prices.elm"), text)
+        Option.iter say elm
         Console.SetError errors
-        action (fun () ->
+        action say (fun () ->
             errors.GetStringBuilder().Clear() |> ignore
-            let built = Libraries.assembly folder.FullName |> Host.run
+            let built = ForeignPurity.assembly folder.FullName |> Host.run
             built, errors.ToString())
     finally
         Console.SetError previous
         folder.Delete true
 
+let private handWritten methods action = handWrittenWith None methods (fun _ build -> action build)
+
 [<Fact>]
-let ``hand-written code whose purity is not known is told once, when its library is built`` () =
-    handWritten """
-    [Elm("Prices.find")] public static int Find() => typeof(Prices).GetMethods().Length;
+let ``hand-written code whose purity is not known needs a reason in its foreign module`` () =
+    let claims (find: string) =
+        "foreign module Prices exposing (find, fortyTwo, reflecting)\n\nimport Task exposing (Task)\n\n\n"
+        + "find : Int\nfind =\n    "
+        + find
+        + "\n\n\nfortyTwo : Int\nfortyTwo =\n    pure\n\n\nreflecting : Task String Int\n"
+    handWrittenWith (Some(claims "pure")) """
+    [Elm("Prices.find")] public static long Find() => typeof(Prices).GetMethods().Length;
     [Elm("Prices.fortyTwo")] public static long FortyTwo() => 42;
-    [Elm("Prices.work")] public static DotElm.Core.Task<string, long> Work() =>
-        DotElm.Core.Work.Now<string, long>(_ => DateTime.UtcNow.Ticks);
     [Elm("Prices.reflecting")] public static DotElm.Core.Task<string, long> Reflecting() {
         var count = typeof(Prices).GetMethods().Length;
         return DotElm.Core.Work.Now<string, long>(_ => count);
-    }""" (fun build ->
+    }""" (fun say build ->
+        // It is told each time, and not only when the library is built.
+        for _ in 1..2 do
+            match build () with
+            | Ok _, _ -> failwith "A claim that nobody has checked or explained was accepted."
+            | Error reason, _ ->
+                let line = reason.Split '\n' |> Assert.Single
+                Assert.Contains("Prices.find: B003: purity is not known: Prices.Find → ", line)
+                Assert.EndsWith(
+                    "If it is pure, say why behind the word: pure \"the reason\". Otherwise give a Task.",
+                    line
+                )
+        say (claims "pure \"The methods of a class are always the same\"")
         let built, errors = build ()
-        Assert.True(Result.isOk built)
-        let line = errors.Split('\n', StringSplitOptions.RemoveEmptyEntries) |> Assert.Single
-        Assert.Contains("Prices.find: warning B003: purity is not known: Prices.Find → ", line)
+        Assert.Equal((true, ""), (Result.isOk built, errors))
         Assert.Equal((built, ""), build ()))
+
+[<Fact>]
+let ``a reason allows no effect that was found, and one that nobody needs is told`` () =
+    let claims =
+        "foreign module Prices exposing (clock, fortyTwo)\n\n\n"
+        + "clock : Int\nclock =\n    pure \"It is a slow clock\"\n\n\n"
+        + "fortyTwo : Int\nfortyTwo =\n    pure \"It is a number\"\n"
+    let clock = "[Elm(\"Prices.clock\")] public static long Clock() => DateTime.UtcNow.Ticks;"
+    let fortyTwo = "[Elm(\"Prices.fortyTwo\")] public static long FortyTwo() => 42;"
+    handWrittenWith (Some claims) (clock + fortyTwo) (fun _ build ->
+        match build () with
+        | Ok _, _ -> failwith "The clock was accepted."
+        | Error reason, errors ->
+            Assert.Contains(
+                "Prices.clock: B002: not pure: Prices.Clock → DateTime.get_UtcNow: reads the clock",
+                reason
+            )
+            Assert.Contains("Prices.fortyTwo: warning: the check sees that it is pure. Remove the reason", errors))
+
+[<Theory>]
+[<InlineData("pure", "B003: purity is not known: Regex.Escape → ")>]
+[<InlineData("pure", "say why behind the word: pure \"the reason\". Otherwise remove pure and declare a Task.")>]
+[<InlineData("pure \"It only reads its text\"", "")>]
+[<InlineData("pure \" \"", "expected a reason behind pure")>]
+let ``a line whose purity is not known needs a reason`` (claim: string, expected: string) =
+    let source =
+        $"module Spec exposing (escape)\n\nescape : String -> String\nescape =\n    {claim}\n"
+        + "    dotnet System.Text.RegularExpressions.Regex.Escape\n"
+    foreignLibrary source (fun folder ->
+        let code, output, errors = invoke [ "check"; "--project"; folder ]
+        Assert.Equal((expected = ""), (code = 0))
+        Assert.Contains(expected, output + errors)
+        if code = 0 then
+            Assert.DoesNotContain("B003", errors)
+            let _, effects, _ = invoke [ "effects"; "--project"; folder ]
+            Assert.Contains(
+                "pure: Spec.escape calls System.Text.RegularExpressions.Regex.Escape at src/Spec.elm:6, "
+                + "unchecked: It only reads its text",
+                effects
+            ))
 
 [<Fact>]
 let ``hand-written code with an effect outside a task is refused, with the path to it`` () =

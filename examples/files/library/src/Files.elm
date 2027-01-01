@@ -120,7 +120,7 @@ files : String -> Task Failure (List String)
 -}
 join : Maybe String -> List (Maybe String) -> Result Failure String
 join =
-    pure
+    pure "It only reads the list and the texts in it"
 
 
 {-| System.IO.File.GetAttributes(System.String)
@@ -149,7 +149,7 @@ same : Maybe String -> Maybe String -> String -> Task Failure Bool
 -}
 distinct : List (Maybe String) -> Result Failure (List String)
 distinct =
-    pure
+    pure "The names are read at once, into a list of Elm"
 
 
 {-| System.Linq.Enumerable.ToDictionary<System.String, System.Int32>(
@@ -157,7 +157,7 @@ distinct =
 -}
 merged : List ( String, Int ) -> Result Failure (List ( String, Int ))
 merged =
-    pure
+    pure "The new dictionary is read at once, into a list of Elm"
 
 
 {-| System.Collections.Generic.CollectionExtensions.GetValueOrDefault<System.String, System.Int64>(
@@ -166,7 +166,7 @@ merged =
 -}
 lookUp : List ( String, Int ) -> String -> Result Failure Int
 lookUp =
-    pure
+    pure "The dictionary is made from a list of Elm for this call alone"
 
 
 {-| System.Collections.Generic.Stack<System.String>..ctor(System.Collections.Generic.IEnumerable<System.String>)

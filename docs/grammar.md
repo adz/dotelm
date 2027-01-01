@@ -151,8 +151,8 @@ port-declaration ::= "port" <lower-name> ":" type-expression
 value-declaration ::= <lower-name> ":" type-expression
                     | <lower-name> pattern-atom+ "=" definition-body
                     | <lower-name> "=" (ensures-body | foreign-body | pure-claim)
-pure-claim ::= "pure"
-foreign-body ::= ("pure" @foreign-below)? platform-binding (@foreign-below platform-binding)*
+pure-claim ::= "pure" (@same-line <string>)?
+foreign-body ::= (pure-claim @foreign-below)? platform-binding (@foreign-below platform-binding)*
 platform-binding ::= "dotnet" @same-line ("new" @same-line qualified-upper-name | foreign-member)
                    | "native" @same-line foreign-member
 foreign-member ::= <upper-name> (~ "." ~ <upper-name>)* (~ "." ~ (<upper-name> | <lower-name>))
@@ -380,6 +380,7 @@ type inference or interface checking:
 | A `port` outside a port module, or with an unsupported shape or payload | R011 |
 | A value definition or a constructor in a foreign module, or a record inside an argument there | R016 |
 | A function in a foreign module with neither a `Task`, `Cmd` or `Sub` nor `pure`, or with both | R016 |
+| A text behind `pure` with nothing in it | R016 |
 | An annotation not immediately before its matching definition, or a foreign binding without its annotation | R007 |
 | A .NET import outside a library | R010 |
 | A `native` binding or import, or more than one `dotnet` binding in a body | R016 |

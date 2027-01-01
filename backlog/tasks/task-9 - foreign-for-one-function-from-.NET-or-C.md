@@ -5,12 +5,12 @@ status: In Progress
 assignee:
   - Duo
 created_date: '2026-12-29T12:04:23Z'
-updated_date: '2027-01-01T13:16:08Z'
+updated_date: '2027-01-01T14:21:14Z'
 field_updated_at:
   status: '2026-12-31T08:43:51.569Z'
   assignee: '2026-12-31T12:24:25.914Z'
   labels: '2026-12-29T12:41:37.725Z'
-  content: '2027-01-01T13:16:08.628Z'
+  content: '2027-01-01T14:21:14.375Z'
 labels:
   - language
   - native
@@ -96,10 +96,9 @@ A `dotnet` line can also name a function of Axial. Its `Flow` becomes a `Task` t
 
 A function in a `foreign module` written by hand says `pure` too (question 9): a definition with only that word, right below the signature. Without it, and without an answer that describes work (`Task`, `Cmd` or `Sub`), it is an error, and so is `pure` on one that describes work. `dotelm bind` writes the claims, and `dotelm effects` lists them for the modules that a program has.
 
-Left to do:
+When the check cannot tell whether a function is pure, that is an error (B003) until the reason stands behind the word (question 10): `pure "It only reads its text"`. Only to silence the warning would have hidden real effects: `Dns.GetHostName`, `Environment.CurrentManagedThreadId` and `Thread.GetCurrentProcessorId` gave no more than B003. They are effects that the check knows now (B002). A reason allows no effect that was found, and `dotelm effects` shows a function with one as unchecked. It holds for `dotnet` lines, for foreign modules written by hand and for `pureBecause` in a list for `dotelm bind`.
 
-1. A place for the reason when the check cannot tell whether a function is pure (question 10).
-2. `native` for C comes later. Today it says that it is not built yet.
+Left to do: `native` for C comes later. Today it says that it is not built yet.
 <!-- SECTION:NOTES:END -->
 
 ## Questions & answers
@@ -327,4 +326,8 @@ Asked 2026-12-31T12:51:16Z
 >     pure "It only reads its text"
 >     dotnet System.Text.RegularExpressions.Regex.Escape
 > ```
+
+Answered 2027-01-01T14:21:14Z
+
+> Yes, error without a reason
 <!-- SECTION:QUESTIONS:END -->

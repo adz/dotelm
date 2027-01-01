@@ -26,7 +26,7 @@ type Values
 -}
 program : List String -> (Values -> program) -> Program
 program =
-    pure
+    pure "It only describes a program, and nothing of it happens before that runs"
 
 
 int : String -> Values -> Int

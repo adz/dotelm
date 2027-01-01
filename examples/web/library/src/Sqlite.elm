@@ -10,17 +10,17 @@ type Value
 
 int : Int -> Value
 int =
-    pure
+    pure "A Value never changes after it is made"
 
 
 text : String -> Value
 text =
-    pure
+    pure "A Value never changes after it is made"
 
 
 null : Value
 null =
-    pure
+    pure "A Value never changes after it is made"
 
 
 asInt : Value -> Maybe Int

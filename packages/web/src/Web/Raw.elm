@@ -19,4 +19,4 @@ serve :
 
 toString : Html Never -> String
 toString =
-    pure
+    pure "It writes Elm values, which never change, into a text"
