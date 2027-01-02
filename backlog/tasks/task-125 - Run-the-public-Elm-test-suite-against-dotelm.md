@@ -1,12 +1,15 @@
 ---
 id: TASK-125
 title: Run the public Elm test suite against dotelm
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Duo
 created_date: '2026-12-31T00:22:34Z'
-updated_date: '2026-12-31T03:17:33Z'
+updated_date: '2027-01-02T10:09:44Z'
 field_updated_at:
   content: '2026-12-31T03:17:33.372Z'
+  status: '2027-01-02T10:09:44.954Z'
+  assignee: '2027-01-02T10:09:44.954Z'
 labels:
   - tests
   - elm
@@ -19,6 +22,9 @@ ordinal: 125000
 workflow_history:
   - at: '2026-12-31T00:22:34Z'
     status: To Do
+  - at: '2027-01-02T10:09:44Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
