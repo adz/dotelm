@@ -1,9 +1,14 @@
 ---
 id: TASK-148
 title: Compare Dafny with the prover on every rule of the repository
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Duo
 created_date: '2027-01-01T14:03:34Z'
+updated_date: '2027-01-02T11:20:36Z'
+field_updated_at:
+  status: '2027-01-02T11:20:36.050Z'
+  assignee: '2027-01-02T11:20:36.050Z'
 labels:
   - prover
 milestone: m-3
@@ -19,6 +24,9 @@ ordinal: 144000
 workflow_history:
   - at: '2027-01-01T14:03:34Z'
     status: To Do
+  - at: '2027-01-02T11:20:36Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
