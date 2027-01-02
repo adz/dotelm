@@ -1,9 +1,14 @@
 ---
 id: TASK-147
 title: Write the duplicates example out as Dafny from Core
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Duo
 created_date: '2027-01-01T14:03:34Z'
+updated_date: '2027-01-02T10:36:25Z'
+field_updated_at:
+  status: '2027-01-02T10:36:25.204Z'
+  assignee: '2027-01-02T10:36:25.204Z'
 labels:
   - prover
 milestone: m-3
@@ -18,6 +23,9 @@ ordinal: 143000
 workflow_history:
   - at: '2027-01-01T14:03:34Z'
     status: To Do
+  - at: '2027-01-02T10:36:25Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
