@@ -46,6 +46,23 @@ every second counts for the whole run, so only what measures time or changes the
 
 Run `mise run check` before a release: only that covers the scores, local speed limits and installing.
 
+### The Elm test suite
+
+`mise run elm-suite` runs the 1,547 programs of the public [Elm test suite](https://github.com/eco-lang/elm-test-suite)
+with `dotelm run`, as anybody would. It is not in `mise run check`, because it takes 9 minutes on 4 cores. A release runs
+it with the package for Linux.
+
+- **What differs** has to be in [differences.txt](../tools/ElmSuite/differences.txt), under its reason. A new difference
+  fails, and so does one that became another or is gone.
+- **Ports, flags and elm/browser** need a host. Programs with these are counted by themselves.
+- **Errors** are compared by their kind, such as a type that is wrong. dotelm has words of its own.
+- **Most programs of the suite are pages,** which nothing runs. A small module beside each works its page out.
+- **Some of them only:** `mise run elm-suite WideRecord` runs those with this in their name.
+- **Another dotelm:** `scripts/elm-suite.sh --dotelm FILE`.
+
+`scripts/elm-suite.sh` names the commit of the suite and fetches it into the user's cache. With a newer commit, judge each
+new difference: a fault of dotelm becomes a task, and the reason in the list names it.
+
 ### A release
 
 Give `Directory.Build.props`, `Mcp.fs` and the lock files the new version, write the text of the release page in
@@ -53,9 +70,9 @@ Give `Directory.Build.props`, `Mcp.fs` and the lock files the new version, write
 `.github/workflows/release.yml` then runs the tests, but for the one that needs the corpus. It makes the packages for
 Linux and Windows, unpacks each on its own system, asks all of them the same (`scripts/answers.sh`), and upgrades them.
 It wraps the same packages as a .NET tool (`scripts/wrap-nuget.sh`), and installs and runs that on each system too.
-It publishes them when the tests and [release speed checks](../docs/running-speed.md#release-speed-checks) pass
-and the answers are the same. Started by hand on GitHub, or by
-`git push origin HEAD:try-release`, it does all that and publishes nothing.
+It publishes them when the tests, the [Elm test suite](#the-elm-test-suite) and the
+[release speed checks](../docs/running-speed.md#release-speed-checks) pass and the answers are the same. Started by hand
+on GitHub, or by `git push origin HEAD:try-release`, it does all that and publishes nothing.
 
 ### Trying things on Windows
 

@@ -24,6 +24,10 @@ run = "scripts/install.sh"
 description = "Make the package for Windows and use it under Wine, which has to be installed"
 run = "scripts/package-windows.sh && scripts/test-windows.sh"
 
+[tasks.elm-suite]
+description = "The public Elm test suite through dotelm, before a release; the part of a name after it runs only those"
+run = "scripts/elm-suite.sh"
+
 [tasks.accept]
 description = "Record the current prover answers, emitted-code hashes and page of commands as expected; review the diff before committing"
 run = "DOTELM_ACCEPT=1 dotnet test tests/DotElm.Tests -v q -m:1 -nr:false --filter 'FullyQualifiedName~AnswerTests|FullyQualifiedName~EmittedTests|FullyQualifiedName~DocsTests'"

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Expected.fs" />
+    <Compile Include="Dotelm.fs" />
+    <Compile Include="Differences.fs" />
+    <Compile Include="SelfTest.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+</Project>

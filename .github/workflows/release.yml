@@ -159,6 +159,33 @@ jobs:
           path: artifacts/${{ matrix.package }}
           if-no-files-found: error
 
+  # What the public Elm test suite expects, asked of the package. What differs is known, with its reason.
+  elm-suite:
+    needs: packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dotelm-linux-x64.tar.gz
+          path: packages
+      - name: The Elm test suite
+        run: |
+          set -o pipefail
+          code=0
+          mkdir installed
+          tar -xzf packages/dotelm-linux-x64.tar.gz -C installed
+          scripts/elm-suite.sh --dotelm installed/dotelm/dotelm 2>&1 | tee suite.txt || code=$?
+          # What is not as the list says is told on the page of the run, which everybody can read.
+          told="$(tail -c 6000 suite.txt)"
+          told="${told//'%'/'%25'}"
+          [ "$code" = 0 ] || echo "::error title=The Elm test suite::${told//$'\n'/'%0A'}"
+          exit "$code"
+
   # The same packages as a .NET tool.
   nuget:
     needs: packages
@@ -284,7 +311,7 @@ jobs:
 
   publish:
     if: github.ref_type == 'tag'
-    needs: [tests, speed, same]
+    needs: [tests, speed, elm-suite, same]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -30,6 +30,7 @@ in
     check.exec = ''exec "$DEVENV_ROOT/scripts/check.sh"'';
     affected.exec = ''exec "$DEVENV_ROOT/scripts/affected.sh" "$@"'';
     format.exec = ''exec "$DEVENV_ROOT/scripts/format.sh" "$@"'';
+    elm-suite.exec = ''exec "$DEVENV_ROOT/scripts/elm-suite.sh" "$@"'';
   };
 
   # The tool looks for these two in tools/. The programs that the restore scripts download do not start on NixOS.

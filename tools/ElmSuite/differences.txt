@@ -1,0 +1,110 @@
+# What the public Elm test suite (https://github.com/eco-lang/elm-test-suite) expects and dotelm does not do, each under
+# its reason. `mise run elm-suite` fails for a difference that is not here, for one that became another, and for one
+# that is gone. Programs that need ports, flags or elm/browser are not here: they are counted by themselves.
+#
+# A line says what the program does instead: `refused with` the codes of docs/codes.md, `not refused`, `other output`,
+# `stops with` a fault, `breaks off with` the exit code of a process that .NET ended, or `does not end`.
+
+== Elm 0.19.1 and its packages do the same. The suite wants what a later Elm should do.
+elm-core/CoreIssue1019StringWordsEmptyTest: other output
+elm-core/CoreIssue1048LogBaseTenTest: other output
+elm-core/StandardA51FunctionEqualityTest: stops with F005
+elm-core/StandardA53CharOrderTest: other output
+elm-core/StandardA53StringOrderTest: other output
+elm-error-catalogue/ErrorMessagesIssue322LetRecursiveRecordLambdaTest: refused with G002
+elm-parser/ParserIssue18IntLeadingZeroTest: other output
+elm-parser/ParserIssue24GetIndentDefaultTest: other output
+elm-parser/ParserIssue25IntCommitsOnLeadingETest: other output
+elm-parser/ParserIssue2MultiCommentNotNestableTest: other output
+elm-parser/ParserIssue41NumberFloatProblemTest: other output
+elm-parser/ParserIssue44FloatCommitsOnLeadingETest: other output
+elm-parser/ParserIssue9DeadEndsToStringTodoTest: other output
+elm-random/RandomIssue21FloatSwappedBoundsTest: other output
+elm-regex/RegexIssue13FindStopsAtEmptyMatchTest: other output
+elm-regex/RegexIssue5EmptyCaptureGroupTest: other output
+elm-time/TimeIssue16CustomZoneEraOrderTest: other output
+elm-time/TimeIssue7ZoneTransitionStartTest: other output
+elm-url/UrlIssue12Ipv6HostTest: other output
+elm/PortPipeBytesRejectTest: refused with R011
+elm/PortPipeBytesTest: refused with R011
+elm/StandardA1UnitPatternGapTest: not refused
+elm/StandardA91BasicsAliasTest: not refused
+elm/StandardA92BytesPortDeclarationTest: refused with R011
+
+== NaN, infinity and -0 are as in Elm 0.19.1, also where the suite wants another rule.
+elm-core/CompilerIssue2362NanTupleEqualityTest: other output
+elm-core/CoreIssue1050NanGreaterThanNanTest: other output
+elm-core/CoreIssue1080ClampNanTest: other output
+elm-core/CoreIssue988NanEqualityReferenceTest: other output
+elm-core/NanLibraryContainerSelfEqualityTest: other output
+elm-core/StandardA46CompareNanTest: other output
+elm-core/StandardA48MinMaxNanTest: other output
+elm-core/StandardA49ClampTest: other output
+elm-core/StandardA65PowOneTest: other output
+elm/CoreIssue988NanContainerSelfEqualityTest: other output
+
+== The suite says itself that no Elm has to do this, with XFAIL.
+elm/CompilerIssue1246LargeIntLiteralTest: refused with T004
+elm/CompilerIssue1822AliasOfRecordAliasConstructorTest: refused with R001
+elm/CompilerIssue1947MultilineStringInLetBinopTest: refused with P001
+elm/CompilerIssue1979ImportOpaqueConstructorsTest: not refused
+elm/CompilerIssue2185PhantomWrapperLetAnnotationTest: refused with T001
+elm/CompilerIssue2366LoneSurrogateCharLiteralTest: refused with P001
+
+== An Int has 64 bits, and a calculation without such an answer stops the program: docs/language.md, docs/codes.md.
+elm-core/CoreIssue960PowNegativeExponentIntTest: stops with F003
+elm-core/StandardA40IntOverflowTest: stops with F001
+elm-core/StandardA42ModByZeroTest: stops with F002
+elm-core/StandardA42RemainderByZeroTest: stops with F002
+elm-core/StandardA42ZeroDivisorTest: stops with F002
+elm-core/StandardA43PowNegativeTest: stops with F003
+elm-core/StandardA44RoundNonFiniteTest: stops with F004
+elm/FloatEdgeTest: stops with F004
+
+== A number that nothing decides is an Int, and in Elm it can be 0.5: dev-docs/core.md.
+elm/StandardA87NumberDefaultCopyTest: stops with F003
+elm/StandardA93MutualNumberDefaultTest: stops with F003
+
+== Half of a surrogate pair is no character: docs/language.md.
+elm-core/CoreIssue1060StringToListLoneSurrogateTest: refused with P001
+elm-json/JsonEncodeLoneSurrogateTest: other output
+elm-parser/ParserLoneLowSurrogateTest: other output
+elm-url/UrlIssue54PercentEncodeLoneSurrogateTest: refused with P001
+
+== Regex.split stops where the pattern matches no characters twice: docs/packages.md. In Elm 0.19.1 it never ends.
+elm-regex/RegexIssue18SplitWordBoundaryTest: other output
+elm-regex/RegexIssue6SplitEmptyRegexTest: other output
+
+== A page is data, which Debug.toString shows: docs/packages.md.
+elm-core/DebugInternalsTest: other output
+elm-html/HtmlApiCoverageTest: other output
+
+== The fields of JSON keep their order, also when their names are numbers: docs/packages.md.
+elm-json/JsonObjectOrderTest: other output
+
+== Two imports may not name the same type, unless the project asks for a warning instead: docs/language.md.
+elm/ImportTypeByNameLaterReplacesTest: refused with R022
+
+== A field that a record type adds takes the place of one with the same name. Elm 0.19.1 does so too, or crashes.
+elm/CompilerIssue1550RecordExtensionDuplicateFieldTest: not refused
+elm/CompilerIssue2182ExtensibleFunctionAliasCrashTest: not refused
+
+== Brackets and expressions, and the parts of a type, can be 128 deep: docs/language.md.
+elm/EtaExpandSeventeenArgumentAliasTest: refused with P001
+elm/WideClosureArity300Test: refused with P001
+
+== There are no shaders, which belong to JavaScript.
+elm/TypeMismatchShaderUnderIntTest: refused with P001
+
+== Ports and flags are for a host, so less is refused: two ports of one name, or flags that can be Int or Float.
+elm/StandardA84DuplicatePortNameTest: not refused
+elm/StandardA96NumberFlagsTest: not refused
+
+== A process that was just spawned may go on before it is stopped: docs/language.md.
+elm-core/ProcessKillRunnableTest: other output
+
+== A sleep of 1 / 0 milliseconds never ends. Node, where the suite was recorded, wakes at once.
+elm-core/ProcessSleepNonFiniteTest: does not end
+
+== Open: 100,000 batches of commands inside one another use up the stack, which ends the process.
+elm-core/CoreIssue1123NestedCmdBatchStackOverflowTest: breaks off with 134
