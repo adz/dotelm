@@ -3,9 +3,14 @@ id: TASK-142
 title: >-
   A change that does something else is told as such when only a mix of inputs
   shows it
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Duo
 created_date: '2026-12-31T13:50:54Z'
+updated_date: '2027-01-02T10:04:36Z'
+field_updated_at:
+  status: '2027-01-02T10:04:36.570Z'
+  assignee: '2027-01-02T10:04:36.570Z'
 labels:
   - prover
 dependencies: []
@@ -15,6 +20,9 @@ ordinal: 138000
 workflow_history:
   - at: '2026-12-31T13:50:54Z'
     status: To Do
+  - at: '2027-01-02T10:04:36Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
