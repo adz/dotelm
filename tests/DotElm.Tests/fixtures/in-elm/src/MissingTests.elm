@@ -106,3 +106,5 @@ numbersTried =
     List.member [ "1", "73192" ] cases
         && List.member [ "0", "73192" ] cases
         && List.member [ "1", "-1" ] cases
+        && List.member [ "1", "73191" ] cases
+        && List.member [ "1", "73193" ] cases

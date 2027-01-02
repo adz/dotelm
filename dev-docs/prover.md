@@ -186,8 +186,11 @@ here proves.
 
 `Changes` lists small changes to the code, and `Missing` finds out which of them nothing notices: it proves the changed
 program and runs its tests. Only rules that can get to the change are asked again. For a change that everything passes,
-`Differing` looks for a value for which both programs differ. A test gets ten times what the slowest one needed on the
-unchanged code, at least one second and at most the usual limit, because a changed program may loop for ever.
+`Differing` looks for a value for which both programs differ. It runs them on many values, with the numbers of the
+program and their neighbours in any mix with `Bool`s and constructors. When all of those agree it asks z3 for a value,
+and runs that too. A value for which the original faults has no result to compare, and is left out. A test gets ten
+times what the slowest one needed on the unchanged code, at least one second and at most the usual limit, because a
+changed program may loop for ever.
 
 ## z3
 

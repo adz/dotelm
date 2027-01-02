@@ -19,7 +19,7 @@ src/Ticket.elm:48:55: arithmetic-swap: `t.reopened + 1` -> `t.reopened - 1`: cau
 | --- | --- | --- |
 | caught | a condition fails and the counterexample reproduces, or a test fails | nothing |
 | conditions too weak | the change behaves differently, and still passes every condition and test | add or tighten a condition or test here |
-| may be equivalent | no input tried told it apart from your code | often harmless; read it |
+| may be equivalent | neither the inputs tried nor the solver z3 told it apart from your code | often harmless; read it |
 | unknown | the change leaves a condition undecided that was proved for your code | not evidence either way |
 | invalid | the change does not compile | nothing; not counted |
 | already fails | your code already fails these conditions | fix that first |

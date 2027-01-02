@@ -9,6 +9,7 @@ module Proof.Inputs exposing
     , make
     , makeSampled
     , makeSampledWithin
+    , nextSeed
     , sample
     , sampleShown
     , samplesOf

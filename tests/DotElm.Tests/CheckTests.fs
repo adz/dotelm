@@ -220,6 +220,27 @@ let ``a rule that says too little is pointed out and fails nothing`` () =
     checks [ "src/Stock.elm", stock "" ] 0 [ "OK: 1 rule proved."; "src/Stock.elm:8:8: no rule or test notices if" ]
 
 [<Fact>]
+let ``a change that only a mix of inputs shows is pointed out too`` () =
+    let valve =
+        """module Valve exposing (isOpen)
+
+
+isOpen : Int -> Bool -> Bool
+isOpen level isFull =
+    ensures not (result && isFull)
+    if level < 40 || level > 60 || isFull then
+        False
+
+    else
+        True
+"""
+    checks [ "src/Valve.elm", valve ] 0 [
+        "OK: "
+        ": no rule or test notices if `40` becomes `41`."
+        "`60` becomes `59`."
+    ]
+
+[<Fact>]
 let ``without rules or tests it says so`` () =
     checks [ "src/Main.elm", "module Main exposing (one)\n\n\none : Int\none =\n    1\n" ] 0 [
         "No rule or test says what the program must do."

@@ -162,7 +162,11 @@ guard readers inputs premises { definition, plan } { name, body } =
             Expr Inputs.listType index (Local 0 [])
 
         applied function arguments =
-            Expr Inputs.boolType index (Apply function arguments)
+            if List.isEmpty arguments then
+                function
+
+            else
+                Expr Inputs.boolType index (Apply function arguments)
 
         ofOutput ( shape, rules ) =
             rules |> List.map (\rule -> applied rule [ Samples.decode input shape ])

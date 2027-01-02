@@ -217,6 +217,114 @@ value =
     Assert.NotEmpty missed
     Assert.Contains("conditions too weak", Missing.text settings report)
 
+/// The changes to the code of a module that nothing notices, as what was there and what came for it, and those that may
+/// do the same. Changes to its conditions are left out.
+let private unnoticed name (text: string) =
+    let report = look [ source name text ] 200 217
+    let lines = text.Split '\n'
+    let having outcome =
+        report.Changes
+        |> List.filter (fun change -> change.Outcome = outcome && not (lines[change.Line - 1].Contains "ensures"))
+        |> List.map (fun change -> change.Before, change.After, change.Detail)
+    having Missing.Missed, having Missing.PossiblyEquivalent
+
+/// A level inside its range, the switch off and the one state where it matters have to meet.
+[<Fact>]
+let ``a change that only a mix of inputs shows is told with that mix`` () =
+    let missed, same =
+        unnoticed
+            "Tank"
+            """module Tank exposing (Phase(..), scan)
+type Phase = Idle | Draining
+type alias Inputs = { level : Int, tooFull : Bool }
+scan : Inputs -> Phase -> ( Phase, Bool )
+scan inputs phase =
+    returns ( next, isOpen )
+    ensures not isOpen || next == Draining
+    if inputs.level < 0 || inputs.level > 100 || inputs.tooFull then
+        ( Idle, False )
+    else
+        case phase of
+            Idle -> ( Idle, False )
+            Draining ->
+                if inputs.level <= 5 then
+                    ( Idle, False )
+                else
+                    ( Draining, True )"""
+    let stopped =
+        missed
+        |> List.filter (fun (before, after, _) -> before.StartsWith "if inputs.level <= 5" && after = "( Idle, False )")
+    let _, _, detail = Assert.Single stopped
+    Assert.Matches(@"^differs for Tank\.scan \{ level = \d+, tooFull = False \} Draining$", detail)
+    // A level of 5 or less stops it in any case, so changes to `inputs.level < 0` do the same.
+    for part in [ "5"; "100"; "inputs.level <= 5" ] do
+        Assert.DoesNotContain(same, fun (before, _, _) -> before = part)
+
+[<Fact>]
+let ``changes to two ranges, two switches and a state are told when they matter, and only then`` () =
+    let missed, same =
+        unnoticed
+            "Pump"
+            """module Pump exposing (Mode(..), flow)
+type Mode = Off | Filling | Rinsing
+flow : Int -> Int -> Bool -> Bool -> Mode -> Int
+flow level heat isOpen isLocked mode =
+    ensures result >= 0
+    if level < 2000 || level > 2040 || isLocked then
+        0
+    else if heat > 310 && heat < 330 && isOpen then
+        case mode of
+            Off -> 0
+            Filling -> if level < 2020 then 7 else 3
+            Rinsing -> 2
+    else
+        0"""
+    Assert.Empty same
+    for part in [ "2000"; "2040"; "310"; "330"; "2020"; "7"; "3"; "2" ] do
+        Assert.Equal(2, missed |> List.filter (fun (before, _, _) -> before = part) |> List.length)
+
+/// Both versions are in one program, which has each named record once.
+[<Fact>]
+let ``a change to a module that names a record is told when it matters`` () =
+    let missed, same =
+        unnoticed
+            "Valve"
+            """module Valve exposing (Outputs, safe, scan)
+type alias Outputs = { inlet : Bool, alarm : Bool }
+safe : Outputs
+safe = { inlet = False, alarm = False }
+scan : Int -> Outputs
+scan level =
+    ensures not result.inlet || not result.alarm
+    if level < 80 then { safe | inlet = True } else safe"""
+    Assert.Empty same
+    Assert.Contains(
+        missed,
+        fun (before, after, detail) -> before = "80" && after = "81" && detail = "differs for Valve.scan 80"
+    )
+
+/// The solver finds what no choice of numbers would, and no change is told that does the same.
+[<Fact>]
+let ``the solver finds the one input that differs, and none where there is none`` () =
+    let missed, same =
+        unnoticed
+            "Solved"
+            """module Solved exposing (larger, secret)
+secret : Int -> Int -> Int
+secret one other =
+    ensures result >= 0
+    if one - 7 * other == 86028125 && one + other == 104395301 then 1 else 0
+larger : Int -> Int -> Int
+larger one other =
+    ensures True
+    if one < other then other + 1 else one + 1"""
+    let places = missed |> List.map (fun (before, _, detail) -> before, detail)
+    Assert.Contains(("86028125", "differs for Solved.secret 102099404 2295897"), places)
+    // Both are one number when they are equal. The largest number faults before and after the change.
+    Assert.Contains(same, fun (before, after, _) -> before = "one < other" && after = "one <= other")
+    Assert.DoesNotContain(missed, fun (before, after, _) -> before = "one < other" && after = "one <= other")
+    Assert.All(missed, fun (_, _, detail: string) -> Assert.DoesNotContain("$", detail))
+
 [<Fact>]
 let ``missing text and json report the same changes and failures`` () =
     let sources = [

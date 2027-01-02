@@ -3,18 +3,20 @@ module Proof.Differing exposing (Difference, compare, isCompared, mutationCases,
 {-| Whether an original and a changed function differ on the same samples.
 -}
 
+import Array
 import Checked exposing (GlobalName, ModuleId, Type(..), TypeName, typeName)
-import Core exposing (Constant(..), Definition, Expr(..), Form(..), Module, TypeDefinition)
+import Core exposing (Binding(..), Constant(..), Definition, Expr(..), Form(..), Group(..), Module, TypeDefinition)
 import Dict exposing (Dict)
 import Proof.Asking as Asking exposing (Asking, Question(..))
 import Proof.Contracts as Contracts
 import Proof.Inputs as Inputs
-import Proof.Model exposing (Plan, Rule, typeKey)
+import Proof.Model as Model exposing (Context, Outcome(..), Plan, Rule, typeKey)
 import Proof.Primitives as Primitives
 import Proof.Reaching as Reaching exposing (World)
 import Proof.Rules as Rules
 import Proof.Samples as Samples
 import Proof.Sampling as Sampling exposing (Ready)
+import Proof.Solver as Solver
 import Set exposing (Set)
 import Types
 
@@ -42,9 +44,12 @@ type alias Tables =
     }
 
 
+{-| `law` says that the two give the same, and `premise` is true where the original has a result.
+-}
 type alias FoundLaw =
     { name : GlobalName
     , law : Definition
+    , premise : Expr
     , owner : Module
     }
 
@@ -52,6 +57,7 @@ type alias FoundLaw =
 type alias PendingLaw =
     { name : GlobalName
     , law : Definition
+    , premise : Expr
     , owner : Module
     , plan : Plan
     , reached : Set TypeName
@@ -111,9 +117,9 @@ compare world original own changed seed =
         else
             Sampling.ready world
                 inputs
-                Dict.empty
+                (pending |> List.map (\{ law, premise } -> ( typeName law.name, premise )) |> Dict.fromList)
                 (List.map asPending pending)
-                |> Asking.andThen (runReady world withLaws pending seed)
+                |> Asking.andThen (runReady world withLaws inputs pending seed)
 
 
 asPending :
@@ -162,39 +168,57 @@ pendLaw world inputs types definitions found =
                     Just
                         { name = found.name
                         , law = found.law
+                        , premise = found.premise
                         , owner = found.owner
                         , plan = plan
                         , reached = reached
                         }
 
 
+{-| What is run first is quick and finds most differences. Only when nothing shows one is the solver asked for one.
+-}
 runReady :
     World
     -> Modules
+    -> Reaching.Inputs
     -> List PendingLaw
     -> Int
     -> Result String (List Ready)
     -> Asking (List Difference)
-runReady world withLaws pending seed readyResult =
+runReady world withLaws inputs pending seed readyResult =
     case readyResult of
         Err _ ->
             Asking.answered []
 
         Ok readyList ->
-            List.map2 (askLaw world withLaws seed) pending readyList
-                |> Asking.all
-                |> Asking.map (List.filterMap identity)
+            let
+                ofEach ask =
+                    List.map2 ask pending readyList
+                        |> Asking.all
+                        |> Asking.map (List.filterMap identity)
+            in
+            ofEach (askLaw withLaws seed)
+                |> Asking.andThen
+                    (\found ->
+                        if List.isEmpty found then
+                            ofEach (solveLaw (contextFor world withLaws inputs))
+
+                        else
+                            Asking.answered found
+                    )
 
 
-askLaw : World -> Modules -> Int -> PendingLaw -> Ready -> Asking (Maybe Difference)
-askLaw world withLaws seed pending ready =
+askLaw : Modules -> Int -> PendingLaw -> Ready -> Asking (Maybe Difference)
+askLaw withLaws seed pending ready =
     let
         numbers =
             numbersIn (definitionsOf withLaws) pending.law
-
-        cases =
-            mutationCases pending.plan numbers seed
     in
+    runCases pending ready (mutationCases pending.plan numbers seed)
+
+
+runCases : PendingLaw -> Ready -> List (List String) -> Asking (Maybe Difference)
+runCases pending ready cases =
     case cases of
         [] ->
             Asking.answered Nothing
@@ -206,6 +230,48 @@ askLaw world withLaws seed pending ready =
                     |> Run ready.program ready.function (not ready.isSafe) 10000
                 )
                 |> Asking.map (differenceOf pending cases)
+
+
+{-| What the solver finds is run as well, so a difference is only told when the two programs show it. A plan with sizes is
+of a type that contains itself, which the solver can't be asked about in one question.
+-}
+solveLaw : Context -> PendingLaw -> Ready -> Asking (Maybe Difference)
+solveLaw context pending ready =
+    if List.isEmpty pending.plan.sizes then
+        Solver.solve { milliseconds = 500, asksTwice = False } context pending.law pending.plan
+            |> Asking.andThen
+                (\outcome ->
+                    case outcome of
+                        Counterexample values _ ->
+                            runCases pending ready [ values ]
+
+                        Doubtful values _ _ _ ->
+                            runCases pending ready [ values ]
+
+                        Valid ->
+                            Asking.answered Nothing
+
+                        Incomplete _ _ _ ->
+                            Asking.answered Nothing
+                )
+
+    else
+        Asking.answered Nothing
+
+
+contextFor : World -> Modules -> Reaching.Inputs -> Context
+contextFor world withLaws inputs =
+    let
+        context =
+            Model.contextOf (definitionsOf withLaws)
+    in
+    { context
+        | types = inputs.types
+        , trusted = world.trusted
+        , reviewed = world.reviewed
+        , opaque = inputs.opaque
+        , countsFaults = False
+    }
 
 
 differenceOf : PendingLaw -> List (List String) -> String -> Maybe Difference
@@ -451,6 +517,7 @@ cloneModule names owner cloned =
     { owner
         | home = cloned
         , types = []
+        , aliases = []
         , conditions = []
         , signatures = Dict.empty
         , ruleTexts = Dict.empty
@@ -509,11 +576,11 @@ collectLaws own original changed names contracts rules types definitions affecte
                             case findDefinitionIn changed definition.name of
                                 Just mutant ->
                                     if typeKey (typeOf mutant.body) == typeKey (typeOf definition.body) then
-                                        Just
-                                            { name = definition.name
-                                            , law = sameLaw contracts rules.rules names definition
-                                            , owner = owner
-                                            }
+                                        let
+                                            ( law, premise ) =
+                                                sameLaw contracts rules.rules names definition
+                                        in
+                                        Just { name = definition.name, law = law, premise = premise, owner = owner }
 
                                     else
                                         Nothing
@@ -734,7 +801,7 @@ sameLaw :
     -> List Rule
     -> Dict TypeName GlobalName
     -> Definition
-    -> Definition
+    -> ( Definition, Expr )
 sameLaw contracts rules names definition =
     let
         boolean =
@@ -758,21 +825,30 @@ sameLaw contracts rules names definition =
         valid =
             lawValid rules names arguments values boolean
 
-        body =
+        wherever holds otherwise =
             List.foldr
-                (\premise rest -> expression boolean (If premise rest (truth boolean)))
-                same
+                (\condition rest -> expression boolean (If condition rest (truth boolean otherwise)))
+                holds
                 (requires ++ valid)
 
         bodyKind =
             List.foldr Function boolean arguments
 
-        wrapped =
+        wrapped body =
             if List.isEmpty parameters then
                 body
 
             else
                 expression bodyKind (Lambda parameters body)
+
+        -- Where the original faults there is no result to compare. Its value is not used, but it may fault, so it is
+        -- worked out.
+        original =
+            lawCall definition result values (lawGlobal names definition.name)
+
+        hasResult =
+            expression boolean
+                (Let (Group False [ Binding 9100000 "original" [] original ]) (truth boolean True))
 
         originalName =
             definition.name
@@ -780,12 +856,14 @@ sameLaw contracts rules names definition =
         lawName =
             { originalName | name = "$mutationSame/" ++ originalName.name }
     in
-    { name = lawName, quantified = [], body = wrapped }
+    ( { name = lawName, quantified = [], body = wrapped (wherever same True) }
+    , wrapped (wherever hasResult False)
+    )
 
 
-truth : Type -> Expr
-truth boolean =
-    expression boolean (Constant (Bool True))
+truth : Type -> Bool -> Expr
+truth boolean value =
+    expression boolean (Constant (Bool value))
 
 
 lawParameters : List Type -> List Core.Parameter
@@ -820,12 +898,24 @@ lawSame names definition result boolean values =
                 (Function result (Function result boolean))
                 (External "Elm.Kernel.Utils.equal" [ result ])
 
-        one name =
-            expression result
-                (Apply (expression (typeOf definition.body) (Global name [])) values)
+        one =
+            lawCall definition result values
     in
     expression boolean
         (Apply equality [ one (lawGlobal names definition.name), one definition.name ])
+
+
+lawCall : Definition -> Type -> List Expr -> GlobalName -> Expr
+lawCall definition result values name =
+    let
+        called =
+            Global name []
+    in
+    if List.isEmpty values then
+        expression result called
+
+    else
+        expression result (Apply (expression (typeOf definition.body) called) values)
 
 
 lawRequires :
@@ -934,6 +1024,7 @@ mutationCases plan numbers seed =
             , edgeCases plan numbers
             , slotCases plan numbers
             , combinationCases plan
+            , mixedCases plan numbers seed
             ]
     in
     List.concat stages |> distinctWords
@@ -1124,6 +1215,77 @@ combinationCases plan =
                         |> Tuple.second
                         |> List.reverse
                 )
+
+
+{-| Each slot by itself gets a number of the program, or one beside it, so that values inside several ranges meet any
+`Bool`s and constructors.
+-}
+mixedCases : Plan -> List Int -> Int -> List (List String)
+mixedCases plan numbers seed =
+    let
+        wholes =
+            distinctInts ([ 0, 1, -1 ] ++ List.concatMap besides numbers) |> Array.fromList
+
+        bits =
+            Array.fromList [ 0, 1 ]
+
+        -- A plan with sizes does not say which slots are bits. So half of what they get is 0 or 1.
+        choicesFor isBit turn =
+            if isBit || (not (List.isEmpty plan.sizes) && modBy 2 (turn // 65536) == 0) then
+                bits
+
+            else
+                wholes
+
+        chosen choices turn =
+            Array.get (modBy (Array.length choices) turn) choices |> Maybe.withDefault 0 |> String.fromInt
+
+        slot ( index, isBit ) ( found, current ) =
+            let
+                kindTurn =
+                    Inputs.nextSeed current
+
+                turn =
+                    Inputs.nextSeed kindTurn
+
+                word =
+                    if index == 0 && not (List.isEmpty plan.sizes) then
+                        modBy (List.length plan.sizes) turn |> String.fromInt
+
+                    else
+                        chosen (choicesFor isBit kindTurn) turn
+            in
+            ( word :: found, turn )
+
+        slots =
+            List.indexedMap Tuple.pair plan.bits
+
+        next _ ( found, current ) =
+            let
+                ( words, after ) =
+                    List.foldl slot ( [], current ) slots
+            in
+            ( List.reverse words :: found, after )
+    in
+    List.range 1 512 |> List.foldl next ( [], seed ) |> Tuple.first |> List.reverse
+
+
+{-| A number and its neighbours, where a comparison with it changes. The largest and the smallest have only one.
+-}
+besides : Int -> List Int
+besides number =
+    (if number > -9223372036854775808 then
+        [ number - 1 ]
+
+     else
+        []
+    )
+        ++ (if number < 9223372036854775807 then
+                [ number, number + 1 ]
+
+            else
+                [ number ]
+           )
 
 
 distinctWords : List (List String) -> List (List String)

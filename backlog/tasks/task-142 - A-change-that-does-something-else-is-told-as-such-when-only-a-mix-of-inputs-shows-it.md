@@ -3,14 +3,15 @@ id: TASK-142
 title: >-
   A change that does something else is told as such when only a mix of inputs
   shows it
-status: In Progress
+status: Done
 assignee:
   - Duo
 created_date: '2026-12-31T13:50:54Z'
-updated_date: '2027-01-02T10:04:36Z'
+updated_date: '2027-01-02T10:18:38Z'
 field_updated_at:
-  status: '2027-01-02T10:04:36.570Z'
+  status: '2027-01-02T10:18:38.157Z'
   assignee: '2027-01-02T10:04:36.570Z'
+  content: '2027-01-02T10:18:38.157Z'
 labels:
   - prover
 dependencies: []
@@ -23,6 +24,10 @@ workflow_history:
   - at: '2027-01-02T10:04:36Z'
     from: To Do
     status: In Progress
+  - at: '2027-01-02T10:18:38Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -76,8 +81,8 @@ A way that may be better than more samples: ask z3 for arguments for which the t
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The program above has its change told as too weak, with arguments that show it
-- [ ] #2 A test has a function with two ranges of numbers, two Bools and a custom type, and changes that matter there are told as too weak
-- [ ] #3 dotelm check tells of them too
-- [ ] #4 A change that really does the same is still not told as too weak
+- [x] #1 The program above has its change told as too weak, with arguments that show it
+- [x] #2 A test has a function with two ranges of numbers, two Bools and a custom type, and changes that matter there are told as too weak
+- [x] #3 dotelm check tells of them too
+- [x] #4 A change that really does the same is still not told as too weak
 <!-- AC:END -->

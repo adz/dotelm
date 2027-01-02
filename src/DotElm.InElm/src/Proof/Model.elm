@@ -197,6 +197,9 @@ type alias Context =
     -- This is a step of a proof by induction or by cases. What breaks a step is never shown as an example.
     , isStep : Bool
 
+    -- Whether a fault breaks the rule too. Not when two programs are compared: where one faults, they may both do.
+    , countsFaults : Bool
+
     -- By the function whose result they speak about.
     , lemmas : Dict TypeName (List Lemma)
     }
@@ -215,6 +218,7 @@ contextOf definitions =
     , facts = Set.empty
     , walks = Dict.empty
     , isStep = False
+    , countsFaults = True
     , lemmas = Dict.empty
     }
 

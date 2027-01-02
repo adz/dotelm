@@ -2470,10 +2470,21 @@ violationFor root inputs =
                 applyFunction head inputs
                     |> andThen
                         (\( value, applicationNever ) ->
-                            expectBoolean value
-                                |> andThen (solverAnd applicationNever)
-                                |> andThen (solverAnd headNever)
-                                |> andThen solverNegate
+                            gets (.context >> .countsFaults)
+                                |> andThen
+                                    (\countsFaults ->
+                                        if countsFaults then
+                                            expectBoolean value
+                                                |> andThen (solverAnd applicationNever)
+                                                |> andThen (solverAnd headNever)
+                                                |> andThen solverNegate
+
+                                        else
+                                            expectBoolean value
+                                                |> andThen solverNegate
+                                                |> andThen (solverAnd applicationNever)
+                                                |> andThen (solverAnd headNever)
+                                    )
                                 |> andThen
                                     (\fails ->
                                         gets .takenAsImpossible |> andThen (\taken -> solverOr taken fails)
