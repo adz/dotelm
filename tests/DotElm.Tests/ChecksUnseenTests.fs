@@ -263,6 +263,99 @@ let ``zero admissible recursive cases is stated plainly rather than counted as p
     Assert.Equal(Checks.Verdict.Unknown, good.Verdict)
     Assert.Contains("none met the assumptions", good.Diagnostic.Found)
 
+let private marks requires ensures rest =
+    source
+        "Marks"
+        ("module Marks exposing (Marks, first, none, over)\ntype Marks = None | Mark Int Marks\n\
+          none : Marks\nnone = None\nover : Int -> Marks -> Marks\nover number marks =\n"
+         + requires
+         + "    Mark (number + 1) marks\nfirst : Marks -> Int\nfirst marks =\n"
+         + ensures
+         + "    case marks of\n        None -> 0\n        Mark number _ -> number\n"
+         + rest)
+
+let private aboutFirst sources =
+    let report = Proofs.run sources
+    report.Answers |> List.find (fun answer -> answer.Property.Name.StartsWith "first/")
+
+/// Nothing but `over` adds a mark, and it can't be called with the largest number. So no program has the smallest one.
+[<Fact>]
+let ``a value that no program can make breaks no promise`` () =
+    let requires = "    requires number < 9223372036854775807\n"
+    let answer = aboutFirst [ marks requires "    ensures result > -9223372036854775808\n" "" ]
+    Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
+    Assert.Contains("met assumptions", answer.Diagnostic.Found)
+    let wrong = aboutFirst [ marks requires "    ensures result < 2\n" "" ]
+    Assert.Equal(Checks.Verdict.Refuted, wrong.Verdict)
+    Assert.Equal(Some "(Marks.over 1 Marks.none)", wrong.Counterexample)
+
+[<Fact>]
+let ``what a value asks of the numbers in it is told when no sample keeps it`` () =
+    let answer = aboutFirst [ marks "    requires number == 77\n" "    ensures result /= 78\n" "" ]
+    // Only the value without a mark is left, which says nothing about the others.
+    Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
+    Assert.Matches(@"\d+ generated cases ran; \d+ met assumptions", answer.Diagnostic.Found)
+    Assert.True((answer.Met < answer.Samples), $"{answer.Met} of {answer.Samples}")
+
+/// A call inside the value breaks the promise, and so does one of an argument in a list.
+[<Fact>]
+let ``no example holds a call that breaks a requires, however deep it is`` () =
+    let counted =
+        "total : List Marks -> Int\ntotal all =\n    ensures result < 3\n    case all of\n        [] -> 0\n        \
+         one :: others -> depth one + total others\ndepth : Marks -> Int\ndepth marks =\n    case marks of\n        \
+         None -> 0\n        Mark _ rest -> 1 + depth rest\n"
+    let sources = [
+        let text = marks "    requires number < 0\n" "" counted
+        { text with Text = text.Text.Replace("exposing (Marks, ", "exposing (Marks, total, ") }
+    ]
+    let answer = (Proofs.run sources).Answers |> List.find (fun answer -> answer.Property.Name.StartsWith "total/")
+    // Each list item and each mark counts, so what is small enough to be tried has at most two marks.
+    Assert.NotEqual(Checks.Verdict.Proved, answer.Verdict)
+    for number in System.Text.RegularExpressions.Regex.Matches(defaultArg answer.Counterexample "", @"over (\d+)") do
+        Assert.Fail $"over {number.Groups[1].Value} can't be called"
+
+/// A check can promise something too, and asks nothing of its argument.
+[<Fact>]
+let ``a check with a promise of its own runs with values that functions make`` () =
+    let law claim =
+        let text =
+            $"module Laws exposing (.. )\nimport Marks exposing (Marks)\nsteady : Marks -> Bool\nsteady marks =\n    \
+              ensures result\n    Marks.first marks {claim}\n"
+        { source "Laws" text with Path = "checks/Laws.elm" }
+    let verdicts claim =
+        (Proofs.run [ marks "    requires number < 0\n" "" ""; law claim ]).Answers
+        |> List.filter (fun answer -> answer.Property.Name.StartsWith "steady")
+        |> List.map _.Verdict
+        |> List.distinct
+    Assert.Equal<Checks.Verdict list>([ Checks.Verdict.Unknown ], verdicts "<= 0")
+    Assert.Equal<Checks.Verdict list>([ Checks.Verdict.Refuted ], verdicts "== 0")
+
+/// Inside its module a function can be given a value that the others never give away.
+[<Fact>]
+let ``a function that a module keeps to itself is tried with any value of its types`` () =
+    let inner = "second : Marks -> Int\nsecond marks =\n    ensures result < 5\n    first marks\n"
+    let used = "both : Int\nboth = second (Mark 7 None)\n"
+    let text = marks "    requires number < 0\n" "" (inner + used)
+    let sources = [ { text with Text = text.Text.Replace("exposing (Marks, ", "exposing (Marks, both, ") } ]
+    let answer = (Proofs.run sources).Answers |> List.find (fun answer -> answer.Property.Name = "second/ensures1")
+    Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
+
+/// The functions of the module take data of any size too.
+[<Fact>]
+let ``a hidden value made of a list still shows what is wrong`` () =
+    let report =
+        Proofs.run [
+            source
+                "Pile"
+                "module Pile exposing (Pile, fromList, height)\ntype Pile = Bottom | On Int Pile\n\
+                 fromList : List Int -> Pile\nfromList items =\n    case items of\n        [] -> Bottom\n        \
+                 first :: rest -> On first (fromList rest)\nheight : Pile -> Int\nheight pile =\n    \
+                 ensures result < 2\n    case pile of\n        Bottom -> 0\n        On _ rest -> 1 + height rest\n"
+        ]
+    let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "height/ensures1")
+    Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
+    Assert.Equal(Some "(Pile.fromList [0, 0])", answer.Counterexample)
+
 let private contractChain implementation relay = [
     source
         "Cell"

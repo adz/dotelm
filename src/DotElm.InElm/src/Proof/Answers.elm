@@ -34,8 +34,8 @@ type alias Report =
     List Answer
 
 
-{-| What one run of the prover is about. `forced` are rules though nothing else says so. `examples` are wanted to fail:
-that
+{-| What one run of the prover is about. `forced` are rules though nothing else says so. `required` has what each
+function requires, by its name. `examples` are wanted to fail: that
 shows that something meets a condition. `opened` proves rules by opening calls; its flag says that no other way is left.
 -}
 type alias Task =
@@ -43,6 +43,7 @@ type alias Task =
     , inputs : Inputs
     , forced : Set TypeName
     , premises : Dict TypeName Expr
+    , required : Dict TypeName Expr
     , opened : Bool -> List Wanted -> Asking (Dict TypeName String)
     }
 
@@ -119,6 +120,7 @@ withTypeRules world opened forced premises modules =
             , inputs = Reaching.inputsOf world rules.modules (TypeRules.inputs rules.rules)
             , forced = Set.union forced rules.forced
             , premises = rules.assumptions
+            , required = premises
             , opened = opened
             }
             |> Asking.map (TypeRules.finish world.isCheck modules rules)
@@ -129,6 +131,7 @@ withTypeRules world opened forced premises modules =
             , inputs = Reaching.inputsOf world modules Dict.empty
             , forced = forced
             , premises = premises
+            , required = premises
             , opened = opened
             }
 
@@ -140,7 +143,7 @@ answersOf task =
     let
         -- Of the whole program, so found once and not again for each rule.
         makers =
-            producers task
+            Reaching.offered task.inputs
 
         ( stopped, pending ) =
             selected task |> List.map (prepared task makers) |> separated
@@ -225,6 +228,9 @@ prepared task makers ( owner, definition ) =
 
         refused reason =
             Err { answer = Wording.incompleteAnswer owner definition reason, view = Nothing, rule = Nothing }
+
+        arguments =
+            Tuple.first (Types.split kind)
     in
     if not (List.isEmpty definition.quantified) then
         refused
@@ -235,7 +241,7 @@ prepared task makers ( owner, definition ) =
             )
 
     else
-        case Inputs.makeSampled task.inputs.types makers (Tuple.first (Types.split kind)) largestSample of
+        case Inputs.makeSampled (hiddenFrom task owner definition) task.inputs.types makers arguments largestSample of
             Err reason ->
                 refused (Unsupported reason)
 
@@ -265,6 +271,25 @@ prepared task makers ( owner, definition ) =
                                     |> Result.toMaybe
                                     |> Maybe.map pending
                             }
+
+
+{-| The types whose values only come from functions, for whoever calls the function that a rule is about. One that its
+module keeps to itself is called from inside, where the constructors of the module's own types can be used.
+-}
+hiddenFrom : Task -> Module -> Definition -> Set TypeName
+hiddenFrom { inputs } owner { name } =
+    let
+        about =
+            String.split "/" name.name |> List.head |> Maybe.withDefault name.name
+
+        own =
+            ( owner.home.package, owner.home.name )
+    in
+    if Set.member about owner.exports then
+        inputs.opaque
+
+    else
+        Set.filter (\( home, _ ) -> home /= own) inputs.opaque
 
 
 {-| A rule that is not run can still be proved: then the function that can't be run may give any value. When the rule
@@ -331,8 +356,11 @@ placedAt task owner site name at answer =
 {-| What makes a rule's inputs, and what it assumes.
 -}
 extra : Task -> Definition -> Plan -> List TypeName
-extra { inputs, premises } definition plan =
+extra { inputs, premises, required } definition plan =
     let
+        makers =
+            Inputs.globals plan
+
         ofPremise =
             Dict.get (Model.keyOf definition) premises
                 |> Maybe.map (Contracts.references >> Set.toList)
@@ -343,18 +371,7 @@ extra { inputs, premises } definition plan =
                 |> List.concatMap Tuple.second
                 |> List.concatMap (Contracts.references >> Set.toList)
     in
-    Set.toList (Inputs.globals plan) ++ ofPremise ++ ofResults
-
-
-{-| Functions that a module offers can make values of a type whose constructors it hides. In a hurry only values count.
--}
-producers : Task -> Dict TypeName Definition
-producers { inputs } =
-    let
-        isOffered ( ( home, name ), _ ) =
-            Dict.get home inputs.modules |> Maybe.map (.exports >> Set.member name) |> Maybe.withDefault False
-    in
-    Dict.toList inputs.definitions |> List.filter isOffered |> Dict.fromList
+    Set.toList (Set.union makers (Sampling.requiredOf required makers)) ++ ofPremise ++ ofResults
 
 
 {-| Rules about functions that call themselves are first proved by opening calls, because no samples have to run then.
@@ -394,7 +411,7 @@ withSamples task found =
         ( done, open ) =
             List.partition needsNone found
     in
-    Sampling.ready task.world task.inputs task.premises (List.map Tuple.first open)
+    Sampling.ready task.world task.inputs task.premises task.required (List.map Tuple.first open)
         |> Asking.andThen (settled task open)
         |> Asking.map (List.append (List.map (Tuple.first >> proved) done))
 

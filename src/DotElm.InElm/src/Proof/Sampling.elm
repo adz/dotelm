@@ -1,4 +1,4 @@
-module Proof.Sampling exposing (Found, Ready, Trouble(..), confirmed, ready, replayOf, sampled)
+module Proof.Sampling exposing (Found, Ready, Trouble(..), confirmed, ready, replayOf, requiredOf, sampled)
 
 {-| Runs a rule on many cases, as part of a real program. When a case fails, it looks for a smaller one that fails too.
 -}
@@ -7,6 +7,7 @@ import Checked exposing (GlobalName, ModuleId, Type(..), TypeName, typeName)
 import Core exposing (Constant(..), Definition, Expr(..), Form(..), Module)
 import Dict exposing (Dict)
 import Proof.Asking as Asking exposing (Asking, Question(..))
+import Proof.Contracts as Contracts
 import Proof.Inputs as Inputs
 import Proof.Model exposing (Answer, Plan, Verdict(..), typeKey)
 import Proof.Reaching as Reaching exposing (Inputs, World)
@@ -50,10 +51,17 @@ type alias Pending =
     { owner : Module, definition : Definition, plan : Plan, reached : Set TypeName }
 
 
-{-| Makes one program that has all these rules, and loads it. `premises` has what a rule assumes, by its name.
+{-| Makes one program that has all these rules, and loads it. `premises` has what a rule assumes, by its name, and
+`required` what a function requires.
 -}
-ready : World -> Inputs -> Dict TypeName Expr -> List Pending -> Asking (Result String (List Ready))
-ready world inputs premises pending =
+ready :
+    World
+    -> Inputs
+    -> Dict TypeName Expr
+    -> Dict TypeName Expr
+    -> List Pending
+    -> Asking (Result String (List Ready))
+ready world inputs premises required pending =
     let
         bridge =
             unusedName inputs "DotElmChecks"
@@ -67,9 +75,18 @@ ready world inputs premises pending =
         guards =
             List.map2 (guard readers inputs premises) pending wrappers |> List.filterMap identity
 
+        makers =
+            pending |> List.foldl (.plan >> Inputs.globals >> Set.union) Set.empty
+
+        kept =
+            keeping (Dict.filter (\name _ -> Set.member name makers) required)
+
         program =
             world.make
-                (adapter bridge pending (Samples.definitions readers) (wrappers ++ guards)
+                (adapter bridge
+                    pending
+                    (Samples.definitions readers |> List.map kept)
+                    (wrappers ++ guards |> List.map kept)
                     :: needed inputs (pending |> List.foldl (.reached >> Set.union) Set.empty)
                 )
                 (List.map .name (wrappers ++ guards))
@@ -136,6 +153,57 @@ ofInputs readers plan index use =
     in
     Lambda [ { local = 0, name = "inputs", kind = Inputs.listType } ] (Samples.arguments readers plan input use)
         |> Expr (Function Inputs.listType Inputs.boolType) index
+
+
+{-| The names of everything in what these functions require.
+-}
+requiredOf : Dict TypeName Expr -> Set TypeName -> Set TypeName
+requiredOf required names =
+    Set.toList names
+        |> List.filterMap (\name -> Dict.get name required)
+        |> List.map Contracts.references
+        |> List.foldl Set.union Set.empty
+
+
+{-| A program can't make a value with a call that breaks a `requires`. Such a case says nothing about a rule, so making
+the value ends with a fault that `RuleRuns.fs` knows, and the case does not count.
+-}
+keeping : Dict TypeName Expr -> Definition -> Definition
+keeping required definition =
+    if Dict.isEmpty required then
+        definition
+
+    else
+        { definition | body = keepingIn required definition.body }
+
+
+keepingIn : Dict TypeName Expr -> Expr -> Expr
+keepingIn required (Expr kind site form) =
+    let
+        kept =
+            Core.withChildren form (Core.children form |> List.map (keepingIn required)) |> Expr kind site
+    in
+    case ( form, kept ) of
+        ( Apply (Expr _ _ (Global name _)) _, Expr _ _ (Apply _ values) ) ->
+            case Dict.get (typeName name) required of
+                Just predicate ->
+                    Expr kind site (If (Expr Inputs.boolType site (Apply predicate values)) kept (notMade kind site))
+
+                Nothing ->
+                    kept
+
+        _ ->
+            kept
+
+
+notMade : Type -> Int -> Expr
+notMade kind site =
+    Expr kind
+        site
+        (Apply
+            (Expr (Function Inputs.stringType kind) site (External "Elm.Kernel.Debug.todo" [ kind ]))
+            [ Expr Inputs.stringType site (Constant (Text "no program can make this value")) ]
+        )
 
 
 {-| Whether a case meets what its rule assumes. Nothing for a rule that assumes nothing.
@@ -233,6 +301,7 @@ adapter bridge pending readers functions =
         Dict.fromList
             [ ( "Elm.Kernel.Utils.equal", scheme (Function unknown (Function unknown Inputs.boolType)) )
             , ( "Elm.Kernel.List.cons", scheme (Function unknown (Function listOf listOf)) )
+            , ( "Elm.Kernel.Debug.todo", scheme (Function Inputs.stringType unknown) )
             ]
     , sites = List.concatMap siteOf pending
     , derived = Dict.empty

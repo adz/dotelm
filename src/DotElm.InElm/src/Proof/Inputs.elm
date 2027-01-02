@@ -14,6 +14,7 @@ module Proof.Inputs exposing
     , sampleShown
     , samplesOf
     , show
+    , stringType
     , texts
     )
 
@@ -644,8 +645,11 @@ make types arguments =
 -- SAMPLING WITH RECURSIVE TYPES
 
 
+{-| `hidden` has the types whose constructors can't be used here, so that only calls of `producers` make their values.
+-}
 type alias Sampling =
     { types : Dict TypeName TypeDefinition
+    , hidden : Set TypeName
     , producers : Dict TypeName Definition
     , work : Int
     , memo : Dict ( String, Int ) (List ( Shape, Int ))
@@ -1022,6 +1026,24 @@ valuesList fuel kind element state =
 
 valuesNamed : Int -> Type -> GlobalName -> List Type -> Work (List ( Shape, Int ))
 valuesNamed fuel kind global given state =
+    if Set.member (typeName global) state.hidden then
+        case produced fuel kind state of
+            Err reason ->
+                Err reason
+
+            -- No function makes one that is small enough. Then its constructors are better than nothing.
+            Ok ( [], after ) ->
+                valuesOfCases fuel kind global given after
+
+            made ->
+                made
+
+    else
+        valuesOfCases fuel kind global given state
+
+
+valuesOfCases : Int -> Type -> GlobalName -> List Type -> Work (List ( Shape, Int ))
+valuesOfCases fuel kind global given state =
     case Dict.get (typeName global) state.types of
         Just definition ->
             case collectCases fuel kind given definition definition.cases [] state of
@@ -1283,7 +1305,7 @@ collectProducers fuel kind wantedModule entries chunks state =
                             1
                 in
                 if cost <= fuel && recursive <= 1 then
-                    case inputsWork fuel kind cost arguments state of
+                    case inputsWork (fuel - cost) kind arguments state of
                         Err reason ->
                             Err reason
 
@@ -1307,8 +1329,10 @@ collectProducers fuel kind wantedModule entries chunks state =
                 collectProducers fuel kind wantedModule rest chunks state
 
 
-inputsWork : Int -> Type -> Int -> List Type -> Work (List ( List Shape, Int ))
-inputsWork fuel kind cost arguments state =
+{-| The arguments of a function that makes values of `kind`, of `fuel` together.
+-}
+inputsWork : Int -> Type -> List Type -> Work (List ( List Shape, Int ))
+inputsWork fuel kind arguments state =
     case arguments of
         [] ->
             Ok ( [ ( [], 0 ) ], state )
@@ -1317,17 +1341,17 @@ inputsWork fuel kind cost arguments state =
             let
                 optionsWork =
                     if sameType first kind then
-                        produced (fuel - cost) kind
+                        produced fuel kind
 
                     else
-                        sampleValues 0 first
+                        sampleValues fuel first
             in
             case optionsWork state of
                 Err reason ->
                     Err reason
 
                 Ok ( options, after ) ->
-                    case collectInputTails fuel kind cost rest options [] after of
+                    case collectInputTails fuel kind rest options [] after of
                         Err reason ->
                             Err reason
 
@@ -1338,19 +1362,18 @@ inputsWork fuel kind cost arguments state =
 collectInputTails :
     Int
     -> Type
-    -> Int
     -> List Type
     -> List ( Shape, Int )
     -> List (List ( List Shape, Int ))
     -> Sampling
     -> Result String ( List ( List Shape, Int ), Sampling )
-collectInputTails fuel kind cost rest options chunks state =
+collectInputTails fuel kind rest options chunks state =
     case options of
         [] ->
             Ok ( List.concat (List.reverse chunks), state )
 
         ( item, used ) :: remaining ->
-            case inputsWork fuel kind cost rest state of
+            case inputsWork (fuel - used) kind rest state of
                 Err reason ->
                     Err reason
 
@@ -1361,7 +1384,7 @@ collectInputTails fuel kind cost rest options chunks state =
                                 (\( shapes, more ) -> ( item :: shapes, used + more ))
                                 tails
                     in
-                    collectInputTails fuel kind cost rest remaining (added :: chunks) after
+                    collectInputTails fuel kind rest remaining (added :: chunks) after
 
 
 sampleCombinations : Int -> List Type -> Work (List ( List Shape, Int ))
@@ -1376,7 +1399,7 @@ sampleCombinations fuel kinds state =
                     Err reason
 
                 Ok ( valueChoices, afterValues ) ->
-                    case produced fuel kind afterValues of
+                    case producedBesides fuel kind afterValues of
                         Err reason ->
                             Err reason
 
@@ -1393,6 +1416,22 @@ sampleCombinations fuel kinds state =
 
                                 Ok ( combined, last ) ->
                                     capList combined last
+
+
+{-| What functions make of a type besides what its constructors make. Those of a hidden type are in its values already.
+-}
+producedBesides : Int -> Type -> Work (List ( Shape, Int ))
+producedBesides fuel kind state =
+    case kind of
+        Checked.Named global _ ->
+            if Set.member (typeName global) state.hidden then
+                Ok ( [], state )
+
+            else
+                produced fuel kind state
+
+        _ ->
+            produced fuel kind state
 
 
 collectCombinationHeads :
@@ -1423,15 +1462,17 @@ collectCombinationHeads fuel rest heads chunks state =
 
 
 sampledFallback :
-    Dict TypeName TypeDefinition
+    Set TypeName
+    -> Dict TypeName TypeDefinition
     -> Dict TypeName Definition
     -> List Type
     -> Int
     -> Result String Plan
-sampledFallback types producers arguments maximum =
+sampledFallback hidden types producers arguments maximum =
     let
         start =
             { types = types
+            , hidden = hidden
             , producers = producers
             , work = 0
             , memo = Dict.empty
@@ -1676,34 +1717,36 @@ shapeAt index items fallback =
 
 
 makeSampledUsing :
-    Dict TypeName TypeDefinition
+    Set TypeName
+    -> Dict TypeName TypeDefinition
     -> Dict TypeName Definition
     -> List Type
     -> Int
     -> Result String Plan
-makeSampledUsing types producers arguments maximum =
+makeSampledUsing hidden types producers arguments maximum =
     case make types arguments of
         Ok plan ->
             Ok plan
 
         Err reason ->
             if String.contains "recursive input" reason then
-                sampledFallback types producers arguments maximum
+                sampledFallback hidden types producers arguments maximum
 
             else
                 Err reason
 
 
 makeSampledWithin :
-    Dict TypeName TypeDefinition
+    Set TypeName
+    -> Dict TypeName TypeDefinition
     -> Dict TypeName Definition
     -> List Type
     -> Int
     -> Result String Plan
-makeSampledWithin types producers arguments maximum =
+makeSampledWithin hidden types producers arguments maximum =
     let
         tryBound bound =
-            case makeSampledUsing types producers arguments bound of
+            case makeSampledUsing hidden types producers arguments bound of
                 Err reason ->
                     if bound > 0 && String.contains "enumeration exceeds" reason then
                         tryBound (bound - 1)
@@ -1718,13 +1761,14 @@ makeSampledWithin types producers arguments maximum =
 
 
 makeSampled :
-    Dict TypeName TypeDefinition
+    Set TypeName
+    -> Dict TypeName TypeDefinition
     -> Dict TypeName Definition
     -> List Type
     -> Int
     -> Result String Plan
-makeSampled types producers arguments maximum =
-    makeSampledWithin types producers arguments maximum
+makeSampled hidden types producers arguments maximum =
+    makeSampledWithin hidden types producers arguments maximum
 
 
 

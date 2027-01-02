@@ -325,6 +325,31 @@ larger one other =
     Assert.DoesNotContain(missed, fun (before, after, _) -> before = "one < other" && after = "one <= other")
     Assert.All(missed, fun (_, _, detail: string) -> Assert.DoesNotContain("$", detail))
 
+/// `over` can't be called with a negative number, and nobody else can call `raw`.
+[<Fact>]
+let ``a difference is only told for a value that a program can make`` () =
+    let missed, same =
+        unnoticed
+            "Marks"
+            """module Marks exposing (Marks, first, none, over)
+type Marks = None | Mark Int Marks
+none : Marks
+none = None
+over : Int -> Marks -> Marks
+over number marks =
+    requires number > 0
+    raw number marks
+raw : Int -> Marks -> Marks
+raw number marks = Mark number marks
+first : Marks -> Int
+first marks =
+    case marks of
+        None -> 20
+        Mark number _ -> if number < 0 then 555 else number"""
+    Assert.Equal(2, same |> List.filter (fun (before, _, _) -> before = "555") |> List.length)
+    Assert.Equal(2, missed |> List.filter (fun (before, _, _) -> before = "20") |> List.length)
+    Assert.All(missed, fun (_, _, detail: string) -> Assert.DoesNotContain("Marks.raw", detail))
+
 [<Fact>]
 let ``missing text and json report the same changes and failures`` () =
     let sources = [

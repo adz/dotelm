@@ -259,7 +259,9 @@ Cases of data that contains itself:
 - They begin with the smallest, and have at most 3 constructors and list items in all arguments together.
 - Numbers in them include equal ones and neighbours.
 - For a type with hidden constructors they are made with the functions that its module exposes, and are shown as such
-  calls.
+  calls. A call that breaks a `requires` makes no value: the case is left out, and the answer says how many were not.
+  Only when no function can make a small one, or the rule is about a function that the module does not expose, they are
+  made with the constructors.
 - They run in a process of their own, which is stopped when it takes too long.
 - A failing case is made smaller until no smaller one fails.
 - The answer says how many cases ran and how large they were. When none could be made, it says that.

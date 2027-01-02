@@ -39,7 +39,9 @@ do.
    question goes with it. That one has any number in place of each such result, of which only some facts are known. A
    proof there is a proof.
 4. **Samples** (`Sampling`), for what is still open, and for rules that assume something: they show whether that ever
-   holds. The samples run in the compiled program, in another process when they might not end.
+   holds. The samples run in the compiled program, in another process when they might not end. Values of a type with
+   hidden constructors come from calls of its module's functions. A call that breaks a `requires` ends with a fault of
+   its own (`keeping`), and its case does not count.
 5. **One item** (`Items`), for rules about whole lists: see below.
 6. **Induction** (`Induction`), for other rules about lists and types that contain themselves.
 7. **Lemmas** (`Lemmas`): what is open is tried again with the rules that were proved.

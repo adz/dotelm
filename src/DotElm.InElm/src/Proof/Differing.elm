@@ -109,7 +109,13 @@ compare world original own changed seed =
 
             pending =
                 laws
-                    |> List.filterMap (pendLaw world inputs (typesOf combined) (definitionsOf combined))
+                    |> List.filterMap (pendLaw world inputs required (typesOf combined) makers)
+
+            makers =
+                Reaching.offered inputs
+
+            required =
+                contracts.premises |> Dict.map (\_ -> rewriteExpression names)
         in
         if List.isEmpty pending then
             Asking.answered []
@@ -118,6 +124,7 @@ compare world original own changed seed =
             Sampling.ready world
                 inputs
                 (pending |> List.map (\{ law, premise } -> ( typeName law.name, premise )) |> Dict.fromList)
+                required
                 (List.map asPending pending)
                 |> Asking.andThen (runReady world withLaws inputs pending seed)
 
@@ -141,24 +148,28 @@ asPending pending =
 pendLaw :
     World
     -> Reaching.Inputs
+    -> Dict TypeName Expr
     -> Dict TypeName TypeDefinition
     -> Dict TypeName Definition
     -> FoundLaw
     -> Maybe PendingLaw
-pendLaw world inputs types definitions found =
+pendLaw world inputs required types definitions found =
     let
         arguments =
             Tuple.first (Types.split (typeOf found.law.body))
     in
-    case Inputs.makeSampledWithin types definitions arguments 4 of
+    case Inputs.makeSampledWithin inputs.opaque types definitions arguments 4 of
         Err _ ->
             Nothing
 
         Ok plan ->
             let
+                makers =
+                    Inputs.globals plan
+
                 roots =
                     typeName found.law.name
-                        :: Set.toList (Inputs.globals plan)
+                        :: Set.toList (Set.union makers (Sampling.requiredOf required makers))
             in
             case Reaching.reached world inputs roots of
                 Err _ ->
@@ -232,8 +243,8 @@ runCases pending ready cases =
                 |> Asking.map (differenceOf pending cases)
 
 
-{-| What the solver finds is run as well, so a difference is only told when the two programs show it. A plan with sizes is
-of a type that contains itself, which the solver can't be asked about in one question.
+{-| What the solver finds is run as well, so a difference is only told when the two programs show it. A plan with sizes
+is of a type that contains itself, which the solver can't be asked about in one question.
 -}
 solveLaw : Context -> PendingLaw -> Ready -> Asking (Maybe Difference)
 solveLaw context pending ready =

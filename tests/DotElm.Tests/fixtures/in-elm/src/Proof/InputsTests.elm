@@ -250,7 +250,7 @@ chainTypes =
 
 sampleSizedRounds : Bool
 sampleSizedRounds =
-    case Inputs.makeSampled chainTypes Dict.empty [ chainType ] 2 of
+    case Inputs.makeSampled Set.empty chainTypes Dict.empty [ chainType ] 2 of
         Err _ ->
             False
 
@@ -530,9 +530,10 @@ recursiveSampled =
     in
     Inputs.make cycleTypes [ cycleType ]
         == Err "recursive input type has no finite bound"
-        && Inputs.makeSampled cycleTypes Dict.empty [ cycleType ] 3
+        && Inputs.makeSampled Set.empty cycleTypes Dict.empty [ cycleType ] 3
         == Err "recursive input type has no finite value"
-        && Inputs.makeSampled chainTypes
+        && Inputs.makeSampled Set.empty
+            chainTypes
             Dict.empty
             [ Named missingName [] ]
             2
@@ -541,7 +542,7 @@ recursiveSampled =
 
 sampledReaders : Bool
 sampledReaders =
-    case Inputs.makeSampled chainTypes Dict.empty [ chainType ] 2 of
+    case Inputs.makeSampled Set.empty chainTypes Dict.empty [ chainType ] 2 of
         Err _ ->
             False
 

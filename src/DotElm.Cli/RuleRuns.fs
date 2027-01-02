@@ -60,6 +60,11 @@ let private rulesIn (assembly: Assembly) (home: string) =
             known[name] <- rule
             rule
 
+/// What the compiler writes in place of a call that breaks a `requires` (`Proof/Sampling.elm`). The value of the case
+/// needs that call, so no program can make it, and the case says nothing about the rule.
+let private cannotBeMade (error: ElmFault) =
+    error.Code = "F006" && error.Found = "Debug.todo: no program can make this value"
+
 /// Why the rule fails for a case, if it does.
 let private tryCase rule values =
     try
@@ -75,7 +80,7 @@ let private tryCase rule values =
         else Some "returned False in compiled code"
     with :? ElmFault as error ->
         rule.Forget()
-        Some(fault error)
+        if cannotBeMade error then Some discarded else Some(fault error)
 
 /// Runs cases of a rule in this process, which nothing can stop.
 let internal runHere (assembly: Assembly) (home: string) (name: string) : int64 array array -> Batch =

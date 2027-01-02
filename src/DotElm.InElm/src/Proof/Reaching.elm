@@ -1,4 +1,4 @@
-module Proof.Reaching exposing (Inputs, World, inputsOf, isSafe, reached)
+module Proof.Reaching exposing (Inputs, World, inputsOf, isSafe, offered, reached)
 
 {-| What of the program a rule can get to, and whether that may be run.
 -}
@@ -73,6 +73,17 @@ inputsOf world modules rules =
     , rules = rules
     , opaque = owners |> List.concatMap (hidden world) |> Set.fromList |> Set.union world.foreign
     }
+
+
+{-| What modules offer. Such functions can make values of a type whose constructors its module hides.
+-}
+offered : Inputs -> Dict TypeName Definition
+offered { modules, definitions } =
+    let
+        isOffered ( home, name ) _ =
+            Dict.get home modules |> Maybe.map (.exports >> Set.member name) |> Maybe.withDefault False
+    in
+    Dict.filter isOffered definitions
 
 
 {-| A type of a library whose values .NET makes is written in Elm with one constructor that nobody can use, such as
