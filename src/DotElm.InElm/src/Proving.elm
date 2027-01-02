@@ -1,4 +1,4 @@
-module Proving exposing (Earlier, Request, Said(..), asking, conversation, converse, linesOf, worldOf)
+module Proving exposing (Earlier, Request, Said(..), asking, conversation, converse, isCheck, linesOf, worldOf)
 
 {-| The conversation about the rules of a project, as lines of text. The last thing it says is the answers.
 
@@ -201,6 +201,20 @@ lineOf paths answer =
         |> (\line -> line ++ "\n")
 
 
+{-| Whether the rules of a module are functions: it is in a folder with that name.
+-}
+isCheck : Dict ( String, List String ) String -> ModuleId -> Bool
+isCheck paths { package, name } =
+    package
+        == "app"
+        && (Dict.get ( package, name ) paths
+                |> Maybe.withDefault ""
+                |> String.replace "\\" "/"
+                |> String.split "/"
+                |> List.any (\folder -> folder == "checks" || folder == "tests")
+           )
+
+
 {-| What the prover may take for granted about the project and about what .NET provides.
 -}
 worldOf :
@@ -226,18 +240,8 @@ worldOf { contents, paths, make } { outside, effects } =
 
         foreign =
             outside.classes |> Dict.filter (\_ class -> not (isOurs class)) |> Dict.keys |> Set.fromList
-
-        isCheck { package, name } =
-            package
-                == "app"
-                && (Dict.get ( package, name ) paths
-                        |> Maybe.withDefault ""
-                        |> String.replace "\\" "/"
-                        |> String.split "/"
-                        |> List.any (\folder -> folder == "checks" || folder == "tests")
-                   )
     in
-    { isCheck = isCheck
+    { isCheck = isCheck paths
     , pathOf = \{ package, name } -> Dict.get ( package, name ) paths |> Maybe.withDefault (String.join "." name)
     , trusted = Dict.keys ours |> Set.fromList |> Set.intersect Primitives.views
     , runnable = Dict.filter calculates ours |> Dict.keys |> Set.fromList

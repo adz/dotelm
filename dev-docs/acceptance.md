@@ -15,9 +15,9 @@ the repository names.
 or of the .NET SDK, run `scripts/nix-packages.sh`. `nix flake check` makes the package and tries it on a new project. The
 full check does not do that, so run it before a release.
 
-Either way, `dotnet tool restore` once brings the formatters for F# and C#. The scores and one formatter test read the
-setting `DOTELM_CORPUS`, a folder that is not part of this repository. It stays out of git, in `mise.local.toml` or
-`devenv.local.nix`; ask the owner for it.
+Either way, `dotnet tool restore` once brings the formatters for F# and C#, and Dafny for `DafnyTests`. The scores and
+one formatter test read the setting `DOTELM_CORPUS`, a folder that is not part of this repository. It stays out of git,
+in `mise.local.toml` or `devenv.local.nix`; ask the owner for it.
 
 ## The gates
 

@@ -29,7 +29,9 @@ import Offered
 import Project exposing (Extent(..))
 import Proof.Again as Again
 import Proof.Answers as Answers
+import Proof.Dafny as Dafny
 import Proof.Narrowed as Narrowed
+import Proof.Opened.Types exposing (boolType)
 import Proof.Review as Review
 import Provided exposing (Provided)
 import Proving
@@ -39,6 +41,7 @@ import Starting
 import Suites
 import Syntax exposing (Range)
 import Told
+import Types
 import Uses
 import Watched
 
@@ -123,6 +126,9 @@ compiled wanted libraries files =
 
                                 [ "claims-by-hand" ] ->
                                     List.map written files |> InlineForeign.claimsByHand |> Ok
+
+                                "dafny" :: partial ->
+                                    forDafny settings catalog files partial
 
                                 "derived" :: names ->
                                     derived settings catalog files names
@@ -735,6 +741,38 @@ coreOrErrors settings catalog files =
 
         Err ( errors, [] ) ->
             Ok (Told.lines errors)
+
+        Err ( _, faults ) ->
+            Err faults
+
+
+{-| The rules of the project for Dafny. `partial` names the functions that Dafny said may fault.
+-}
+forDafny : Project.Settings -> Catalog -> List ( String, String ) -> List String -> Result (List String) String
+forDafny settings catalog files partial =
+    let
+        sources =
+            List.map written files
+
+        givesTruth (Expr kind _ _) =
+            Tuple.second (Types.split kind) == boolType
+
+        rulesOf { home, exports, definitions } =
+            if Proving.isCheck (pathsOf catalog sources) home then
+                definitions
+                    |> List.concatMap Tuple.second
+                    |> List.filter (\{ name, body } -> Set.member name.name exports && givesTruth body)
+                    |> List.map (.name >> typeName)
+
+            else
+                []
+    in
+    case Project.cores Reached settings catalog sources (\_ -> Ok Nothing) of
+        Ok modules ->
+            Ok (Dafny.written (List.concatMap rulesOf modules |> Set.fromList) (Set.fromList partial) modules)
+
+        Err ( errors, [] ) ->
+            Err [ Told.lines errors ]
 
         Err ( _, faults ) ->
             Err faults

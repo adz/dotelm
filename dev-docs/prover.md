@@ -157,6 +157,31 @@ Nothing is known of what an unknown text has in it. Whether it is a given text i
 time. Whether two unknown texts are equal is such a `Bool` too. That is enough for a proof, and an example found this way
 is doubted until the compiled program fails with it.
 
+## The same rules in Dafny
+
+The compiler can write the rules of a project out as a program for [Dafny](https://dafny.org), which has a prover of its
+own. No command does this yet. `DafnyTests` has the wish (`dafny`), runs Dafny and compares the answers, so it is a
+second opinion on the prover, and it shows how far Dafny gets. For `examples/duplicates` it proves all that the prover
+here proves.
+
+- `Proof.Dafny` starts from Core, after the same checks, and uses nothing that the prover here works out but which
+  argument gets smaller. A function keeps its parameters, its body and its conditions, each `ensures` and `requires`
+  beside its own. A rule in `checks` becomes a function and a lemma that it gives `True`.
+- An `Int` is a `newtype` with the limits of 64 bits, so Dafny itself asks whether a result fits. Its division is not that
+  of Elm: the prelude has `Divide`, `ModBy` and `RemainderBy`, and says when each of them faults.
+- A function that may fault, such as one that adds two numbers, is refused by Dafny although it is right. It has no rule
+  of its own, so the test asks again with its name after the wish. Then it has a second function, `_ends`, which says when
+  it doesn't fault, and each call has to show that.
+- `{:fuel}` says how often Dafny opens a function that calls itself. It is twice for what the conditions call, and once
+  more than a written list has items where a call requires something of that list.
+- Each definition has a line in front of it with its name, how many rules it has and what it calls. A rule is proved when
+  its function and all that it calls are. `// left out` names what can't be written, with the reason, and what needs it.
+- Not written out: texts, characters, `Float`, records, `Dict`, `Set` and `Array`, types with rules, functions in other
+  data, and functions in a `let` that call themselves. Such a type must never become one of Dafny's with a single value:
+  then all its values would be equal, and a rule about that is a false proof.
+- Dafny doesn't say that a rule holds only because nothing meets what it requires. The prover here does (`halves` in
+  the fixture `attacks3`).
+
 ## Missing rules
 
 `Changes` lists small changes to the code, and `Missing` finds out which of them nothing notices: it proves the changed
