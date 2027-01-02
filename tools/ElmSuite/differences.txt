@@ -61,7 +61,7 @@ elm-core/StandardA43PowNegativeTest: stops with F003
 elm-core/StandardA44RoundNonFiniteTest: stops with F004
 elm/FloatEdgeTest: stops with F004
 
-== A number that nothing decides is an Int, and in Elm it can be 0.5: dev-docs/core.md.
+== Open, TASK-154: a number that nothing decides is an Int, and in Elm it can be 0.5: dev-docs/core.md.
 elm/StandardA87NumberDefaultCopyTest: stops with F003
 elm/StandardA93MutualNumberDefaultTest: stops with F003
 
@@ -106,5 +106,5 @@ elm-core/ProcessKillRunnableTest: other output
 == A sleep of 1 / 0 milliseconds never ends. Node, where the suite was recorded, wakes at once.
 elm-core/ProcessSleepNonFiniteTest: does not end
 
-== Open: 100,000 batches of commands inside one another use up the stack, which ends the process.
+== Open, TASK-153: 100,000 batches of commands inside one another use up the stack, which ends the process.
 elm-core/CoreIssue1123NestedCmdBatchStackOverflowTest: breaks off with 134
