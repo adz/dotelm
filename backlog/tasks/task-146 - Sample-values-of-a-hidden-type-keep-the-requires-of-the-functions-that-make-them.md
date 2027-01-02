@@ -3,9 +3,14 @@ id: TASK-146
 title: >-
   Sample values of a hidden type keep the requires of the functions that make
   them
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - Duo
 created_date: '2027-01-01T13:11:56Z'
+updated_date: '2027-01-02T10:16:36Z'
+field_updated_at:
+  status: '2027-01-02T10:16:36.405Z'
+  assignee: '2027-01-02T10:16:36.405Z'
 labels:
   - prover
 dependencies: []
@@ -15,6 +20,9 @@ ordinal: 142000
 workflow_history:
   - at: '2027-01-01T13:11:56Z'
     status: To Do
+  - at: '2027-01-02T10:16:36Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
