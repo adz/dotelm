@@ -25,6 +25,7 @@ import Core
 import Dict exposing (Dict)
 import Proof.Opened.Big
 import Proof.Opened.Placed
+import Proof.Opened.PlainLists
 import Proof.Opened.Sorts
 import Proof.Opened.Types
     exposing
@@ -813,7 +814,12 @@ call closure kind items state =
             evaluate (bind scope parameters items) body state
 
         ExternalClosure view ->
-            Proof.Opened.Values.primitive view items kind state
+            case ( view, itemsOfLists items ) of
+                ( "Elm.Kernel.Utils.append", Just ( listKind, item ) ) ->
+                    callGlobal Proof.Opened.PlainLists.append [ item ] items listKind state
+
+                _ ->
+                    Proof.Opened.Values.primitive view items kind state
 
         ConstructorClosure constructor ->
             let
@@ -835,6 +841,27 @@ call closure kind items state =
 
         GlobalClosure name types ->
             callGlobal name types items (skipArguments items kind) state
+
+
+{-| The type of these values, and of the items in them, when they are lists.
+-}
+itemsOfLists : List Value -> Maybe ( Type, Type )
+itemsOfLists values =
+    case values of
+        (Value { kind }) :: _ ->
+            case kind of
+                Named name [ item ] ->
+                    if Proof.Opened.Sorts.isList name then
+                        Just ( kind, item )
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        [] ->
+            Nothing
 
 
 callUnknown : String -> List Value -> Type -> Work Evaluation

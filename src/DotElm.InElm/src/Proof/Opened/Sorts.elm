@@ -1,4 +1,4 @@
-module Proof.Opened.Sorts exposing (cases, declarations, hasEquality, instantiate, maker, ofKind, selector)
+module Proof.Opened.Sorts exposing (cases, declarations, hasEquality, instantiate, isList, maker, ofKind, selector)
 
 import Checked exposing (GlobalName, Type(..), TypeName, VariableInfo, typeName)
 import Dict exposing (Dict)

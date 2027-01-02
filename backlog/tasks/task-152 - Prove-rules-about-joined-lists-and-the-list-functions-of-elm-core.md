@@ -1,10 +1,14 @@
 ---
 id: TASK-152
 title: Prove rules about joined lists and the list functions of elm/core
-status: In Progress
+status: Done
 assignee:
   - Duo
 created_date: '2027-01-02T09:59:01Z'
+updated_date: '2027-01-02T10:33:32Z'
+field_updated_at:
+  status: '2027-01-02T10:33:32.297Z'
+  content: '2027-01-02T10:33:32.297Z'
 labels:
   - prover
 milestone: m-3
@@ -17,6 +21,10 @@ ordinal: 148000
 workflow_history:
   - at: '2027-01-02T09:59:01Z'
     status: In Progress
+  - at: '2027-01-02T10:33:32Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4, 5]}
 ---
 
 ## Description
@@ -31,9 +39,17 @@ What the prover reads in place of elm/core's code has to mean the same, or a pro
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A rule with `++` between lists is proved, and `++` between texts stays unknown
-- [ ] #2 Rules through `List.map`, `List.filter`, `List.foldr`, `List.append` and `List.take` are proved, and at least 17 of the 19 rules
-- [ ] #3 A test shows that each plain definition gives what elm/core's gives, in compiled code
-- [ ] #4 Wrong versions of the 19 rules are refused
-- [ ] #5 No answer about the repository's own rules gets worse
+- [x] #1 A rule with `++` between lists is proved, and `++` between texts stays unknown
+- [x] #2 Rules through `List.map`, `List.filter`, `List.foldr`, `List.append` and `List.take` are proved, and at least 17 of the 19 rules
+- [x] #3 A test shows that each plain definition gives what elm/core's gives, in compiled code
+- [x] #4 Wrong versions of the 19 rules are refused
+- [x] #5 No answer about the repository's own rules gets worse
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The prover reads `List.append`, `List.foldr` and `List.take` from `Proof/Opened/PlainLists.elm`, and `++` between lists as `List.append`. 17 of the 19 rules are proved, up from 3. None of the 240 answers about the repository's own projects changed.
+
+Two rules stay open: a fold over two joined lists, and `List.take` of a `List.take`. Both add or subtract, and nothing tells the prover that this never faults on a list of any length.
+<!-- SECTION:FINAL_SUMMARY:END -->

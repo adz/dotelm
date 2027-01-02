@@ -89,6 +89,7 @@
     <Compile Include="WebTests.fs" />
     <Compile Include="WebStormTests.fs" />
     <Compile Include="ChecksOpenedTests.fs" />
+    <Compile Include="PlainListsTests.fs" />
     <Compile Include="FuzzTests.fs" />
     <Compile Include="SnapshotTests.fs" />
     <Compile Include="TestWorkerTests.fs" />

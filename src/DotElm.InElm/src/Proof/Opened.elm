@@ -8,6 +8,7 @@ import Proof.Contracts
 import Proof.Explained
 import Proof.Induction
 import Proof.Model exposing (Modules)
+import Proof.Opened.PlainLists
 import Proof.Opened.Question
 import Proof.Opened.Types exposing (Goal(..), Promise)
 import Set exposing (Set)
@@ -44,7 +45,7 @@ library trusted { opaque, listed } types modules =
             modules
                 |> Dict.values
                 |> List.concatMap (\owner -> owner.definitions |> List.concatMap Tuple.second)
-                |> List.map (\definition -> ( keyOf definition.name, definition ))
+                |> List.map (\definition -> ( keyOf definition.name, Proof.Opened.PlainLists.plain definition ))
                 |> Dict.fromList
 
         conditions =
@@ -85,7 +86,8 @@ library trusted { opaque, listed } types modules =
     \roots ->
         let
             uses =
-                collectUses all conditions (List.map keyOf roots) Dict.empty
+                -- `++` is no function of a module, so nothing says that it reaches one.
+                collectUses all conditions (keyOf Proof.Opened.PlainLists.append :: List.map keyOf roots) Dict.empty
 
             definitions =
                 uses

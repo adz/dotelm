@@ -275,7 +275,22 @@ This proves rules such as these, by induction where needed:
 ```elm
 appendInAnyOrder : List Int -> List Int -> List Int -> Bool
 appendInAnyOrder first second third =
-    append (append first second) third == append first (append second third)
+    (first ++ second) ++ third == first ++ (second ++ third)
+```
+
+Rules can use `++` between lists and the functions of `List` that are written in Elm, such as `List.map`, `List.filter`,
+`List.foldr` and `List.take`. A rule about a list of any length is often proved only when it calls itself on the rest:
+
+```elm
+mapOfJoined : List Int -> List Int -> Bool
+mapOfJoined first second =
+    ensures result && List.map half (first ++ second) == List.map half first ++ List.map half second
+    case first of
+        [] ->
+            True
+
+        _ :: rest ->
+            mapOfJoined rest second
 ```
 
 Write a promise on each small function that a rule goes through. Without one, a rule has to find out for itself what

@@ -756,7 +756,7 @@ type private Writer(seed: int) =
         | 14 -> $"(if {this.Truth(depth - 1)} then {a} else {b})"
         | _ -> $"(orElse {a} option)"
     member this.Items(depth: int) : string =
-        match (if depth <= 0 then random.Next 4 else 4 + random.Next 6) with
+        match (if depth <= 0 then random.Next 4 else 4 + random.Next 12) with
         | 0
         | 1 -> "items"
         | 2 -> "[]"
@@ -766,7 +766,13 @@ type private Writer(seed: int) =
         | 6 -> $"({this.Number(depth - 1)} :: {this.Items(depth - 1)})"
         | 7 -> $"(without {this.Number(depth - 1)} {this.Items(depth - 1)})"
         | 8 -> $"(keep {this.Test()} {this.Items(depth - 1)})"
-        | _ -> $"(values {this.Tree(depth - 1)})"
+        | 9 -> $"(values {this.Tree(depth - 1)})"
+        | 10
+        | 11 -> $"({this.Items(depth - 1)} ++ {this.Items(depth - 1)})"
+        | 12 -> $"(List.take {this.Number(depth - 1)} {this.Items(depth - 1)})"
+        | 13 -> $"(List.map (\\item -> item // 2) {this.Items(depth - 1)})"
+        | 14 -> $"(List.filter {this.Test()} {this.Items(depth - 1)})"
+        | _ -> $"(List.foldr (::) {this.Items(depth - 1)} {this.Items(depth - 1)})"
     member this.Tree(depth: int) : string =
         match (if depth <= 0 then random.Next 2 else 1 + random.Next 3) with
         | 0 -> "Leaf"

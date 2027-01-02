@@ -116,6 +116,9 @@ induction are left out.
 - `Dict`, `Set` and `Array` are the trees that elm/core has for them (`World.listed`). So what comes out of
   `Dict.values` is known by the rule that was asked of `Dict.values`. Their `==` is left out: it compares the items, and
   two trees with the same items can differ.
+- `List.append`, `List.foldr` and `List.take` are read from `PlainLists`: one item, and then the rest. elm/core has them
+  four items at a time and with a counter, for speed, and no induction goes through that. `++` between lists is
+  `List.append`. `PlainListsTests` compares what a proof reads with what runs.
 - It only proves. The other steps find what is wrong.
 
 `ChecksOpenedTests` holds rules that are false on purpose. A change to the translation needs more of them.
