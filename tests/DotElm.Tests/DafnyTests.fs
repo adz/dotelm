@@ -9,6 +9,8 @@ open System.Text.RegularExpressions
 open DotElm.Cli
 open DotElm.Cli.Sources
 open DotElm.Tests.Libraries
+open DotElm.TwoProvers
+open DotElm.TwoProvers.Asking
 open Xunit
 
 /// What Dafny writes about a file. Its effort is counted in steps of z3, so a slow computer gives the same answers.
@@ -36,81 +38,14 @@ let private dafny (options: string list) (program: string) : string =
         use running = Process.Start start
         let said = running.StandardOutput.ReadToEnd()
         running.WaitForExit()
-        if not (said.Contains "program verifier finished") then
-            failwith $"Dafny gave no answer. It comes with `dotnet tool restore`.\n{said}"
         said
     finally
         folder.Delete true
 
-/// A function with how many rules it has, and what it calls.
-type private Part = { Rules: int; Uses: string list }
+let private ask (sources: SourceFile list) : Answer = Asking.ask (said own sources) (dafny [])
 
-type private Answer = {
-    Program: string
-    Parts: Map<string, Part>
-    /// What Dafny has against a function.
-    Refused: Map<string, string>
-    /// The functions that may fault, which are only called where they don't.
-    Partial: string list
-    LeftOut: Map<string, string>
-}
-
-let private partsOf (program: string) =
-    let lines = program.Split '\n' |> List.ofArray
-    let named (mark: string) =
-        lines
-        |> List.filter _.StartsWith(mark, StringComparison.Ordinal)
-        |> List.map (fun line -> line.Substring(mark.Length).Split " | " |> List.ofArray)
-    let parts =
-        named "// part "
-        |> List.map (fun fields ->
-            fields[0],
-            {
-                Rules = int fields[1]
-                Uses = fields[2].Split(' ', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray
-            })
-    Map.ofList parts, named "// left out " |> List.map (fun fields -> fields[0], fields[1]) |> Map.ofList
-
-/// The function that each line is in.
-let private owners (program: string) =
-    (None, program.Split '\n')
-    ||> Array.scan (fun owner line ->
-        if line.StartsWith("// part ", StringComparison.Ordinal) then
-            Some(line.Substring(8).Split(" | ")[0])
-        else
-            owner)
-    |> Array.tail
-
-/// Asks again while there are functions without rules that Dafny refuses: these may fault.
-let private ask (sources: SourceFile list) : Answer =
-    let rec again (partial: string list) =
-        let program = said own sources (String.Join(" ", "dafny" :: partial))
-        let parts, leftOut = partsOf program
-        let owners = owners program
-        let refused =
-            Regex.Matches(dafny [] program, @"Rules\.dfy\((\d+),\d+\): Error: (.*)")
-            |> Seq.choose (fun found ->
-                owners[int found.Groups[1].Value - 1] |> Option.map (fun owner -> owner, found.Groups[2].Value))
-            |> Map.ofSeq
-        let found =
-            refused.Keys
-            |> Seq.filter (fun name -> parts[name].Rules = 0 && not (List.contains name partial))
-            |> List.ofSeq
-        if found.IsEmpty then
-            { Program = program; Parts = parts; Refused = refused; Partial = partial; LeftOut = leftOut }
-        else
-            again (partial @ found)
-    again []
-
-/// The functions whose rules are all proved, with those of everything that they call.
-let private provedIn (answer: Answer) =
-    let rec without (proved: Set<string>) =
-        let next =
-            proved
-            |> Set.filter (fun name ->
-                answer.Parts[name].Uses |> List.forall (fun used -> used = name || proved.Contains used))
-        if next = proved then proved else without next
-    answer.Parts.Keys |> Seq.filter (fun name -> not (answer.Refused.ContainsKey name)) |> Set.ofSeq |> without
+let private proved (answer: Answer) =
+    Asking.proved answer |> Seq.filter (fun name -> answer.Parts[name].Rules > 0) |> List.ofSeq
 
 let private rulesIn (answer: Answer) (names: string seq) = names |> Seq.sumBy (fun name -> answer.Parts[name].Rules)
 
@@ -130,7 +65,7 @@ let ``Dafny proves every rule of the example that finds duplicates, and nothing 
     Assert.Empty answer.Partial
     Assert.Empty answer.Refused
     // As many as the prover here has answers.
-    Assert.Equal(81, rulesIn answer (provedIn answer))
+    Assert.Equal(81, rulesIn answer (proved answer))
 
 [<Fact>]
 let ``Dafny refuses a wrong bound, and shows a number that is too large`` () =
@@ -187,7 +122,7 @@ kept count values =
             kept count later
 """
     let answer = ask [ source "Small" text ]
-    Assert.Equal<string list>([ "Small_kept" ], provedIn answer |> List.ofSeq)
+    Assert.Equal<string list>([ "Small_kept" ], proved answer)
 
 let private numbers =
     """module Numbers exposing (..)
@@ -263,7 +198,7 @@ let ``numbers are those of Elm in 64 bits`` () =
     let sources = [ Libraries.rules "Numbers" numbers ]
     let answer = ask sources
     let report = Proofs.run sources
-    let proved = provedIn answer
+    let proved = Asking.proved answer
     Assert.Equal(13, answer.Parts.Count)
     for part in answer.Parts.Keys do
         let name = part.Replace("Numbers_", "")
@@ -324,24 +259,25 @@ falseAny values =
 """
     let answer = ask [ source "Sums" text; Libraries.rules "SumRules" rules ]
     Assert.Equal<string list>([ "Sums_add"; "Sums_total" ], List.sort answer.Partial)
-    Assert.Equal<string list>([ "SumRules_falseAny"; "Sums_far" ], List.ofSeq answer.Refused.Keys)
+    let refused = List.ofSeq answer.Refused.Keys
+    Assert.Equal<string list>([ "SumRules_falseAny"; "SumRules_falseAny_holds"; "Sums_far" ], refused)
 
 /// What these functions promise and require, each wrong in its own way. `expected-answers.txt` has the answers of the
-/// prover here: Q002 is a rule that fails in the compiled program. A type with an invariant is left out.
+/// prover here: Q002 is a rule that fails in the compiled program. A rule about `==` for any type is left out.
 [<Theory>]
 [<InlineData("attacks", "Score_score", "")>]
 [<InlineData("attacks2", "Attacks_positive Attacks_treeTrue Attacks_trueOnPath Score_score", "")>]
-[<InlineData("attacks3", "Bump_bump Bump_halves Bump_plain Laws_plainStaysSmall", "Bump_make")>]
-[<InlineData("attacks3-poly", "First_same", "")>]
+[<InlineData("attacks3", "Bump_bump Bump_halves Bump_plain Laws_plainStaysSmall", "")>]
+[<InlineData("attacks3-poly", "", "First_same")>]
 [<InlineData("attacks4", "Hidden_bump", "")>]
-[<InlineData("attacks5", "Sly_goodSame Sly_small", "Sly_badMake Sly_badStep Sly_goodStep")>]
+[<InlineData("attacks5", "Sly_small", "Sly_goodSame")>]
 [<InlineData("vacuous", "CounterChecks_doubleAdds CounterChecks_reflexive Counter_clamp Counter_double", "")>]
 let ``Dafny refuses the rules that are there to trick a prover`` (project: string) (right: string) (leftOut: string) =
     let folder = "tests/DotElm.Tests/fixtures/answers/" + project
     let answer = ask (Edits.sourcesOf folder)
     Assert.Equal(leftOut, String.Join(" ", answer.LeftOut.Keys))
-    let proved = provedIn answer |> Seq.filter (fun name -> answer.Parts[name].Rules > 0) |> List.ofSeq
-    Assert.Equal<string list>(List.ofArray (right.Split ' '), proved)
+    let proved = proved answer
+    Assert.Equal<string list>(List.ofArray (right.Split(' ', StringSplitOptions.RemoveEmptyEntries)), proved)
     for line in File.ReadAllLines(Path.Combine(root, folder, "expected-answers.txt")) do
         if line.StartsWith "Q002 " then
             let name = "_" + line.Substring(5).Split('/')[0]
@@ -412,18 +348,14 @@ rose (Rose number _) =
 """
 /// With a type of one value for it, all of its values would be equal.
 [<Fact>]
-let ``a type that Dafny would know nothing of is not written out`` () =
+let ``nothing is proved of a type that Dafny knows nothing of`` () =
     let answer = ask [ source "Types" types ]
-    Assert.Equal<string list>([ "Types_rose" ], provedIn answer |> List.ofSeq)
+    Assert.Equal<string list>([ "Types_rose" ], proved answer)
     Assert.Equal<(string * string) list>(
         [
-            "Types_anyOrder", "its rules are for every number or comparable value, and only Int is written out"
-            "Types_characters", "characters are not written out yet"
+            "Types_anyOrder", "its rules are for every comparable value"
             "Types_endless", "Endless is not written out, because no first value of it is found"
-            "Types_floats", "Float is not written out yet"
             "Types_functions", "functions can't be compared"
-            "Types_names", "texts are not written out yet"
-            "Types_texts", "texts are not written out yet"
         ],
         Map.toList answer.LeftOut
     )
@@ -434,14 +366,14 @@ let ``what can't be written out is named, and no rule that needs it is told`` ()
         """module Names exposing (agrees, double, matters, shout)
 
 
-isNamed : String -> Bool
-isNamed name =
-    name /= ""
+isNamed : { item | name : Int } -> Bool
+isNamed item =
+    item.name /= 0
 
 
 isListed : Int -> Bool
 isListed number =
-    number > 0 && isNamed "a"
+    number > 0 && isNamed { name = 1 }
 
 
 agrees : Int -> Bool
@@ -450,16 +382,16 @@ agrees number =
     isListed number
 
 
-shout : String -> Bool
-shout name =
-    ensures result == isNamed name
-    isNamed name
+shout : { item | name : Int } -> Bool
+shout item =
+    ensures result == isNamed item
+    isNamed item
 
 
 matters : Int -> Bool
 matters number =
     ensures result || number <= 0
-    number > 0 || isNamed "a"
+    number > 0 || isNamed { name = 1 }
 
 
 double : Int -> Int
@@ -468,17 +400,335 @@ double number =
     ensures result > number
     number * 2
 """
+    let reason = "a function for every record with some fields is not written out yet"
     let answer = ask [ source "Names" text ]
-    Assert.Equal<string list>([ "Names_double" ], provedIn answer |> List.ofSeq)
+    Assert.Equal<string list>([ "Names_double" ], proved answer)
     Assert.Equal<(string * string) list>(
         [
             "Names_agrees", "it needs Names.isListed"
-            "Names_isListed", "texts are not written out yet"
-            "Names_matters", "texts are not written out yet"
-            "Names_shout", "texts are not written out yet"
+            "Names_isListed", "it needs Names.isNamed"
+            "Names_isNamed", reason
+            "Names_matters", "it needs Names.isNamed"
+            "Names_shout", reason
         ],
         Map.toList answer.LeftOut
     )
+
+let private values =
+    """module Values exposing (..)
+
+import Dict exposing (Dict)
+
+
+type alias Place =
+    { name : String, at : ( Int, Int ) }
+
+
+type alias Box item =
+    { item : item, more : List item }
+
+
+move : Int -> Place -> Place
+move step place =
+    requires step >= 0 && step < 100 && Tuple.first place.at >= 0 && Tuple.first place.at < 100
+    { place | at = ( Tuple.first place.at + step, Tuple.second place.at ) }
+
+
+firstOf : comparable -> comparable -> comparable
+firstOf first second =
+    if first < second then
+        first
+
+    else
+        second
+
+
+trueMoves : Bool
+trueMoves =
+    move 2 { name = "a", at = ( 1, 5 ) } == { at = ( 3, 5 ), name = "a" }
+
+
+trueKeepsName : Place -> Bool
+trueKeepsName place =
+    { place | at = ( 0, 0 ) }.name == place.name
+
+
+trueBoxes : Box Int -> Bool
+trueBoxes box =
+    { box | item = 1 }.more == box.more
+
+
+trueTexts : Bool
+trueTexts =
+    "a" ++ "b" == "ab" && "é" /= "e" && String.length "a🙂" == 3 && "" == String.append "" ""
+
+
+trueJoins : String -> Bool
+trueJoins text =
+    "" ++ text == text
+
+
+trueCharacters : Char -> Bool
+trueCharacters letter =
+    letter /= 'a' || letter == '\u{0061}'
+
+
+trueOrders : Bool
+trueOrders =
+    firstOf 2 1 == 1
+
+
+trueSameCall : Float -> Float -> Bool
+trueSameCall first second =
+    first + second /= 3 || True
+
+
+falseNameStays : Place -> Bool
+falseNameStays place =
+    { place | name = "a" } == place
+
+
+falseFieldsAreSwapped : Int -> Int -> Bool
+falseFieldsAreSwapped first second =
+    { one = first, two = second } == { one = second, two = first }
+
+
+falseTexts : String -> Bool
+falseTexts text =
+    text ++ "a" == "a" ++ text
+
+
+falseLength : String -> Bool
+falseLength text =
+    String.length text < 5
+
+
+falseUnits : Bool
+falseUnits =
+    String.length "🙂" == 1
+
+
+falseFloatIsItself : Float -> Bool
+falseFloatIsItself number =
+    number == number
+
+
+falseFloatInRecord : Float -> Bool
+falseFloatInRecord number =
+    { number = number } == { number = number }
+
+
+falseFloatInCase : Maybe Float -> Bool
+falseFloatInCase number =
+    number == number
+
+
+falseFloatsAdd : Float -> Bool
+falseFloatsAdd number =
+    number + 1 > number
+
+
+falseTextOrder : Bool
+falseTextOrder =
+    firstOf "b" "a" == "b"
+
+
+falseDicts : Dict Int Int -> Dict Int Int -> Bool
+falseDicts first second =
+    first == second
+"""
+
+[<Fact>]
+let ``records, texts and numbers with a point are those of Elm`` () =
+    let sources = [ Libraries.rules "Values" values ]
+    let answer = ask sources
+    let proved = Asking.proved answer
+    let named = [
+        for part in answer.Parts.Keys do
+            if
+                part.StartsWith("Values_true", StringComparison.Ordinal)
+                || part.StartsWith("Values_false", StringComparison.Ordinal)
+            then
+                part
+    ]
+    Assert.Equal(19, named.Length)
+    for part in named do
+        Assert.True((proved.Contains part = part.StartsWith("Values_true", StringComparison.Ordinal)), part)
+
+let private joined =
+    """module Joined exposing (..)
+
+
+next : Int -> Int
+next number =
+    requires number >= 0 && number < 1000
+    ensures result == number + 1
+    number + 1
+
+
+double : Int -> Int
+double number =
+    if number > 1000 || number < 0 then
+        0
+
+    else
+        number * 2
+
+
+trueFoldKeeps : List Int -> Bool
+trueFoldKeeps values =
+    List.foldl (\_ count -> count) 7 values == 7
+
+
+trueFoldCopies : List Int -> Bool
+trueFoldCopies values =
+    List.foldr (::) [] values == values
+
+
+trueBothMaps : List Int -> Bool
+trueBothMaps values =
+    (List.map double >> List.map double) values == List.map (double >> double) values
+
+
+trueIsWithin : Int -> Bool
+trueIsWithin number =
+    number < 0 || number > 900 || (next >> next) number == number + 2
+
+
+trueOrder : (Int -> Int) -> (Int -> Int) -> (Int -> Int) -> Int -> Bool
+trueOrder first second third number =
+    (first >> second >> third) number == (third << second << first) number
+
+
+falseIsWithin : Int -> Bool
+falseIsWithin number =
+    number < 0 || number > 999 || (next >> next) number == number + 2
+
+
+falseOrder : Int -> Bool
+falseOrder number =
+    (double >> max 7) number == (max 7 >> double) number
+
+
+falseMost : List Int -> Bool
+falseMost values =
+    List.foldl max 0 values < 1000
+
+
+falseFoldCopies : List Int -> Bool
+falseFoldCopies values =
+    List.foldl (::) [] values == values
+"""
+
+[<Fact>]
+let ``folds go through a list, and functions joined with >> run one after the other`` () =
+    let answer = ask [ Libraries.rules "Joined" joined ]
+    let expected = [ "FoldCopies"; "BothMaps"; "FoldKeeps"; "IsWithin"; "Order" ]
+    Assert.Equal<string list>(
+        "Joined_next" :: (expected |> List.map (fun name -> "Joined_true" + name) |> List.sort) |> List.sort,
+        proved answer
+    )
+    Assert.Empty answer.LeftOut
+
+let private ruled =
+    """module Ruled exposing (Even, broken, double, half, lent, next, same, tooFar, weak, widened)
+
+
+type Even =
+    invariant (Even number) -> modBy 2 number == 0
+    | Even Int
+
+
+type alias Line =
+    invariant { count } -> count >= 1
+    { name : String, count : Int }
+
+
+type alias Plain =
+    { name : String, count : Int }
+
+
+half : Even -> Int
+half (Even number) =
+    ensures result * 2 == number || number < 0
+    number // 2
+
+
+double : Int -> Even
+double number =
+    requires number > 0 && number < 100
+    Even (number * 2)
+
+
+{-| The next number is odd. -}
+next : Even -> Even
+next (Even number) =
+    Even (modBy 100 number + 1)
+
+
+{-| The rules of `==` for any type are not those of numbers with a point. -}
+same : item -> item -> Bool
+same first second =
+    ensures result || first /= second
+    first == second
+
+
+counted : List Line -> Int
+counted lines =
+    ensures result >= 0
+    List.foldl (\line most -> max line.count most) 0 lines
+
+
+lent : List Plain -> List Line
+lent lines =
+    lines |> List.filter (\line -> line.count >= 1)
+
+
+tooFar : Line -> Line
+tooFar line =
+    { line | count = line.count // 2 }
+
+
+broken : List Line
+broken =
+    List.map (\count -> { name = "", count = count }) [ 1, 0 ]
+
+
+widened : List Line -> List Plain
+widened lines =
+    ensures result == lines
+    lines
+
+
+weak : Plain -> Int
+weak line =
+    counted [ line ]
+"""
+
+[<Fact>]
+let ``a type with rules has only values that keep them, in every place where its name is`` () =
+    let answer = ask [ source "Ruled" ruled ]
+    Assert.Equal<string list>([ "Ruled_double"; "Ruled_half"; "Ruled_widened" ], proved answer)
+    for name in [ "broken"; "lent"; "next"; "tooFar"; "weak" ] do
+        Assert.True(answer.Refused.ContainsKey("Ruled_" + name), name)
+
+/// Each of these files has functions that hand on a value without its rules, in all the ways that were thought of.
+/// Their names begin with `wrong`, and those of the others with `right`.
+[<Theory>]
+[<InlineData("Flags", "")>]
+[<InlineData("Shares Shared Carriers", "")>]
+// It gives a record of which nobody asks that it keeps a rule.
+[<InlineData("Reading", "Reading_wrongPlain")>]
+let ``Dafny lets no value through without its rules`` (files: string) (harmless: string) =
+    let folder = Path.Combine(root, "tests", "DotElm.Tests", "fixtures", "kept")
+    let names = files.Split ' ' |> List.ofArray
+    let answer = ask [ for name in names -> source name (File.ReadAllText(Path.Combine(folder, name + ".elm"))) ]
+    let starting (word: string) =
+        answer.Parts.Keys |> Seq.filter _.StartsWith(names.Head + "_" + word, StringComparison.Ordinal) |> List.ofSeq
+    let standing = Asking.standing answer
+    Assert.Equal(harmless, starting "wrong" |> List.filter standing.Contains |> String.concat " ")
+    Assert.Empty(starting "right" |> List.filter (standing.Contains >> not))
+    Assert.NotEmpty(starting "right")
 
 [<Fact>]
 let ``the same source gives the same program`` () =

@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="DotElm.Tests" />
+    <InternalsVisibleTo Include="TwoProvers" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Sources.fs" />

@@ -746,11 +746,18 @@ coreOrErrors settings catalog files =
             Err faults
 
 
-{-| The rules of the project for Dafny. `partial` names the functions that Dafny said may fault.
+{-| The rules of the project for Dafny. `partial` names the functions that Dafny said may fault, as `Sums_add`, the
+promises that it doesn't prove, as `Sums_total/1`, and with `/0` the functions that it can't read.
 -}
 forDafny : Project.Settings -> Catalog -> List ( String, String ) -> List String -> Result (List String) String
 forDafny settings catalog files partial =
     let
+        ( numbered, mayFault ) =
+            List.partition (String.contains "/") partial
+
+        ( unread, without ) =
+            List.partition (String.endsWith "/0") numbered
+
         sources =
             List.map written files
 
@@ -766,10 +773,16 @@ forDafny settings catalog files partial =
 
             else
                 []
+
+        asked =
+            { partial = Set.fromList mayFault
+            , without = Set.fromList without
+            , unread = unread |> List.map (String.dropRight 2) |> Set.fromList
+            }
     in
     case Project.cores Reached settings catalog sources (\_ -> Ok Nothing) of
         Ok modules ->
-            Ok (Dafny.written (List.concatMap rulesOf modules |> Set.fromList) (Set.fromList partial) modules)
+            Ok (Dafny.written (List.concatMap rulesOf modules |> Set.fromList) asked modules)
 
         Err ( errors, [] ) ->
             Err [ Told.lines errors ]

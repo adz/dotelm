@@ -90,6 +90,7 @@
     <Compile Include="WebStormTests.fs" />
     <Compile Include="ChecksOpenedTests.fs" />
     <Compile Include="PlainListsTests.fs" />
+    <Compile Include="../../tools/TwoProvers/Asking.fs" Link="Asking.fs" />
     <Compile Include="DafnyTests.fs" />
     <Compile Include="FuzzTests.fs" />
     <Compile Include="SnapshotTests.fs" />

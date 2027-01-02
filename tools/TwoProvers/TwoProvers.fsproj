@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Dafny.fs" />
+    <Compile Include="Asking.fs" />
+    <Compile Include="Projects.fs" />
+    <Compile Include="Measure.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/DotElm.Cli/DotElm.Cli.fsproj" />
+  </ItemGroup>
+</Project>

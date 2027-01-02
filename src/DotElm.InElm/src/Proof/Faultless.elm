@@ -1,4 +1,4 @@
-module Proof.Faultless exposing (reasonAgainst)
+module Proof.Faultless exposing (isLibrary, reasonAgainst)
 
 {-| Whether a definition can never fault, as far as that shows without a solver: nothing that it can reach does anything
 that can fault. A rule of a result says that too, and the solver can't look into a decoder that holds functions.

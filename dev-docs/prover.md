@@ -162,27 +162,61 @@ is doubted until the compiled program fails with it.
 ## The same rules in Dafny
 
 The compiler can write the rules of a project out as a program for [Dafny](https://dafny.org), which has a prover of its
-own. No command does this yet. `DafnyTests` has the wish (`dafny`), runs Dafny and compares the answers, so it is a
-second opinion on the prover, and it shows how far Dafny gets. For `examples/duplicates` it proves all that the prover
-here proves.
+own. No command does this yet. `tools/TwoProvers` asks both provers about a project and writes what each says of every
+rule. `DafnyTests` has what Dafny has to prove and to refuse. So it is a second opinion on the prover, and it shows how
+far Dafny gets.
 
-- `Proof.Dafny` starts from Core, after the same checks, and uses nothing that the prover here works out but which
-  argument gets smaller. A function keeps its parameters, its body and its conditions, each `ensures` and `requires`
-  beside its own. A rule in `checks` becomes a function and a lemma that it gives `True`.
+- `Proof.Dafny` starts from Core, after the same checks. Of what the prover here works out it uses which argument gets
+  smaller, and the list of library functions that never fault (`Faultless`). A function keeps its parameters, its body
+  and its conditions, each `ensures` and `requires` beside its own number. A rule in `checks` becomes a function and a
+  lemma that it gives `True`.
 - An `Int` is a `newtype` with the limits of 64 bits, so Dafny itself asks whether a result fits. Its division is not that
   of Elm: the prelude has `Divide`, `ModBy` and `RemainderBy`, and says when each of them faults.
-- A function that may fault, such as one that adds two numbers, is refused by Dafny although it is right. It has no rule
-  of its own, so the test asks again with its name after the wish. Then it has a second function, `_ends`, which says when
-  it doesn't fault, and each call has to show that.
 - `{:fuel}` says how often Dafny opens a function that calls itself. It is twice for what the conditions call, and once
   more than a written list has items where a call requires something of that list.
+- Dafny goes through a list by itself (`{:induction}`) for a rule in `checks`, also where a fold does the work. It needs a
+  lemma by hand where the rule has to be made more general first, as for the value that `foldl` begins with. A lemma is
+  an Elm function that is called where it is needed, as in `examples/duplicates`.
+- `(first >> second) value` is written as `second (first value)`, so what each of them requires can be shown.
 - Each definition has a line in front of it with its name, how many rules it has and what it calls. A rule is proved when
   its function and all that it calls are. `// left out` names what can't be written, with the reason, and what needs it.
-- Not written out: texts, characters, `Float`, records, `Dict`, `Set` and `Array`, types with rules, functions in other
-  data, and functions in a `let` that call themselves. Such a type must never become one of Dafny's with a single value:
-  then all its values would be equal, and a rule about that is a false proof.
 - Dafny doesn't say that a rule holds only because nothing meets what it requires. The prover here does (`halves` in
   the fixture `attacks3`).
+
+`Asking` in `tools/TwoProvers` asks again until it is clear what Dafny has against each function, and the wish says what
+to write otherwise:
+
+- A function that may fault, such as one that adds two numbers, is refused by Dafny although it is right. It has no rule
+  of its own, so its name goes after the wish. Then it has a second function, `_ends`, which says when it doesn't fault,
+  and each call has to show that. One of a library that `Faultless` lists has no body then.
+- A promise that Dafny doesn't prove is taken out (`List_reverse/2`), because Dafny uses it for other proofs.
+- What Dafny can't read, as it doesn't find out the type of something, is left out (`List_reverse/0`).
+- An error in a function without rules is an answer too. There a value is handed on without the rules that the other place
+  counts on, and the prover here may tell it at the other end.
+
+### Types for Dafny
+
+- What Dafny is told of a type has to be true in Elm. One of .NET or the compiler, such as `Decoder`, is a type of which
+  Dafny knows nothing (`isHidden` in `Proof.Dafny.Types`). Were it one of Dafny's with a single value, all its values
+  would be equal, and a rule about that is a false proof. The same goes for whether a type with a `Line` in it is also
+  one with any record: that is only so when it gives values and never takes them, as `Program` does with its flags.
+- `==` is Dafny's own only where it means the same value. For a `Float`, a `Dict` or a hidden type it is `Same`, of which
+  nothing is known. A rule about `==` for any type is left out, as it is wrong for a `Float` that is no number.
+- A record is one of Dafny's `datatype`s with a parameter for the type of each field. A text is a sequence of numbers of
+  16 bits, and the kernel's functions for it are ones of which Dafny only knows that they give the same each time.
+- A type with an `invariant` is written twice: `Even'` with every value, and `Even` with those that keep the rule. The
+  name of a record with an `invariant` is a type like the second. The rule itself is in the type, because Dafny doesn't
+  look into a function there for an argument (`testsIn`). Dafny itself follows these through lists, decoders
+  and functions. What the prover here does in `Kept`, `Handed`, `Contracts` and `RulePlaces` has no part in it.
+- A function of any type is called with types, and Core doesn't say that a `List { name : String, count : Int }` is one
+  of `Line`s. `Held` finds out which types Dafny can be told. A wrong guess there loses a proof and never makes one.
+- In what an `invariant` uses, its type is the one with every value, as Dafny has no type that depends on itself.
+- A decoder that uses itself is another function there, of which Dafny knows the type: each value that it gives was made
+  in fewer steps. Dafny would ask what gets smaller, and nothing does.
+- A function that is given to another one never faults, to Dafny. It can't see one inside a decoder, so a rule of a
+  function that takes a decoder is left out.
+- Not written out: functions for every record with some fields, functions in a `let` that call themselves, and rules for
+  every comparable value.
 
 ## Missing rules
 

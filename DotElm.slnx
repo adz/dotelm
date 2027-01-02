@@ -8,6 +8,7 @@
   <Project Path="tools/Affected/Affected.fsproj" />
   <Project Path="tools/ElmSuite/ElmSuite.fsproj" />
   <Project Path="tools/Readability/Readability.fsproj" />
+  <Project Path="tools/TwoProvers/TwoProvers.fsproj" />
   <Project Path="tests/DotElm.Speed/DotElm.Speed.fsproj" />
   <Project Path="tests/DotElm.Tests/DotElm.Tests.fsproj" />
   <Project Path="tests/DotElm.DebugHost/DotElm.DebugHost.csproj" />
